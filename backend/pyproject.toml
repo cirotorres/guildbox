@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "guildbox-backend"
+version = "0.1.0"
+description = "GuildBox — plataforma de Funcionários Virtuais para pequenas empresas"
+requires-python = ">=3.12"
+
+# Dependências do MVP (Fase 1 do roadmap).
+# Mantemos o mínimo necessário; nada de bibliotecas para funcionalidades futuras.
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "email-validator>=2.1",       # valida EmailStr nos schemas
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.1",       # driver PostgreSQL
+    "python-jose[cryptography]>=3.3",  # JWT
+    "bcrypt>=4.1",                # hash de senha (usado diretamente)
+    "python-multipart>=0.0.9",    # form data do OAuth2 (login)
+    "dramatiq[redis]>=1.16",      # workers (doc 02 — arquitetura)
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.3",
+    "pytest>=8.0",
+    "httpx>=0.27",                # cliente para testes da API
+]
+
+# O pacote Python é `app` (e seus submódulos). migrations/ e tests/ ficam de fora.
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
