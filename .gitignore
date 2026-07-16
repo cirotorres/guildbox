@@ -21,6 +21,7 @@ htmlcov/
 .claude/settings.local.json
 .codex/
 .agents/
+CLAUDE.md
 SESSION-NOTES.md
 
 # Editors and operating systems
