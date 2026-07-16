@@ -1,0 +1,30 @@
+# Secrets and local environment
+.env
+.env.local
+.env.*.local
+
+# Python environments and generated files
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Test, lint and type-check caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Personal AI tool settings and temporary session state
+.claude/settings.local.json
+.codex/
+.agents/
+SESSION-NOTES.md
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
