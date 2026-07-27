@@ -14,6 +14,7 @@ from app.channels import repository
 from app.channels.models import Channel, ChannelType
 from app.channels.schemas import ChannelCreate, ChannelUpdate
 from app.companies.models import Company
+from app.core.config import get_settings
 from app.core.exceptions import DomainError, NotFoundError, PlanLimitError
 
 # Só Instagram atende no MVP (roadmap, Fase 1). WhatsApp existe no enum por
@@ -32,9 +33,7 @@ def _max_channels_for(limits: PlanLimits, type_: ChannelType) -> int:
     return limits.max_whatsapp_channels
 
 
-def create_channel(
-    db: Session, company: Company, data: ChannelCreate
-) -> Channel:
+def create_channel(db: Session, company: Company, data: ChannelCreate) -> Channel:
     """Conecta um novo canal à empresa, respeitando tipo suportado e plano.
 
     O canal nasce inativo (is_active=False): a empresa o ativa depois de
@@ -46,12 +45,11 @@ def create_channel(
             "No momento apenas Instagram é suportado."
         )
 
-    limit = _max_channels_for(limits_for(company.plan), data.type)
-    current = repository.count_by_type(db, company.id, data.type)
-    if current >= limit:
-        raise PlanLimitError(
-            f"Seu plano permite até {limit} canal(is) de {data.type.value}."
-        )
+    if get_settings().plan_limits_enabled:
+        limit = _max_channels_for(limits_for(company.plan), data.type)
+        current = repository.count_by_type(db, company.id, data.type)
+        if current >= limit:
+            raise PlanLimitError(f"Seu plano permite até {limit} canal(is) de {data.type.value}.")
 
     channel = Channel(
         company_id=company.id,
@@ -91,8 +89,10 @@ def update_channel(
     return repository.save(db, channel)
 
 
-def delete_channel(
-    db: Session, company: Company, channel_id: uuid.UUID
-) -> None:
+def delete_channel(db: Session, company: Company, channel_id: uuid.UUID) -> None:
     channel = _get_owned(db, company, channel_id)
+    if channel.external_account_id or channel.connection_status == "pending":
+        raise DomainError(
+            "Desconecte ou conclua a conexão externa antes de remover o canal."
+        )
     repository.delete(db, channel)

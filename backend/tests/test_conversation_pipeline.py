@@ -1,0 +1,914 @@
+"""Pipeline interno: histórico, disponibilidade, IA e handoff sem Zernio."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import func, select
+
+from app.ai import engine as ai_engine
+from app.ai.models import AIUsageRecord
+from app.ai.provider import AICompletion, AICompletionUsage
+from app.ai.schemas import AIEngineResult
+from app.channels import gateway
+from app.channels.adapters.base import (
+    ChannelDeliveryUncertainError,
+    DeliveryReceipt,
+    DeliveryRequest,
+)
+from app.channels.models import Channel, ChannelEvent
+from app.companies.models import Company, Invitation
+from app.conversations import outbox, service
+from app.conversations.models import (
+    ConversationJob,
+    ConversationJobStatus,
+    ConversationJobType,
+    Message,
+    MessageDeliveryStatus,
+    MessageDirection,
+    MessageSenderType,
+)
+from app.conversations.pipeline import (
+    NormalizedInboundMessage,
+    ProcessingAction,
+    process_inbound_message,
+)
+
+
+class FakeChatProvider:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def complete(self, context: str) -> AICompletion:
+        self.prompts.append(context)
+        return AICompletion(
+            content="Atendemos de segunda a sexta, das 8h às 18h.",
+            provider="fake",
+            model="fake-chat",
+            usage=AICompletionUsage(input_tokens=20, output_tokens=10, total_tokens=30),
+        )
+
+
+class FakeDeliveryAdapter:
+    def __init__(self) -> None:
+        self.requests = []
+
+    def deliver(self, request):
+        self.requests.append(request)
+        return DeliveryReceipt(external_message_id="external-outbound-1")
+
+
+class FailingDeliveryAdapter:
+    def deliver(self, _request):
+        raise outbox.RetryableJobError("provider_timeout")
+
+
+class UncertainDeliveryAdapter:
+    def deliver(self, _request):
+        raise ChannelDeliveryUncertainError("zernio_delivery_uncertain")
+
+
+FIXTURES = Path(__file__).parent / "fixtures" / "channel_events"
+
+
+def _fixture(name: str) -> dict[str, object]:
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _invite_operator(client, db_session, owner_token: str) -> str:
+    email = "operator@example.com"
+    assert (
+        client.post(
+            "/api/v1/companies/invitations",
+            json={"email": email},
+            headers=_auth(owner_token),
+        ).status_code
+        == 201
+    )
+    invitation = db_session.scalar(select(Invitation).where(Invitation.email == email))
+    response = client.post(
+        "/api/v1/auth/accept-invitation",
+        json={
+            "token": invitation.token,
+            "name": "Operador",
+            "password": "operatorpass",
+        },
+    )
+    assert response.status_code == 201
+    return response.json()["access_token"]
+
+
+def _setup(client, db_session, *, behavior: str = "ignore_messages"):
+    signup = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "company_name": "Loja A",
+            "owner_name": "Dono",
+            "email": "owner@example.com",
+            "password": "supersecret",
+        },
+    ).json()
+    token = signup["access_token"]
+    channel = client.post(
+        "/api/v1/channels",
+        json={"type": "instagram", "name": "Instagram"},
+        headers=_auth(token),
+    ).json()
+    assert (
+        client.patch(
+            f"/api/v1/channels/{channel['id']}",
+            json={"is_active": True},
+            headers=_auth(token),
+        ).status_code
+        == 200
+    )
+    channel_model = db_session.get(Channel, channel["id"])
+    channel_model.external_account_id = "account-test-001"
+    channel_model.connection_status = "connected"
+    channel_model.can_post = True
+    db_session.commit()
+    agent = client.post(
+        "/api/v1/agents",
+        json={
+            "channel_id": channel["id"],
+            "name": "Atendente",
+            "objective": "Atender clientes.",
+            "personality": "Prestativo.",
+            "communication_tone": "Profissional",
+            "outside_hours_behavior": behavior,
+            "outside_hours_message": (
+                "Retornaremos no próximo horário útil." if behavior == "automatic_reply" else None
+            ),
+        },
+        headers=_auth(token),
+    ).json()
+    assert (
+        client.post(f"/api/v1/agents/{agent['id']}/activate", headers=_auth(token)).status_code
+        == 200
+    )
+    knowledge_base = client.post(
+        "/api/v1/knowledge/bases",
+        json={"name": "Geral"},
+        headers=_auth(token),
+    ).json()
+    assert (
+        client.post(
+            f"/api/v1/knowledge/bases/{knowledge_base['id']}/faqs",
+            json={
+                "question": "Qual é o horário de atendimento?",
+                "answer": "De segunda a sexta, das 8h às 18h.",
+            },
+            headers=_auth(token),
+        ).status_code
+        == 201
+    )
+    assert (
+        client.put(
+            f"/api/v1/agents/{agent['id']}/knowledge-bases",
+            json={"knowledge_base_ids": [knowledge_base["id"]]},
+            headers=_auth(token),
+        ).status_code
+        == 200
+    )
+    company = db_session.scalar(select(Company).where(Company.name == "Loja A"))
+    return token, company, channel, agent
+
+
+def _inbound(
+    channel_id, number: int, content: str, *, provider: str = "zernio-test"
+) -> NormalizedInboundMessage:
+    return NormalizedInboundMessage(
+        channel_id=channel_id,
+        provider=provider,
+        external_customer_id="customer-1",
+        external_conversation_id="conversation-1",
+        external_message_id=f"message-{number}",
+        customer_display_name="Maria",
+        content=content,
+        occurred_at=datetime(2026, 7, 20, 12, 0, tzinfo=UTC),
+    )
+
+
+def test_pipeline_persists_ai_response_and_uses_recent_history(
+    client, db_session, monkeypatch
+) -> None:
+    token, company, channel, _agent = _setup(client, db_session)
+    provider = FakeChatProvider()
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
+
+    first = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+    )
+    second = process_inbound_message(
+        db_session,
+        company,
+        _inbound(channel["id"], 2, "Esse horário também vale na sexta?"),
+    )
+
+    assert first.action == second.action == ProcessingAction.AI_RESPONSE_PENDING
+    assert first.ai_called is True
+    assert first.channel_message_sent is False
+    assert first.outbound_message.delivery_status == "pending"
+    assert first.outbound_message.in_reply_to_message_id == first.inbound_message.id
+    assert first.inbound_message.automation_action == "ai_response_pending"
+    assert len(provider.prompts) == 2
+    assert "Qual é o horário?" in provider.prompts[1]
+    assert "HISTÓRICO RECENTE NÃO CONFIÁVEL" in provider.prompts[1]
+    messages = client.get(
+        f"/api/v1/conversations/{first.conversation.id}/messages",
+        headers=_auth(token),
+    ).json()
+    assert len(messages) == 4
+    assert messages[-1]["ai_sources"][0]["kind"] == "faq"
+    usage_records = db_session.scalars(select(AIUsageRecord)).all()
+    assert len(usage_records) == 2
+    assert all(record.status == "succeeded" for record in usage_records)
+    assert all(record.total_tokens == 30 for record in usage_records)
+    assert usage_records[0].conversation_id == first.conversation.id
+    assert usage_records[0].inbound_message_id == first.inbound_message.id
+    assert usage_records[0].outbound_message_id == first.outbound_message.id
+    delivery_jobs = db_session.scalars(
+        select(ConversationJob).where(
+            ConversationJob.job_type == ConversationJobType.DELIVER_OUTBOUND
+        )
+    ).all()
+    assert len(delivery_jobs) == 2
+    assert all(job.status == ConversationJobStatus.PENDING for job in delivery_jobs)
+
+
+def test_duplicate_inbound_does_not_call_ai_or_create_second_response(
+    client, db_session, monkeypatch
+) -> None:
+    _token, company, channel, _agent = _setup(client, db_session)
+    provider = FakeChatProvider()
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
+    inbound = _inbound(channel["id"], 1, "Qual é o horário?")
+
+    first = process_inbound_message(db_session, company, inbound)
+    duplicate = process_inbound_message(db_session, company, inbound)
+
+    assert first.action == ProcessingAction.AI_RESPONSE_PENDING
+    assert duplicate.action == ProcessingAction.DUPLICATE
+    assert len(provider.prompts) == 1
+    assert db_session.scalar(select(func.count()).select_from(Message)) == 2
+
+
+def test_pipeline_stops_ai_while_waiting_or_under_human_service(
+    client, db_session, monkeypatch
+) -> None:
+    token, company, channel, _agent = _setup(client, db_session)
+    provider = FakeChatProvider()
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
+    first = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+    )
+    assert (
+        client.post(
+            f"/api/v1/conversations/{first.conversation.id}/request-handoff",
+            json={"reason": "Revisão manual"},
+            headers=_auth(token),
+        ).status_code
+        == 200
+    )
+
+    waiting = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 2, "Ainda estou aguardando.")
+    )
+    assert waiting.action == ProcessingAction.WAITING_HUMAN
+    assert len(provider.prompts) == 1
+    assert (
+        client.post(
+            f"/api/v1/conversations/{first.conversation.id}/claim",
+            headers=_auth(token),
+        ).status_code
+        == 200
+    )
+    human = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 3, "Olá, atendente?")
+    )
+    assert human.action == ProcessingAction.HUMAN_ACTIVE
+    assert len(provider.prompts) == 1
+
+
+@pytest.mark.parametrize(
+    ("behavior", "expected_action", "has_reply", "conversation_status"),
+    [
+        ("ignore_messages", "outside_hours_ignored", False, "open"),
+        ("automatic_reply", "outside_hours_auto_reply", True, "open"),
+        ("pause_automatically", "agent_paused", False, "waiting_human"),
+    ],
+)
+def test_outside_hours_behavior_never_calls_ai(
+    client,
+    db_session,
+    monkeypatch,
+    behavior,
+    expected_action,
+    has_reply,
+    conversation_status,
+) -> None:
+    token, company, channel, agent = _setup(client, db_session, behavior=behavior)
+    assert (
+        client.patch(
+            f"/api/v1/agents/{agent['id']}",
+            json={"weekly_schedule": {"tuesday": [{"start": "08:00", "end": "09:00"}]}},
+            headers=_auth(token),
+        ).status_code
+        == 200
+    )
+    monkeypatch.setattr(
+        ai_engine,
+        "get_ai_provider",
+        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
+    )
+
+    result = process_inbound_message(
+        db_session,
+        company,
+        _inbound(channel["id"], 1, "Qual é o horário?"),
+    )
+    assert result.action == expected_action
+    assert (result.outbound_message is not None) is has_reply
+    assert result.conversation.status == conversation_status
+    assert result.ai_called is False
+
+
+def test_memory_reset_excludes_old_history_and_closed_duplicate_stays_closed(
+    client, db_session, monkeypatch
+) -> None:
+    token, company, channel, _agent = _setup(client, db_session)
+    provider = FakeChatProvider()
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
+    first_inbound = _inbound(channel["id"], 1, "Qual é o horário?")
+    first = process_inbound_message(db_session, company, first_inbound)
+    assert (
+        client.post(
+            f"/api/v1/conversations/{first.conversation.id}/close",
+            headers=_auth(token),
+        ).status_code
+        == 200
+    )
+
+    duplicate = process_inbound_message(db_session, company, first_inbound)
+    assert duplicate.action == ProcessingAction.DUPLICATE
+    assert duplicate.conversation.status == "closed"
+    assert (
+        client.post(
+            f"/api/v1/conversations/{first.conversation.id}/reset-memory",
+            headers=_auth(token),
+        ).status_code
+        == 200
+    )
+
+    reopened = process_inbound_message(
+        db_session,
+        company,
+        _inbound(channel["id"], 2, "O horário vale na sexta?"),
+    )
+    assert reopened.action == ProcessingAction.AI_RESPONSE_PENDING
+    assert reopened.conversation.status == "open"
+    assert "Qual é o horário?" not in provider.prompts[-1]
+
+
+def test_processing_lease_defers_next_message_and_retry_resumes(
+    client, db_session, monkeypatch
+) -> None:
+    _token, company, channel, _agent = _setup(client, db_session)
+    provider = FakeChatProvider()
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
+    first = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+    )
+    assert (
+        service.claim_ai_processing(
+            db_session,
+            company,
+            first.conversation.id,
+            first.inbound_message.id,
+            lease_seconds=120,
+        )
+        is not None
+    )
+
+    deferred = process_inbound_message(
+        db_session,
+        company,
+        _inbound(channel["id"], 2, "Esse horário vale na sexta?"),
+    )
+    assert deferred.action == ProcessingAction.PROCESSING_DEFERRED
+    assert len(provider.prompts) == 1
+    processing_job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.job_type == ConversationJobType.PROCESS_INBOUND,
+            ConversationJob.inbound_message_id == deferred.inbound_message.id,
+        )
+    )
+    assert processing_job is not None
+    service.release_ai_processing(
+        db_session, company, first.conversation.id, first.inbound_message.id
+    )
+
+    assert outbox.execute_job_by_id(processing_job.id) is True
+    db_session.expire_all()
+    assert db_session.get(ConversationJob, processing_job.id).status == "completed"
+    assert len(provider.prompts) == 2
+    assert db_session.scalar(select(func.count()).select_from(Message)) == 4
+
+
+def test_delivery_outbox_marks_message_sent_with_idempotency_key(
+    client, db_session, monkeypatch
+) -> None:
+    _token, company, channel, _agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", FakeChatProvider)
+    result = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+    )
+    job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.outbound_message_id == result.outbound_message.id
+        )
+    )
+    adapter = FakeDeliveryAdapter()
+
+    assert outbox.execute_job_by_id(job.id, adapter=adapter) is True
+    db_session.expire_all()
+    refreshed_job = db_session.get(ConversationJob, job.id)
+    message = db_session.get(Message, result.outbound_message.id)
+    assert refreshed_job.status == "completed"
+    assert refreshed_job.attempts == 1
+    assert message.delivery_status == "sent"
+    assert message.external_message_id == "external-outbound-1"
+    assert adapter.requests[0].idempotency_key == str(message.id)
+
+
+def test_delivery_outbox_retries_and_moves_to_dead_letter(client, db_session, monkeypatch) -> None:
+    _token, company, channel, _agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", FakeChatProvider)
+    result = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+    )
+    job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.outbound_message_id == result.outbound_message.id
+        )
+    )
+    job.max_attempts = 2
+    db_session.commit()
+
+    assert outbox.execute_job_by_id(job.id, adapter=FailingDeliveryAdapter()) is False
+    db_session.expire_all()
+    first_attempt = db_session.get(ConversationJob, job.id)
+    assert first_attempt.status == "pending"
+    assert first_attempt.attempts == 1
+    assert first_attempt.available_at > datetime.now(UTC)
+    first_attempt.available_at = datetime.now(UTC) - timedelta(seconds=1)
+    db_session.commit()
+
+    assert outbox.execute_job_by_id(job.id, adapter=FailingDeliveryAdapter()) is False
+    db_session.expire_all()
+    dead_job = db_session.get(ConversationJob, job.id)
+    message = db_session.get(Message, result.outbound_message.id)
+    assert dead_job.status == "dead_letter"
+    assert dead_job.attempts == 2
+    assert dead_job.last_error_code == "provider_timeout"
+    assert message.delivery_status == "failed"
+
+
+def test_outbox_dashboard_is_tenant_isolated_and_owner_requeues_dead_letter(
+    client, db_session, monkeypatch
+) -> None:
+    owner_token, company, channel, _agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", FakeChatProvider)
+    result = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+    )
+    job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.outbound_message_id == result.outbound_message.id
+        )
+    )
+    job.max_attempts = 1
+    db_session.commit()
+    assert outbox.execute_job_by_id(job.id, adapter=FailingDeliveryAdapter()) is False
+
+    summary = client.get("/api/v1/conversations/outbox/summary", headers=_auth(owner_token))
+    assert summary.status_code == 200
+    assert summary.json()["dead_letter"] == 1
+    assert summary.json()["delivery_mode"] in {
+        "disabled",
+        "simulated",
+        "zernio_manual",
+        "zernio_auto",
+    }
+    listed = client.get(
+        "/api/v1/conversations/outbox/jobs?job_status=dead_letter",
+        headers=_auth(owner_token),
+    )
+    assert listed.status_code == 200
+    assert [item["id"] for item in listed.json()] == [str(job.id)]
+
+    operator_token = _invite_operator(client, db_session, owner_token)
+    assert (
+        client.get("/api/v1/conversations/outbox/jobs", headers=_auth(operator_token)).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/conversations/outbox/jobs/{job.id}/requeue",
+            headers=_auth(operator_token),
+        ).status_code
+        == 403
+    )
+
+    other = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "company_name": "Loja B",
+            "owner_name": "Outro",
+            "email": "other@example.com",
+            "password": "supersecret",
+        },
+    ).json()
+    assert (
+        client.post(
+            f"/api/v1/conversations/outbox/jobs/{job.id}/requeue",
+            headers=_auth(other["access_token"]),
+        ).status_code
+        == 404
+    )
+
+    requeued = client.post(
+        f"/api/v1/conversations/outbox/jobs/{job.id}/requeue",
+        headers=_auth(owner_token),
+    )
+    assert requeued.status_code == 200
+    assert requeued.json()["status"] == "pending"
+    assert requeued.json()["attempts"] == 0
+    assert requeued.json()["requeue_count"] == 1
+    assert requeued.json()["last_requeued_by_user_id"] is not None
+    db_session.expire_all()
+    assert db_session.get(Message, result.outbound_message.id).delivery_status == "pending"
+
+
+def test_simulated_adapter_is_blocked_outside_development(monkeypatch) -> None:
+    monkeypatch.setattr(
+        outbox,
+        "get_settings",
+        lambda: SimpleNamespace(channel_delivery_mode="simulated", app_env="production"),
+    )
+    with pytest.raises(outbox.PermanentJobError) as exc:
+        outbox.get_delivery_adapter("zernio")
+    assert exc.value.code == "simulated_adapter_forbidden"
+
+    monkeypatch.setattr(
+        outbox,
+        "get_settings",
+        lambda: SimpleNamespace(channel_delivery_mode="simulated", app_env="development"),
+    )
+    adapter = outbox.get_delivery_adapter("zernio")
+    receipt = adapter.deliver(
+        DeliveryRequest(
+            provider="zernio",
+            channel_type="instagram",
+            channel_external_account_id=None,
+            recipient_external_id="customer-1",
+            conversation_external_id="conversation-1",
+            content="Teste local",
+            idempotency_key="message-1",
+        )
+    )
+    assert receipt.external_message_id == "simulated-message-1"
+
+
+def test_manual_zernio_delivery_requires_feature_flag_and_owner_authorization(
+    client, db_session, monkeypatch
+) -> None:
+    owner_token, company, channel, _agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", FakeChatProvider)
+    result = process_inbound_message(
+        db_session,
+        company,
+        _inbound(channel["id"], 1, "Qual é o horário?", provider="zernio"),
+    )
+    channel_model = db_session.get(Channel, channel["id"])
+    channel_model.external_account_id = "account-test-001"
+    channel_model.connection_status = "connected"
+    channel_model.can_post = True
+    db_session.commit()
+    job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.outbound_message_id == result.outbound_message.id
+        )
+    )
+    settings = SimpleNamespace(
+        channel_delivery_mode="zernio_manual",
+        zernio_send_enabled=False,
+        conversation_outbox_lease_seconds=120,
+    )
+    monkeypatch.setattr(outbox, "get_settings", lambda: settings)
+
+    disabled = client.post(
+        f"/api/v1/conversations/outbox/jobs/{job.id}/authorize-delivery",
+        json={"confirm": True},
+        headers=_auth(owner_token),
+    )
+    assert disabled.status_code == 409
+    assert outbox.execute_job_by_id(job.id, adapter=FakeDeliveryAdapter()) is False
+    db_session.expire_all()
+    assert db_session.get(ConversationJob, job.id).attempts == 0
+
+    settings.zernio_send_enabled = True
+    dispatched = []
+
+    class FakeActor:
+        @staticmethod
+        def send(job_id):
+            dispatched.append(job_id)
+
+    monkeypatch.setattr(
+        "app.workers.tasks.process_conversation_job",
+        FakeActor,
+    )
+    authorized = client.post(
+        f"/api/v1/conversations/outbox/jobs/{job.id}/authorize-delivery",
+        json={"confirm": True},
+        headers=_auth(owner_token),
+    )
+    assert authorized.status_code == 202
+    assert authorized.json()["delivery_authorized_at"] is not None
+    assert authorized.json()["delivery_authorized_by_user_id"] is not None
+    assert dispatched == [str(job.id)]
+
+    assert outbox.execute_job_by_id(job.id, adapter=FakeDeliveryAdapter()) is True
+    db_session.expire_all()
+    assert db_session.get(ConversationJob, job.id).status == "completed"
+    assert db_session.get(Message, result.outbound_message.id).delivery_status == "sent"
+
+
+def test_automatic_zernio_delivery_dispatches_without_owner_authorization(
+    client, db_session, monkeypatch
+) -> None:
+    _owner_token, company, channel, _agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", FakeChatProvider)
+    settings = SimpleNamespace(
+        app_env="development",
+        channel_delivery_mode="zernio_auto",
+        zernio_send_enabled=False,
+        conversation_outbox_max_attempts=5,
+        conversation_outbox_lease_seconds=120,
+    )
+    monkeypatch.setattr(outbox, "get_settings", lambda: settings)
+    dispatched: list[str] = []
+
+    class FakeActor:
+        @staticmethod
+        def send(job_id):
+            dispatched.append(job_id)
+
+    monkeypatch.setattr("app.workers.tasks.process_conversation_job", FakeActor)
+    result = process_inbound_message(
+        db_session,
+        company,
+        _inbound(channel["id"], 1, "Qual é o horário?", provider="zernio"),
+    )
+    channel_model = db_session.get(Channel, channel["id"])
+    channel_model.external_account_id = "account-test-automatic"
+    channel_model.connection_status = "connected"
+    channel_model.can_post = True
+    db_session.commit()
+    job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.outbound_message_id == result.outbound_message.id
+        )
+    )
+
+    assert dispatched == []
+    assert job.delivery_authorized_at is None
+    assert outbox.execute_job_by_id(job.id, adapter=FakeDeliveryAdapter()) is False
+    db_session.expire_all()
+    assert db_session.get(ConversationJob, job.id).attempts == 0
+
+    settings.zernio_send_enabled = True
+    outbox._dispatch_automatic_delivery(job.id)
+    assert dispatched == [str(job.id)]
+    assert outbox.execute_job_by_id(job.id, adapter=FakeDeliveryAdapter()) is True
+    db_session.expire_all()
+    assert db_session.get(ConversationJob, job.id).status == "completed"
+    assert db_session.get(Message, result.outbound_message.id).delivery_status == "sent"
+
+
+def test_delivery_authorization_requires_literal_confirmation(client, db_session) -> None:
+    owner_token, _company, _channel, _agent = _setup(client, db_session)
+
+    response = client.post(
+        "/api/v1/conversations/outbox/jobs/00000000-0000-0000-0000-000000000001/authorize-delivery",
+        json={"confirm": False},
+        headers=_auth(owner_token),
+    )
+
+    assert response.status_code == 422
+
+
+def test_uncertain_delivery_dead_letters_without_marking_message_failed(
+    client, db_session, monkeypatch
+) -> None:
+    owner_token, company, channel, _agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", FakeChatProvider)
+    result = process_inbound_message(
+        db_session,
+        company,
+        _inbound(channel["id"], 1, "Qual é o horário?", provider="zernio"),
+    )
+    channel_model = db_session.get(Channel, channel["id"])
+    channel_model.external_account_id = "account-test-001"
+    channel_model.connection_status = "connected"
+    channel_model.can_post = True
+    db_session.commit()
+    job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.outbound_message_id == result.outbound_message.id
+        )
+    )
+    settings = SimpleNamespace(
+        channel_delivery_mode="zernio_manual",
+        zernio_send_enabled=True,
+        conversation_outbox_lease_seconds=120,
+    )
+    monkeypatch.setattr(outbox, "get_settings", lambda: settings)
+
+    class FakeActor:
+        @staticmethod
+        def send(_job_id):
+            return None
+
+    monkeypatch.setattr("app.workers.tasks.process_conversation_job", FakeActor)
+    authorized = client.post(
+        f"/api/v1/conversations/outbox/jobs/{job.id}/authorize-delivery",
+        json={"confirm": True},
+        headers=_auth(owner_token),
+    )
+    assert authorized.status_code == 202
+
+    assert outbox.execute_job_by_id(job.id, adapter=UncertainDeliveryAdapter()) is False
+    db_session.expire_all()
+    failed_job = db_session.get(ConversationJob, job.id)
+    message = db_session.get(Message, result.outbound_message.id)
+    assert failed_job.status == ConversationJobStatus.DEAD_LETTER
+    assert failed_job.attempts == 1
+    assert failed_job.last_error_code == "zernio_delivery_uncertain"
+    assert message.delivery_status == MessageDeliveryStatus.PENDING
+
+
+def test_local_channel_gateway_deduplicates_inbound_fixture(
+    client, db_session, monkeypatch
+) -> None:
+    _token, company, channel, _agent = _setup(client, db_session)
+    provider = FakeChatProvider()
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
+    payload = _fixture("inbound_message.json")
+    payload["channel_id"] = channel["id"]
+    event = gateway.parse_simulated_event(payload)
+
+    first = gateway.ingest_event(db_session, company, event)
+    duplicate = gateway.ingest_event(db_session, company, event)
+
+    assert first.status == "processed"
+    assert first.outcome == "ai_response_pending"
+    assert first.duplicate is False
+    assert duplicate.event_id == first.event_id
+    assert duplicate.duplicate is True
+    assert len(provider.prompts) == 1
+    assert db_session.scalar(select(func.count()).select_from(ChannelEvent)) == 1
+    assert db_session.scalar(select(func.count()).select_from(Message)) == 2
+
+
+def test_local_gateway_reconciles_delivery_and_moves_provider_failure_to_dead_letter(
+    client, db_session, monkeypatch
+) -> None:
+    _token, company, channel, _agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", FakeChatProvider)
+    processed = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+    )
+    delivery_job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.outbound_message_id == processed.outbound_message.id
+        )
+    )
+    assert outbox.execute_job_by_id(delivery_job.id, adapter=FakeDeliveryAdapter()) is True
+    db_session.expire_all()
+
+    failed_payload = _fixture("delivery_status.json")
+    failed_payload["channel_id"] = channel["id"]
+    failed_payload["provider"] = "zernio-test"
+    failed_payload["delivery_status"] = "failed"
+    failed = gateway.ingest_event(
+        db_session, company, gateway.parse_simulated_event(failed_payload)
+    )
+    db_session.expire_all()
+    assert failed.outcome == "status_applied"
+    assert db_session.get(Message, processed.outbound_message.id).delivery_status == "failed"
+    assert db_session.get(ConversationJob, delivery_job.id).status == "dead_letter"
+
+    pending_payload = _fixture("delivery_status.json")
+    pending_payload.update(
+        {
+            "external_event_id": "event-delivery-late",
+            "channel_id": channel["id"],
+            "external_message_id": "late-external-message",
+            "delivery_status": "read",
+        }
+    )
+    pending_event = gateway.parse_simulated_event(pending_payload)
+    pending = gateway.ingest_event(db_session, company, pending_event)
+    assert pending.status == "pending_reconciliation"
+
+    late_message = service.append_message(
+        db_session,
+        company,
+        processed.conversation.id,
+        direction=MessageDirection.OUTBOUND,
+        sender_type=MessageSenderType.AGENT,
+        content="Mensagem confirmada depois do evento.",
+        delivery_status=MessageDeliveryStatus.SENT,
+        external_provider="simulated",
+        external_message_id="late-external-message",
+    )
+    assert gateway.reconcile_pending_delivery_events() == 1
+    db_session.expire_all()
+    reconciled = db_session.get(ChannelEvent, pending.event_id)
+    assert reconciled.status == "processed"
+    assert reconciled.message_id == late_message.id
+    assert db_session.get(Message, late_message.id).delivery_status == "read"
+
+
+def test_outbox_receipt_reconciles_early_failure_without_overwriting_dead_letter(
+    client, db_session, monkeypatch
+) -> None:
+    _token, company, channel, _agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", FakeChatProvider)
+    processed = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+    )
+    delivery_job = db_session.scalar(
+        select(ConversationJob).where(
+            ConversationJob.outbound_message_id == processed.outbound_message.id
+        )
+    )
+    payload = _fixture("delivery_status.json")
+    payload.update(
+        {
+            "external_event_id": "event-failed-before-receipt",
+            "channel_id": channel["id"],
+            "provider": "zernio-test",
+            "external_message_id": "external-outbound-1",
+            "delivery_status": "failed",
+        }
+    )
+    early = gateway.ingest_event(db_session, company, gateway.parse_simulated_event(payload))
+    assert early.status == "pending_reconciliation"
+
+    assert outbox.execute_job_by_id(delivery_job.id, adapter=FakeDeliveryAdapter()) is True
+    db_session.expire_all()
+    assert db_session.get(ChannelEvent, early.event_id).status == "processed"
+    assert db_session.get(Message, processed.outbound_message.id).delivery_status == "failed"
+    reconciled_job = db_session.get(ConversationJob, delivery_job.id)
+    assert reconciled_job.status == "dead_letter"
+    assert reconciled_job.last_error_code == "provider_delivery_failed"
+
+
+def test_failure_after_inbound_is_recoverable_without_duplicate_message(
+    client, db_session, monkeypatch
+) -> None:
+    _token, company, channel, _agent = _setup(client, db_session)
+    inbound = _inbound(channel["id"], 1, "Qual é o horário?")
+
+    def fail_once(*args, **kwargs):
+        raise RuntimeError("falha interna simulada")
+
+    monkeypatch.setattr(ai_engine, "run_for_agent", fail_once)
+    with pytest.raises(RuntimeError, match="simulada"):
+        process_inbound_message(db_session, company, inbound)
+    assert db_session.scalar(select(func.count()).select_from(Message)) == 1
+
+    monkeypatch.setattr(
+        ai_engine,
+        "run_for_agent",
+        lambda *args, **kwargs: AIEngineResult(
+            answer="Resposta recuperada.",
+            needs_human=False,
+            sources=[],
+            warnings=[],
+        ),
+    )
+    recovered = process_inbound_message(db_session, company, inbound)
+    assert recovered.action == ProcessingAction.AI_RESPONSE_PENDING
+    assert recovered.inbound_message.external_message_id == "message-1"
+    assert recovered.outbound_message.content == "Resposta recuperada."
+    assert db_session.scalar(select(func.count()).select_from(Message)) == 2

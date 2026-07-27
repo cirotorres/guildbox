@@ -1,0 +1,20 @@
+{
+  "id": "conv_test_001",
+  "platform": "instagram",
+  "accountId": "account_test_instagram_001",
+  "accountUsername": "empresa_exemplo",
+  "participantId": "ig_customer_test_001",
+  "participantName": "Cliente Exemplo",
+  "participantPicture": null,
+  "lastMessage": "Olá, gostaria de saber o horário.",
+  "updatedTime": "2026-07-22T23:58:24.122Z",
+  "status": "active",
+  "unreadCount": 1,
+  "instagramProfile": {
+    "isFollower": true,
+    "isFollowing": false,
+    "followerCount": 42,
+    "isVerified": false,
+    "fetchedAt": "2026-07-22T23:58:25Z"
+  }
+}

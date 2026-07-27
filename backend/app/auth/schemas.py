@@ -1,6 +1,6 @@
 """Schemas do fluxo de autenticação."""
 
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr, Field
 
 from app.companies.schemas import CompanyOut, UserOut
 
@@ -34,3 +34,20 @@ class AcceptInvitationResponse(BaseModel):
     user: UserOut
     access_token: str
     token_type: str = "bearer"
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordResponse(BaseModel):
+    detail: str
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=32, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ResetPasswordResponse(BaseModel):
+    detail: str

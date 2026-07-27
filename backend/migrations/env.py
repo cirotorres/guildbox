@@ -20,8 +20,15 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Ao adicionar modelos, importe-os para que o autogenerate os detecte.
+from app.agents import models as agents_models  # noqa: F401,E402
+from app.ai import models as ai_models  # noqa: F401,E402
+from app.auth import models as auth_models  # noqa: F401,E402
 from app.channels import models as channels_models  # noqa: F401,E402
 from app.companies import models  # noqa: F401,E402
+from app.conversations import models as conversations_models  # noqa: F401,E402
+from app.documents import models as documents_models  # noqa: F401,E402
+from app.knowledge import models as knowledge_models  # noqa: F401,E402
+from app.scheduling import models as scheduling_models  # noqa: F401,E402
 
 target_metadata = Base.metadata
 

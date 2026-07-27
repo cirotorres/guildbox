@@ -14,14 +14,38 @@ nunca de um parâmetro do cliente.
 """
 
 import uuid
+from typing import Annotated
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Query, status
+from fastapi.responses import RedirectResponse
 
 from app.api.deps import CurrentCompany, CurrentOwner, CurrentUser, DbSession
-from app.channels import service
-from app.channels.schemas import ChannelCreate, ChannelOut, ChannelUpdate
+from app.channels import connections, service
+from app.channels.schemas import (
+    ChannelConnectionHealthOut,
+    ChannelConnectOut,
+    ChannelCreate,
+    ChannelDisconnect,
+    ChannelOut,
+    ChannelUpdate,
+)
+from app.core.config import get_settings
 
 router = APIRouter()
+
+
+@router.get("/zernio/callback", include_in_schema=False)
+def zernio_connect_callback(
+    channel_id: Annotated[uuid.UUID, Query()],
+) -> RedirectResponse:
+    """Remove parâmetros externos do navegador e volta à tela interna."""
+    frontend = get_settings().frontend_url.rstrip("/")
+    target = (
+        f"{frontend}/app/canais/{channel_id}?"
+        + urlencode({"connection": "returned"})
+    )
+    return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.post("", response_model=ChannelOut, status_code=status.HTTP_201_CREATED)
@@ -57,6 +81,52 @@ def get_channel(
     """Obtém um canal da empresa. 404 se não pertencer a ela."""
     channel = service.get_channel(db, company, channel_id)
     return ChannelOut.model_validate(channel)
+
+
+@router.post("/{channel_id}/connection", response_model=ChannelConnectOut)
+def start_channel_connection(
+    channel_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> ChannelConnectOut:
+    """Cria/reutiliza o Profile e devolve a URL OAuth da Zernio (Owner)."""
+    channel = service.get_channel(db, company, channel_id)
+    authorization_url, channel = connections.start_connect(db, company, channel)
+    return ChannelConnectOut(
+        authorization_url=authorization_url,
+        connection_status=channel.connection_status,
+    )
+
+
+@router.post(
+    "/{channel_id}/connection/health",
+    response_model=ChannelConnectionHealthOut,
+)
+def refresh_channel_health(
+    channel_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> ChannelConnectionHealthOut:
+    """Consulta a saúde na Zernio e persiste somente o estado normalizado."""
+    channel = service.get_channel(db, company, channel_id)
+    return connections.refresh_health(db, channel)
+
+
+@router.post("/{channel_id}/connection/disconnect", response_model=ChannelOut)
+def disconnect_channel(
+    channel_id: uuid.UUID,
+    data: ChannelDisconnect,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> ChannelOut:
+    """Desconecta a conta externa após confirmação explícita do Owner."""
+    channel = service.get_channel(db, company, channel_id)
+    return ChannelOut.model_validate(
+        connections.disconnect(db, channel, data.confirmation)
+    )
 
 
 @router.patch("/{channel_id}", response_model=ChannelOut)

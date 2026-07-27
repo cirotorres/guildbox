@@ -11,5 +11,5 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-broker = RedisBroker(url=settings.redis_url)
+broker = RedisBroker(url=settings.effective_redis_url)
 dramatiq.set_broker(broker)

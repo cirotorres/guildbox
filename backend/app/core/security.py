@@ -6,6 +6,7 @@ estratégia de token sem tocar nas regras de negócio.
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Any
 
 import bcrypt
@@ -43,6 +44,16 @@ def generate_invitation_token() -> str:
     segredos centralizada em um único módulo.
     """
     return secrets.token_urlsafe(32)
+
+
+def generate_password_reset_token() -> str:
+    """Gera a credencial de uso único enviada apenas por e-mail."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_password_reset_token(token: str) -> str:
+    """Transforma o token em digest; o segredo original nunca vai ao banco."""
+    return sha256(token.encode("utf-8")).hexdigest()
 
 
 def create_access_token(subject: str, extra_claims: dict[str, Any] | None = None) -> str:

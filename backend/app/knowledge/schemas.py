@@ -1,0 +1,350 @@
+"""Contratos públicos das Bases de Conhecimento e associações com Agents."""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.knowledge.models import (
+    AvailabilityStatus,
+    KnowledgeBaseStatus,
+    KnowledgeStatus,
+    PriceMode,
+)
+
+
+def _clean_name(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("O nome não pode ficar vazio.")
+    return value
+
+
+class KnowledgeBaseCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        return _clean_name(value)
+
+
+class KnowledgeBaseUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+    status: KnowledgeBaseStatus | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("O nome não pode ser nulo.")
+        return _clean_name(value)
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(
+        cls, value: KnowledgeBaseStatus | None
+    ) -> KnowledgeBaseStatus | None:
+        if value is None:
+            raise ValueError("O status não pode ser nulo.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Informe ao menos uma alteração.")
+        return self
+
+
+class KnowledgeBaseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    company_id: uuid.UUID
+    name: str
+    description: str | None
+    content_version: int
+    status: KnowledgeBaseStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentKnowledgeBasesUpdate(BaseModel):
+    knowledge_base_ids: list[uuid.UUID] = Field(max_length=100)
+
+    @field_validator("knowledge_base_ids")
+    @classmethod
+    def validate_unique(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(value) != len(set(value)):
+            raise ValueError("Não repita Bases de Conhecimento.")
+        return value
+
+
+def _required_text(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("O texto não pode ficar vazio.")
+    return value
+
+
+class CompanyRuleCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    instruction: str = Field(min_length=1, max_length=5000)
+    priority: int = Field(default=100, ge=0, le=1000)
+
+    @field_validator("title", "instruction")
+    @classmethod
+    def clean_text(cls, value: str) -> str:
+        return _required_text(value)
+
+
+class CompanyRuleUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    instruction: str | None = Field(default=None, min_length=1, max_length=5000)
+    priority: int | None = Field(default=None, ge=0, le=1000)
+    status: KnowledgeStatus | None = None
+
+    @field_validator("title", "instruction")
+    @classmethod
+    def clean_text(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("O texto não pode ser nulo.")
+        return _required_text(value)
+
+    @field_validator("priority", "status")
+    @classmethod
+    def reject_null(
+        cls, value: int | KnowledgeStatus | None
+    ) -> int | KnowledgeStatus:
+        if value is None:
+            raise ValueError("O valor não pode ser nulo.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Informe ao menos uma alteração.")
+        return self
+
+
+class CompanyRuleOut(BaseModel):
+    id: uuid.UUID
+    company_id: uuid.UUID
+    knowledge_base_id: uuid.UUID
+    title: str
+    instruction: str
+    priority: int
+    status: KnowledgeStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+class FAQCreate(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("question", "answer")
+    @classmethod
+    def clean_text(cls, value: str) -> str:
+        return _required_text(value)
+
+
+class FAQUpdate(BaseModel):
+    question: str | None = Field(default=None, min_length=1, max_length=2000)
+    answer: str | None = Field(default=None, min_length=1, max_length=5000)
+    status: KnowledgeStatus | None = None
+
+    @field_validator("question", "answer")
+    @classmethod
+    def clean_text(cls, value: str | None) -> str | None:
+        if value is None:
+            raise ValueError("O texto não pode ser nulo.")
+        return _required_text(value)
+
+    @field_validator("status")
+    @classmethod
+    def reject_null(cls, value: KnowledgeStatus | None) -> KnowledgeStatus | None:
+        if value is None:
+            raise ValueError("O status não pode ser nulo.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Informe ao menos uma alteração.")
+        return self
+
+
+class FAQOut(BaseModel):
+    id: uuid.UUID
+    company_id: uuid.UUID
+    knowledge_base_id: uuid.UUID
+    question: str
+    answer: str
+    status: KnowledgeStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+def _optional_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    value = value.strip()
+    return value or None
+
+
+def _currency(value: str) -> str:
+    value = value.strip().upper()
+    if len(value) != 3 or not value.isalpha():
+        raise ValueError("A moeda deve usar um código de três letras, como BRL.")
+    return value
+
+
+class CatalogCreateBase(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+    category: str | None = Field(default=None, max_length=255)
+    price_mode: PriceMode
+    price_amount: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    currency: str = Field(default="BRL", min_length=3, max_length=3)
+    availability: AvailabilityStatus = AvailabilityStatus.AVAILABLE
+    notes: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        return _clean_name(value)
+
+    @field_validator("description", "category", "notes")
+    @classmethod
+    def clean_optional_text(cls, value: str | None) -> str | None:
+        return _optional_text(value)
+
+    @field_validator("currency")
+    @classmethod
+    def clean_currency(cls, value: str) -> str:
+        return _currency(value)
+
+    @model_validator(mode="after")
+    def validate_price(self) -> Self:
+        if self.price_mode == PriceMode.ON_REQUEST and self.price_amount is not None:
+            raise ValueError("Preço sob consulta não deve possuir valor.")
+        if self.price_mode != PriceMode.ON_REQUEST and self.price_amount is None:
+            raise ValueError("Preço fixo ou inicial exige um valor.")
+        return self
+
+
+class ProductCreate(CatalogCreateBase):
+    sku: str | None = Field(default=None, max_length=100)
+    unit: str | None = Field(default=None, max_length=50)
+
+    @field_validator("sku", "unit")
+    @classmethod
+    def clean_product_text(cls, value: str | None) -> str | None:
+        return _optional_text(value)
+
+
+class ServiceCreate(CatalogCreateBase):
+    duration_minutes: int | None = Field(default=None, gt=0, le=525600)
+    requires_scheduling: bool = False
+
+
+class CatalogUpdateBase(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=5000)
+    category: str | None = Field(default=None, max_length=255)
+    price_mode: PriceMode | None = None
+    price_amount: Decimal | None = Field(
+        default=None, ge=0, max_digits=12, decimal_places=2
+    )
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    availability: AvailabilityStatus | None = None
+    notes: str | None = Field(default=None, max_length=5000)
+    status: KnowledgeStatus | None = None
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("O nome não pode ser nulo.")
+        return _clean_name(value)
+
+    @field_validator("description", "category", "notes")
+    @classmethod
+    def clean_optional_text(cls, value: str | None) -> str | None:
+        return _optional_text(value)
+
+    @field_validator("currency")
+    @classmethod
+    def clean_currency(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("A moeda não pode ser nula.")
+        return _currency(value)
+
+    @field_validator("price_mode", "availability", "status")
+    @classmethod
+    def reject_required_null(cls, value):
+        if value is None:
+            raise ValueError("O valor não pode ser nulo.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Informe ao menos uma alteração.")
+        return self
+
+
+class ProductUpdate(CatalogUpdateBase):
+    sku: str | None = Field(default=None, max_length=100)
+    unit: str | None = Field(default=None, max_length=50)
+
+    @field_validator("sku", "unit")
+    @classmethod
+    def clean_product_text(cls, value: str | None) -> str | None:
+        return _optional_text(value)
+
+
+class ServiceUpdate(CatalogUpdateBase):
+    duration_minutes: int | None = Field(default=None, gt=0, le=525600)
+    requires_scheduling: bool | None = None
+
+    @field_validator("requires_scheduling")
+    @classmethod
+    def reject_scheduling_null(cls, value: bool | None) -> bool:
+        if value is None:
+            raise ValueError("A exigência de agendamento não pode ser nula.")
+        return value
+
+
+class CatalogOutBase(BaseModel):
+    id: uuid.UUID
+    company_id: uuid.UUID
+    knowledge_base_id: uuid.UUID
+    name: str
+    description: str | None
+    category: str | None
+    price_mode: PriceMode
+    price_amount: Decimal | None
+    currency: str
+    availability: AvailabilityStatus
+    notes: str | None
+    status: KnowledgeStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProductOut(CatalogOutBase):
+    sku: str | None
+    unit: str | None
+
+
+class ServiceOut(CatalogOutBase):
+    duration_minutes: int | None
+    requires_scheduling: bool

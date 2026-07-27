@@ -10,9 +10,13 @@ demais módulos e para não acoplar o contrato da API ao modelo do banco.
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from app.channels.models import ChannelType
+from app.channels.models import (
+    ChannelConnectionStatus,
+    ChannelHealthStatus,
+    ChannelType,
+)
 
 
 class ChannelCreate(BaseModel):
@@ -37,7 +41,7 @@ class ChannelUpdate(BaseModel):
 
 
 class ChannelOut(BaseModel):
-    """Representação pública de um canal."""
+    """Representação pública sem expor o identificador externo do provedor."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -45,6 +49,41 @@ class ChannelOut(BaseModel):
     company_id: uuid.UUID
     type: ChannelType
     name: str
-    external_account_id: str | None
+    external_account_id: str | None = Field(exclude=True)
+    external_username: str | None
+    connection_status: ChannelConnectionStatus
+    connection_updated_at: datetime | None
+    health_status: ChannelHealthStatus
+    health_checked_at: datetime | None
+    can_post: bool | None
+    can_fetch_analytics: bool | None
     is_active: bool
     created_at: datetime
+
+    @computed_field
+    @property
+    def is_linked(self) -> bool:
+        return self.connection_status in {
+            ChannelConnectionStatus.CONNECTED,
+            ChannelConnectionStatus.NEEDS_RECONNECT,
+        }
+
+
+class ChannelConnectOut(BaseModel):
+    """Somente a URL navegável; IDs de Profile/Account ficam no backend."""
+
+    authorization_url: str
+    connection_status: ChannelConnectionStatus
+
+
+class ChannelDisconnect(BaseModel):
+    confirmation: str
+
+
+class ChannelConnectionHealthOut(BaseModel):
+    connection_status: ChannelConnectionStatus
+    health_status: ChannelHealthStatus
+    checked_at: datetime
+    needs_reconnect: bool
+    can_post: bool | None
+    can_fetch_analytics: bool | None

@@ -1,0 +1,12 @@
+{
+  "event_type": "inbound_message",
+  "provider": "simulated",
+  "external_event_id": "event-inbound-1",
+  "channel_id": "00000000-0000-0000-0000-000000000000",
+  "external_message_id": "message-inbound-1",
+  "external_customer_id": "customer-1",
+  "external_conversation_id": "conversation-1",
+  "customer_display_name": "Maria",
+  "content": "Qual é o horário de atendimento?",
+  "occurred_at": "2026-07-22T12:00:00Z"
+}

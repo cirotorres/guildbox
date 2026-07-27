@@ -5,16 +5,238 @@ qualquer provedor. Toda chamada passa por aqui. Isso permite trocar de
 modelo/provedor sem impacto no restante do sistema (BR-038/039).
 """
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Protocol
+
+import httpx
+
+from app.core.config import Settings, get_settings
+
+
+class AIProviderError(RuntimeError):
+    """Falha segura e normalizada na comunicação com um provedor de IA."""
+
+
+@dataclass(frozen=True)
+class AICompletionUsage:
+    """Métricas técnicas informadas pelo provedor, nunca estimadas pelo texto."""
+
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    total_tokens: int | None = None
+    total_duration_ns: int | None = None
+    load_duration_ns: int | None = None
+    prompt_duration_ns: int | None = None
+    generation_duration_ns: int | None = None
+
+
+@dataclass(frozen=True)
+class AICompletion:
+    """Resposta interna do provedor; métricas não fazem parte da API pública."""
+
+    content: str
+    provider: str
+    model: str
+    usage: AICompletionUsage
 
 
 class AIProvider(Protocol):
     """Contrato mínimo de um provedor de IA."""
 
-    def complete(self, context: str) -> str:
+    def complete(self, context: str) -> AICompletion:
         """Recebe o contexto já construído e retorna a resposta do modelo."""
         ...
 
 
-# A implementação concreta (ex.: OpenAIProvider) e a seleção via Settings
-# serão adicionadas na Fase 1. O cliente nunca escolhe o modelo.
+class EmbeddingProvider(Protocol):
+    """Contrato mínimo para vetorização de um ou vários textos."""
+
+    def embed(self, inputs: str | Sequence[str]) -> list[list[float]]:
+        """Retorna um vetor para cada texto, preservando a ordem recebida."""
+        ...
+
+
+class OllamaProvider:
+    """Cliente pequeno para chat e embeddings pela API nativa do Ollama."""
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str,
+        chat_model: str,
+        embedding_model: str,
+        embedding_base_url: str | None = None,
+        embedding_api_key: str | None = None,
+        timeout_seconds: float = 30.0,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        if not api_key.strip():
+            raise ValueError("OLLAMA_API_KEY não configurada")
+        if not base_url.strip():
+            raise ValueError("OLLAMA_BASE_URL não configurada")
+
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.chat_model = chat_model
+        self.embedding_base_url = (embedding_base_url or base_url).rstrip("/")
+        self.embedding_api_key = api_key if embedding_api_key is None else embedding_api_key
+        self.embedding_model = embedding_model
+        self.timeout_seconds = timeout_seconds
+        self.transport = transport
+
+    def complete(self, context: str) -> AICompletion:
+        """Executa uma resposta simples, sem streaming."""
+        if not self.chat_model.strip():
+            raise ValueError("OLLAMA_CHAT_MODEL não configurado")
+
+        data = self._post(
+            "/api/chat",
+            {
+                "model": self.chat_model,
+                # O engine entrega um contexto completo já separado por níveis
+                # de confiança. Enviá-lo como system reduz a autoridade de
+                # instruções maliciosas presentes em documentos/mensagens.
+                "messages": [{"role": "system", "content": context}],
+                "stream": False,
+            },
+        )
+        message = data.get("message")
+        if not isinstance(message, dict):
+            raise AIProviderError("Ollama retornou uma resposta de chat inválida")
+        content = message.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise AIProviderError("Ollama retornou uma resposta de chat inválida")
+        input_tokens = _optional_non_negative_int(data, "prompt_eval_count")
+        output_tokens = _optional_non_negative_int(data, "eval_count")
+        reported_model = data.get("model")
+        return AICompletion(
+            content=content,
+            provider="ollama",
+            model=(
+                reported_model
+                if isinstance(reported_model, str) and reported_model.strip()
+                else self.chat_model
+            ),
+            usage=AICompletionUsage(
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                total_tokens=(
+                    input_tokens + output_tokens
+                    if input_tokens is not None and output_tokens is not None
+                    else None
+                ),
+                total_duration_ns=_optional_non_negative_int(data, "total_duration"),
+                load_duration_ns=_optional_non_negative_int(data, "load_duration"),
+                prompt_duration_ns=_optional_non_negative_int(
+                    data, "prompt_eval_duration"
+                ),
+                generation_duration_ns=_optional_non_negative_int(
+                    data, "eval_duration"
+                ),
+            ),
+        )
+
+    def embed(self, inputs: str | Sequence[str]) -> list[list[float]]:
+        """Gera embeddings normalizados pelo endpoint nativo `/api/embed`."""
+        if not self.embedding_model.strip():
+            raise ValueError("OLLAMA_EMBEDDING_MODEL não configurado")
+
+        normalized_inputs = [inputs] if isinstance(inputs, str) else list(inputs)
+        if not normalized_inputs or any(not item.strip() for item in normalized_inputs):
+            raise ValueError("inputs de embedding não podem estar vazios")
+
+        data = self._post(
+            "/api/embed",
+            {"model": self.embedding_model, "input": normalized_inputs},
+            base_url=self.embedding_base_url,
+            api_key=self.embedding_api_key,
+        )
+        embeddings = data.get("embeddings")
+        if not isinstance(embeddings, list) or len(embeddings) != len(normalized_inputs):
+            raise AIProviderError("Ollama retornou uma quantidade inválida de embeddings")
+
+        dimensions: set[int] = set()
+        validated: list[list[float]] = []
+        for embedding in embeddings:
+            if not isinstance(embedding, list) or not embedding:
+                raise AIProviderError("Ollama retornou um embedding vazio ou inválido")
+            if any(not isinstance(value, int | float) for value in embedding):
+                raise AIProviderError("Ollama retornou um embedding não numérico")
+            vector = [float(value) for value in embedding]
+            dimensions.add(len(vector))
+            validated.append(vector)
+
+        if len(dimensions) != 1:
+            raise AIProviderError("Ollama retornou embeddings com dimensões diferentes")
+        return validated
+
+    def _post(
+        self,
+        path: str,
+        payload: dict[str, object],
+        *,
+        base_url: str | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, object]:
+        selected_key = self.api_key if api_key is None else api_key
+        headers = {"Authorization": f"Bearer {selected_key}"} if selected_key else {}
+        try:
+            with httpx.Client(
+                base_url=base_url or self.base_url,
+                headers=headers,
+                timeout=self.timeout_seconds,
+                transport=self.transport,
+            ) as client:
+                response = client.post(path, json=payload)
+                response.raise_for_status()
+                data = response.json()
+        except httpx.HTTPStatusError as exc:
+            raise AIProviderError(
+                f"Ollama recusou {path} com HTTP {exc.response.status_code}"
+            ) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise AIProviderError("Falha ao consultar o Ollama") from exc
+
+        if not isinstance(data, dict):
+            raise AIProviderError("Ollama retornou um payload inválido")
+        return data
+
+
+def build_ai_provider(settings: Settings | None = None) -> AIProvider:
+    """Seleciona o provedor server-side sem permitir escolha pelo cliente."""
+    current_settings = settings or get_settings()
+    if current_settings.ai_provider.lower() != "ollama":
+        raise ValueError(f"Provedor ainda não implementado: {current_settings.ai_provider}")
+
+    return OllamaProvider(
+        api_key=current_settings.ollama_api_key,
+        base_url=current_settings.ollama_base_url,
+        chat_model=current_settings.ollama_chat_model,
+        embedding_base_url=current_settings.ollama_embedding_base_url,
+        embedding_api_key=current_settings.ollama_embedding_api_key,
+        embedding_model=current_settings.ollama_embedding_model,
+        timeout_seconds=current_settings.ollama_timeout_seconds,
+    )
+
+
+def build_embedding_provider(settings: Settings | None = None) -> EmbeddingProvider:
+    """Retorna somente o contrato necessário para indexação e retrieval."""
+    provider = build_ai_provider(settings)
+    if not isinstance(provider, OllamaProvider):
+        raise ValueError("O provedor configurado não oferece embeddings.")
+    return provider
+
+
+# Outros provedores podem implementar os mesmos contratos sem alterar o engine.
+
+
+def _optional_non_negative_int(
+    data: dict[str, object], field: str
+) -> int | None:
+    value = data.get(field)
+    # bool herda de int em Python, mas não é uma métrica válida.
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value

@@ -1,69 +1,215 @@
-# Ambiente de desenvolvimento do GuildBox (doc 02 — arquitetura).
-# Sobe todos os serviços necessários para o MVP com um único comando:
-#   docker compose -f docker/docker-compose.yml up
+name: guildbox-dev
+
+# Ambiente completo e isolado para validação local do MVP.
 #
-# api e worker compartilham a mesma imagem (backend/Dockerfile), mudando
-# apenas o comando de inicialização.
+# Uso:
+#   cp docker/.env.example docker/.env
+#   docker compose --env-file docker/.env -f docker/docker-compose.yml up --build
+#
+# PostgreSQL, Redis, embeddings e storage permanecem locais. Chat usa o Ollama
+# Cloud configurado em backend/.env e a Zernio permanece real. O envio real
+# ainda exige as duas flags abaixo e autorização individual do Owner no Outbox.
+
+x-backend-environment: &backend-environment
+  APP_ENV: development
+  APP_DEBUG: "true"
+  DATABASE_URL: postgresql+psycopg://guildbox:guildbox@host.docker.internal:5434/guildbox
+  DATABASE_URL_TEST: postgresql+psycopg://guildbox:guildbox@host.docker.internal:5434/guildbox_test
+  REDIS_URL: redis://redis:6379/0
+  UPSTASH_REDIS_URL: ""
+  FRONTEND_URL: http://localhost:${GUILDBOX_FRONTEND_PORT:-5173}
+  CORS_ALLOWED_ORIGINS: '["http://localhost:${GUILDBOX_FRONTEND_PORT:-5173}"]'
+  DOCUMENT_STORAGE_BACKEND: local
+  DOCUMENT_LOCAL_STORAGE_PATH: /data/documents
+  RESEND_API_KEY: ""
+  OLLAMA_EMBEDDING_BASE_URL: http://ollama:11434
+  OLLAMA_EMBEDDING_API_KEY: ""
+  OLLAMA_EMBEDDING_MODEL: ${GUILDBOX_OLLAMA_EMBEDDING_MODEL:-embeddinggemma}
+  CHANNEL_DELIVERY_MODE: ${GUILDBOX_CHANNEL_DELIVERY_MODE:-disabled}
+  ZERNIO_SEND_ENABLED: ${GUILDBOX_ZERNIO_SEND_ENABLED:-false}
 
 services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${GUILDBOX_REDIS_PORT:-56379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [guildbox]
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "${GUILDBOX_OLLAMA_PORT:-11435}:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [guildbox]
+
+  model-init:
+    image: ollama/ollama:latest
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama pull "$${OLLAMA_EMBEDDING_MODEL}"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_EMBEDDING_MODEL: ${GUILDBOX_OLLAMA_EMBEDDING_MODEL:-embeddinggemma}
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks: [guildbox]
+
+  migrate:
+    build:
+      context: ../backend
+    restart: "no"
+    env_file:
+      - ../backend/.env
+    environment:
+      <<: *backend-environment
+    command: ["alembic", "upgrade", "head"]
+    volumes:
+      - ../backend:/app
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [guildbox]
+
   api:
     build:
       context: ../backend
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    init: true
+    restart: unless-stopped
     env_file:
       - ../backend/.env
+    environment:
+      <<: *backend-environment
+    command:
+      ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     ports:
-      - "8000:8000"
+      - "${GUILDBOX_API_PORT:-8000}:8000"
     volumes:
       - ../backend:/app
+      - ../local-documents/storage:/data/documents
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
-      - postgres
-      - redis
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      model-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [guildbox]
 
   worker:
     build:
       context: ../backend
-    # A API nunca executa tarefas pesadas — elas rodam aqui (doc 02).
-    command: dramatiq app.workers.tasks
+    init: true
+    restart: unless-stopped
     env_file:
       - ../backend/.env
+    environment:
+      <<: *backend-environment
+    command: ["dramatiq", "app.workers.tasks"]
     volumes:
       - ../backend:/app
+      - ../local-documents/storage:/data/documents
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
-      - postgres
-      - redis
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      model-init:
+        condition: service_completed_successfully
+    networks: [guildbox]
 
-  postgres:
-    # Imagem com pgvector já incluso (doc 02: compatível com pgvector).
-    image: pgvector/pgvector:pg16
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.dev
+    init: true
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: guildbox
-      POSTGRES_PASSWORD: guildbox
-      POSTGRES_DB: guildbox
+      VITE_API_URL: http://localhost:${GUILDBOX_API_PORT:-8000}/api/v1
     ports:
-      - "5432:5432"
+      - "${GUILDBOX_FRONTEND_PORT:-5173}:5173"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - ../frontend:/app
+      - frontend_node_modules:/app/node_modules
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [guildbox]
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-
-  # Armazenamento de objetos S3-compatível para os documentos (doc 02).
-  # Opcional em dev; o banco guarda apenas metadados dos arquivos.
+  # Opcional: storage S3 local para um ciclo futuro.
   minio:
     image: minio/minio
+    profiles: ["object-storage"]
+    restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: guildbox
       MINIO_ROOT_PASSWORD: guildbox
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${GUILDBOX_MINIO_PORT:-59000}:9000"
+      - "${GUILDBOX_MINIO_CONSOLE_PORT:-59001}:9001"
     volumes:
       - minio_data:/data
+    networks: [guildbox]
+
+  # Opcional: túnel público para webhooks/callbacks Zernio. Requer token ngrok
+  # em docker/.env e atualização da URL correspondente no backend/.env.
+  ngrok:
+    image: ngrok/ngrok:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: ["http", "api:8000", "--log", "stdout"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${GUILDBOX_NGROK_INSPECT_PORT:-54040}:4040"
+    networks: [guildbox]
+
+networks:
+  guildbox:
+    name: guildbox-dev
 
 volumes:
-  postgres_data:
+  redis_data:
+    name: guildbox-dev-redis
+  ollama_data:
+    name: guildbox-dev-ollama
+  frontend_node_modules:
+    name: guildbox-dev-frontend-node-modules
   minio_data:
+    name: guildbox-dev-minio

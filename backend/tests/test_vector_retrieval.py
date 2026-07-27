@@ -1,0 +1,280 @@
+"""Chunks, pgvector, indexação Ollama e retrieval filtrado pelo Agent."""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.ai import retrieval
+from app.core.config import Settings
+from app.core.database import engine
+from app.documents import indexing, processing, service
+from app.documents.storage import LocalDocumentStorage
+
+
+class FakeEmbeddingProvider:
+    def __init__(self, *, invalid_dimensions: bool = False) -> None:
+        self.invalid_dimensions = invalid_dimensions
+
+    def embed(self, inputs):
+        values = [inputs] if isinstance(inputs, str) else list(inputs)
+        dimensions = 12 if self.invalid_dimensions else 768
+        vectors = []
+        for value in values:
+            vector = [0.0] * dimensions
+            if "caneca" in value.casefold():
+                vector[0] = 1.0
+            else:
+                vector[1] = 1.0
+            vectors.append(vector)
+        return vectors
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _signup(client: TestClient, email: str, company: str) -> dict:
+    response = client.post(
+        "/api/v1/auth/signup",
+        json={
+            "company_name": company,
+            "owner_name": "Dono",
+            "email": email,
+            "password": "supersecret",
+        },
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def _base_and_agent(client: TestClient, token: str) -> tuple[dict, dict]:
+    base = client.post(
+        "/api/v1/knowledge/bases",
+        json={"name": "Catálogo"},
+        headers=_auth(token),
+    ).json()
+    channel = client.post(
+        "/api/v1/channels",
+        json={"type": "instagram", "name": "Instagram"},
+        headers=_auth(token),
+    ).json()
+    agent = client.post(
+        "/api/v1/agents",
+        json={
+            "channel_id": channel["id"],
+            "name": "Vendedor",
+            "objective": "Atender clientes.",
+            "personality": "Prestativo.",
+            "communication_tone": "Profissional",
+        },
+        headers=_auth(token),
+    ).json()
+    associated = client.put(
+        f"/api/v1/agents/{agent['id']}/knowledge-bases",
+        json={"knowledge_base_ids": [base["id"]]},
+        headers=_auth(token),
+    )
+    assert associated.status_code == 200
+    return base, agent
+
+
+@pytest.fixture(autouse=True)
+def isolated_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> LocalDocumentStorage:
+    storage = LocalDocumentStorage(tmp_path)
+    fake = FakeEmbeddingProvider()
+    monkeypatch.setattr(service, "get_document_storage", lambda: storage)
+    monkeypatch.setattr(service, "dispatch_processing", lambda _: None)
+    monkeypatch.setattr(service, "dispatch_indexing", lambda _: None)
+    monkeypatch.setattr(indexing, "get_embedding_provider", lambda: fake)
+    monkeypatch.setattr(retrieval, "get_embedding_provider", lambda: fake)
+    return storage
+
+
+def _ready_document(client: TestClient, token: str, base_id: str) -> dict:
+    rows = ["nome,descricao", "Caneca,Caneca especial de ceramica"]
+    rows.extend(f"Camiseta {index},Produto de vestuario" for index in range(1, 25))
+    uploaded = client.post(
+        f"/api/v1/knowledge/bases/{base_id}/documents",
+        files={"file": ("catalogo.csv", "\n".join(rows).encode(), "text/csv")},
+        headers=_auth(token),
+    )
+    assert uploaded.status_code == 201
+    document = uploaded.json()
+    assert client.post(
+        f"/api/v1/knowledge/documents/{document['id']}/reprocess",
+        headers=_auth(token),
+    ).status_code == 202
+    assert processing.process_document_by_id(uuid.UUID(document["id"])) is True
+    return document
+
+
+def _index_document(client: TestClient, token: str, document_id: str) -> None:
+    queued = client.post(
+        f"/api/v1/knowledge/documents/{document_id}/index",
+        headers=_auth(token),
+    )
+    assert queued.status_code == 202
+    assert indexing.index_document_by_id(uuid.UUID(document_id)) is True
+
+
+def test_upstash_url_has_priority_over_local_redis() -> None:
+    settings = Settings(
+        database_url="postgresql+psycopg://test:test@localhost/test",
+        redis_url="redis://localhost:6379/0",
+        upstash_redis_url="rediss://default:secret@example.upstash.io:6379",
+        jwt_secret_key="test",
+    )
+    assert settings.effective_redis_url.startswith("rediss://")
+    settings.upstash_redis_url = ""
+    assert settings.effective_redis_url == "redis://localhost:6379/0"
+
+
+def test_indexing_persists_chunks_and_vector_extension(client: TestClient) -> None:
+    signup = _signup(client, "owner@example.com", "Loja A")
+    token = signup["access_token"]
+    base, _agent = _base_and_agent(client, token)
+    document = _ready_document(client, token, base["id"])
+
+    _index_document(client, token, document["id"])
+
+    fetched = client.get(
+        f"/api/v1/knowledge/documents/{document['id']}", headers=_auth(token)
+    ).json()
+    assert fetched["index_status"] == "ready"
+    assert fetched["index_attempts"] == 1
+    assert fetched["indexed_at"] is not None
+    with engine.begin() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM document_chunks WHERE document_id = :id"),
+            {"id": document["id"]},
+        ).scalar_one() == 2
+        assert connection.execute(
+            text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+        ).scalar_one() == "0.8.4"
+        assert connection.execute(
+            text(
+                "SELECT count(*) FROM pg_indexes "
+                "WHERE indexname = 'ix_document_chunks_embedding_hnsw'"
+            )
+        ).scalar_one() == 1
+
+
+def test_retrieval_uses_only_bases_associated_with_agent(client: TestClient) -> None:
+    signup = _signup(client, "owner@example.com", "Loja A")
+    token = signup["access_token"]
+    base, agent = _base_and_agent(client, token)
+    document = _ready_document(client, token, base["id"])
+    _index_document(client, token, document["id"])
+
+    response = client.post(
+        f"/api/v1/ai/agents/{agent['id']}/knowledge-search",
+        json={"query": "Qual o preço da caneca?", "limit": 5},
+        headers=_auth(token),
+    )
+
+    assert response.status_code == 200
+    results = response.json()
+    assert len(results) == 2
+    assert "Caneca especial" in results[0]["content"]
+    assert results[0]["score"] > results[1]["score"]
+    assert results[0]["document_id"] == document["id"]
+    assert results[0]["knowledge_base_id"] == base["id"]
+
+    client.put(
+        f"/api/v1/agents/{agent['id']}/knowledge-bases",
+        json={"knowledge_base_ids": []},
+        headers=_auth(token),
+    )
+    empty = client.post(
+        f"/api/v1/ai/agents/{agent['id']}/knowledge-search",
+        json={"query": "caneca"},
+        headers=_auth(token),
+    )
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+
+def test_archived_document_is_excluded_and_tenant_isolated(client: TestClient) -> None:
+    signup_a = _signup(client, "a@example.com", "Loja A")
+    token_a = signup_a["access_token"]
+    base_a, agent_a = _base_and_agent(client, token_a)
+    document = _ready_document(client, token_a, base_a["id"])
+    _index_document(client, token_a, document["id"])
+    signup_b = _signup(client, "b@example.com", "Loja B")
+
+    assert client.post(
+        f"/api/v1/ai/agents/{agent_a['id']}/knowledge-search",
+        json={"query": "caneca"},
+        headers=_auth(signup_b["access_token"]),
+    ).status_code == 404
+    client.patch(
+        f"/api/v1/knowledge/documents/{document['id']}/archive",
+        headers=_auth(token_a),
+    )
+    response = client.post(
+        f"/api/v1/ai/agents/{agent_a['id']}/knowledge-search",
+        json={"query": "caneca"},
+        headers=_auth(token_a),
+    )
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_invalid_embedding_dimension_fails_and_cleans_chunks(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signup = _signup(client, "owner@example.com", "Loja A")
+    token = signup["access_token"]
+    base, _agent = _base_and_agent(client, token)
+    document = _ready_document(client, token, base["id"])
+    monkeypatch.setattr(
+        indexing,
+        "get_embedding_provider",
+        lambda: FakeEmbeddingProvider(invalid_dimensions=True),
+    )
+    queued = client.post(
+        f"/api/v1/knowledge/documents/{document['id']}/index",
+        headers=_auth(token),
+    )
+    assert queued.status_code == 202
+
+    assert indexing.index_document_by_id(uuid.UUID(document["id"])) is False
+
+    fetched = client.get(
+        f"/api/v1/knowledge/documents/{document['id']}", headers=_auth(token)
+    ).json()
+    assert fetched["index_status"] == "failed"
+    with engine.begin() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM document_chunks WHERE document_id = :id"),
+            {"id": document["id"]},
+        ).scalar_one() == 0
+
+
+def test_reprocessing_invalidates_existing_vector_index(client: TestClient) -> None:
+    signup = _signup(client, "owner@example.com", "Loja A")
+    token = signup["access_token"]
+    base, _agent = _base_and_agent(client, token)
+    document = _ready_document(client, token, base["id"])
+    _index_document(client, token, document["id"])
+
+    assert client.post(
+        f"/api/v1/knowledge/documents/{document['id']}/reprocess",
+        headers=_auth(token),
+    ).status_code == 202
+    assert processing.process_document_by_id(uuid.UUID(document["id"])) is True
+
+    fetched = client.get(
+        f"/api/v1/knowledge/documents/{document['id']}", headers=_auth(token)
+    ).json()
+    assert fetched["index_status"] == "pending"
+    with engine.begin() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM document_chunks WHERE document_id = :id"),
+            {"id": document["id"]},
+        ).scalar_one() == 0

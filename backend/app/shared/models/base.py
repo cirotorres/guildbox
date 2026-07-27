@@ -1,6 +1,6 @@
 """Base declarativa e mixins reutilizados por todas as entidades.
 
-Decisões vindas de .ai/04-database.md:
+Decisões vindas de docs/ARCHITECTURE.md:
   - toda entidade usa UUID como chave primária;
   - o sistema é Multi-Tenant: quase toda entidade referencia uma Company.
 

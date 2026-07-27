@@ -51,6 +51,8 @@ def get_current_user(db: DbSession, token: Token) -> User:
     user = repository.get_user_by_id(db, user_id)
     if user is None:
         raise NotAuthenticatedError("Usuário não encontrado.")
+    if payload.get("ver") != user.auth_version:
+        raise NotAuthenticatedError("Sessão inválida ou revogada.")
     return user
 
 
@@ -86,3 +88,13 @@ def require_owner(user: CurrentUser) -> User:
 
 
 CurrentOwner = Annotated[User, Depends(require_owner)]
+
+
+def require_operator(user: CurrentUser) -> User:
+    """Exige Operator para ações que representam uma proposta, não publicação."""
+    if user.role != UserRole.OPERATOR:
+        raise PermissionDeniedError("Apenas operadores podem solicitar alterações.")
+    return user
+
+
+CurrentOperator = Annotated[User, Depends(require_operator)]

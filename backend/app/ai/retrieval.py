@@ -1,12 +1,287 @@
-"""Consulta ao conhecimento (Etapa 6 do doc 03 — AI Engine).
+"""Conhecimento estruturado e busca vetorial, isolados por Agent e tenant."""
 
-Nem toda pergunta exige IA. Sempre que existir uma fonte estruturada mais
-confiável, ela é priorizada sobre busca vetorial:
+import re
+import uuid
+from dataclasses import dataclass
+from decimal import Decimal
+from unicodedata import normalize
 
-    Produtos   -> tabela estruturada
-    Horários   -> configuração da Company
-    FAQ        -> perguntas cadastradas
-    Documentos -> busca vetorial (último recurso)
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-Implementação pendente. Definido aqui para fixar a ordem de prioridade.
-"""
+from app.agents import repository as agent_repository
+from app.ai.provider import EmbeddingProvider, build_embedding_provider
+from app.ai.schemas import (
+    KnowledgeSearchResult,
+    PlaygroundSource,
+    PlaygroundSourceKind,
+)
+from app.companies.models import Company
+from app.core.config import get_settings
+from app.core.exceptions import DomainError, NotFoundError
+from app.documents.models import (
+    Document,
+    DocumentChunk,
+    DocumentIndexStatus,
+    DocumentStatus,
+)
+from app.knowledge.models import (
+    CatalogItem,
+    CompanyRule,
+    FrequentlyAskedQuestion,
+    Knowledge,
+    KnowledgeBase,
+    KnowledgeBaseStatus,
+    KnowledgeKind,
+    KnowledgeStatus,
+    ProductDetails,
+    ServiceDetails,
+    agent_knowledge_bases,
+)
+
+
+class RetrievalUnavailableError(DomainError):
+    status_code = 503
+
+
+@dataclass(frozen=True)
+class StructuredKnowledge:
+    rules: list[PlaygroundSource]
+    evidence: list[PlaygroundSource]
+
+
+_STOP_WORDS = {
+    "a", "ao", "aos", "as", "com", "como", "da", "das", "de", "do",
+    "dos", "e", "em", "essa", "esse", "esta", "este", "eu", "me", "o",
+    "os", "para", "por", "qual", "que", "um", "uma", "voce",
+}
+
+
+def _tokens(value: str) -> set[str]:
+    folded = normalize("NFKD", value.casefold()).encode("ascii", "ignore").decode()
+    return {
+        token for token in re.findall(r"[a-z0-9]+", folded)
+        if len(token) > 1 and token not in _STOP_WORDS
+    }
+
+
+def _relevance(query_tokens: set[str], *fields: str | None) -> float:
+    candidate = _tokens(" ".join(field or "" for field in fields))
+    if not query_tokens or not candidate:
+        return 0.0
+    overlap = query_tokens & candidate
+    if not overlap:
+        return 0.0
+    return min(1.0, len(overlap) / len(query_tokens) + 0.25)
+
+
+def _price(mode: str, amount: Decimal | None, currency: str) -> str:
+    if mode == "on_request" or amount is None:
+        return "sob consulta"
+    prefix = "a partir de " if mode == "starting_at" else ""
+    return f"{prefix}{currency} {amount:.2f}"
+
+
+def search_structured_knowledge(
+    db: Session,
+    company: Company,
+    agent_id: uuid.UUID,
+    query: str,
+    *,
+    limit: int,
+) -> StructuredKnowledge:
+    """Carrega regras sempre e ranqueia catálogo/FAQ por correspondência lexical."""
+    agent = agent_repository.get_for_company(db, company.id, agent_id)
+    if agent is None:
+        raise NotFoundError("Funcionário Virtual não encontrado.")
+
+    base_join = (
+        (agent_knowledge_bases.c.knowledge_base_id == KnowledgeBase.id)
+        & (agent_knowledge_bases.c.company_id == company.id)
+    )
+    common = (
+        Knowledge.company_id == company.id,
+        Knowledge.status == KnowledgeStatus.ACTIVE,
+        KnowledgeBase.company_id == company.id,
+        KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
+        agent_knowledge_bases.c.agent_id == agent.id,
+    )
+
+    rule_rows = db.execute(
+        select(KnowledgeBase, Knowledge, CompanyRule)
+        .join(agent_knowledge_bases, base_join)
+        .join(Knowledge, Knowledge.knowledge_base_id == KnowledgeBase.id)
+        .join(CompanyRule, CompanyRule.knowledge_id == Knowledge.id)
+        .where(*common, Knowledge.kind == KnowledgeKind.COMPANY_RULE)
+        .order_by(CompanyRule.priority, CompanyRule.title)
+    ).all()
+    rules = [
+        PlaygroundSource(
+            kind=PlaygroundSourceKind.COMPANY_RULE,
+            source_id=knowledge.id,
+            knowledge_base_id=base.id,
+            knowledge_base_name=base.name,
+            title=rule.title,
+            excerpt=rule.instruction,
+        )
+        for base, knowledge, rule in rule_rows
+    ]
+
+    candidates: list[PlaygroundSource] = []
+    query_tokens = _tokens(query)
+    faq_rows = db.execute(
+        select(KnowledgeBase, Knowledge, FrequentlyAskedQuestion)
+        .join(agent_knowledge_bases, base_join)
+        .join(Knowledge, Knowledge.knowledge_base_id == KnowledgeBase.id)
+        .join(FrequentlyAskedQuestion, FrequentlyAskedQuestion.knowledge_id == Knowledge.id)
+        .where(*common, Knowledge.kind == KnowledgeKind.FAQ)
+    ).all()
+    for base, knowledge, faq in faq_rows:
+        score = _relevance(query_tokens, faq.question, faq.answer)
+        if score:
+            candidates.append(PlaygroundSource(
+                kind=PlaygroundSourceKind.FAQ,
+                source_id=knowledge.id,
+                knowledge_base_id=base.id,
+                knowledge_base_name=base.name,
+                title=faq.question,
+                excerpt=f"Pergunta: {faq.question}\nResposta: {faq.answer}",
+                score=score,
+            ))
+
+    for kind, details_model, source_kind in (
+        (KnowledgeKind.PRODUCT, ProductDetails, PlaygroundSourceKind.PRODUCT),
+        (KnowledgeKind.SERVICE, ServiceDetails, PlaygroundSourceKind.SERVICE),
+    ):
+        catalog_rows = db.execute(
+            select(KnowledgeBase, Knowledge, CatalogItem)
+            .join(agent_knowledge_bases, base_join)
+            .join(Knowledge, Knowledge.knowledge_base_id == KnowledgeBase.id)
+            .join(CatalogItem, CatalogItem.knowledge_id == Knowledge.id)
+            .join(details_model, details_model.knowledge_id == Knowledge.id)
+            .where(*common, Knowledge.kind == kind)
+        ).all()
+        for base, knowledge, item in catalog_rows:
+            score = _relevance(
+                query_tokens, knowledge.name, item.description, item.category, item.notes
+            )
+            if score:
+                fields = [
+                    f"Nome: {knowledge.name}",
+                    f"Descrição: {item.description or 'não informada'}",
+                    f"Categoria: {item.category or 'não informada'}",
+                    f"Preço: {_price(str(item.price_mode), item.price_amount, item.currency)}",
+                    f"Disponibilidade: {item.availability}",
+                ]
+                if item.notes:
+                    fields.append(f"Observações: {item.notes}")
+                candidates.append(PlaygroundSource(
+                    kind=source_kind,
+                    source_id=knowledge.id,
+                    knowledge_base_id=base.id,
+                    knowledge_base_name=base.name,
+                    title=knowledge.name or source_kind.value,
+                    excerpt="\n".join(fields),
+                    score=score,
+                ))
+
+    candidates.sort(key=lambda item: (-(item.score or 0), item.title.casefold()))
+    return StructuredKnowledge(rules=rules, evidence=candidates[:limit])
+
+
+def get_embedding_provider() -> EmbeddingProvider:
+    return build_embedding_provider()
+
+
+def search_documents(
+    db: Session,
+    company: Company,
+    agent_id: uuid.UUID,
+    query: str,
+    *,
+    limit: int,
+    min_score: float | None = None,
+) -> list[KnowledgeSearchResult]:
+    agent = agent_repository.get_for_company(db, company.id, agent_id)
+    if agent is None:
+        raise NotFoundError("Funcionário Virtual não encontrado.")
+
+    associated_base = db.scalar(
+        select(agent_knowledge_bases.c.knowledge_base_id)
+        .where(
+            agent_knowledge_bases.c.company_id == company.id,
+            agent_knowledge_bases.c.agent_id == agent.id,
+        )
+        .limit(1)
+    )
+    if associated_base is None:
+        return []
+
+    settings = get_settings()
+    try:
+        query_embedding = get_embedding_provider().embed(query)[0]
+    except Exception as exc:
+        raise RetrievalUnavailableError(
+            "Não foi possível gerar o embedding da consulta."
+        ) from exc
+    if len(query_embedding) != settings.embedding_dimensions:
+        raise RetrievalUnavailableError("O embedding da consulta possui dimensão inválida.")
+
+    distance = DocumentChunk.embedding.cosine_distance(query_embedding).label(
+        "distance"
+    )
+    stmt = (
+        select(DocumentChunk, Document.original_filename, distance)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .join(
+            agent_knowledge_bases,
+            (agent_knowledge_bases.c.knowledge_base_id == DocumentChunk.knowledge_base_id)
+            & (agent_knowledge_bases.c.company_id == DocumentChunk.company_id),
+        )
+        .where(
+            DocumentChunk.company_id == company.id,
+            Document.company_id == company.id,
+            Document.status == DocumentStatus.READY,
+            Document.index_status == DocumentIndexStatus.READY,
+            agent_knowledge_bases.c.agent_id == agent.id,
+        )
+        .order_by(distance)
+        .limit(limit)
+    )
+    rows = db.execute(stmt).all()
+    results = [
+        KnowledgeSearchResult(
+            chunk_id=chunk.id,
+            document_id=chunk.document_id,
+            knowledge_base_id=chunk.knowledge_base_id,
+            original_filename=original_filename,
+            sheet_name=chunk.sheet_name,
+            source_row_start=chunk.source_row_start,
+            source_row_end=chunk.source_row_end,
+            content=chunk.content,
+            score=max(-1.0, min(1.0, 1.0 - float(row_distance))),
+        )
+        for chunk, original_filename, row_distance in rows
+    ]
+    if min_score is not None:
+        return [result for result in results if result.score >= min_score]
+    return results
+
+
+def document_result_to_source(
+    result: KnowledgeSearchResult, base_name: str
+) -> PlaygroundSource:
+    return PlaygroundSource(
+        kind=PlaygroundSourceKind.DOCUMENT,
+        source_id=result.chunk_id,
+        knowledge_base_id=result.knowledge_base_id,
+        knowledge_base_name=base_name,
+        title=result.original_filename,
+        excerpt=result.content,
+        score=result.score,
+        document_id=result.document_id,
+        original_filename=result.original_filename,
+        sheet_name=result.sheet_name,
+        source_row_start=result.source_row_start,
+        source_row_end=result.source_row_end,
+    )

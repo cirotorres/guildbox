@@ -1,13 +1,289 @@
-"""Knowledge — fontes de conhecimento da empresa (BR-025..029).
+"""Gestão das Bases de Conhecimento da Company (BR-045..048)."""
 
-Grupos: Documentos, FAQ, Produtos/Serviços, Regras da Empresa. Cada grupo tem
-estratégia própria de processamento (ex.: produtos como dados estruturados;
-regras aplicadas como instruções, não busca vetorial).
+import uuid
 
-Pertence à Company (não ao Agent), pois o mesmo conhecimento serve vários
-agentes. Endpoints ainda não implementados.
-"""
+from fastapi import APIRouter, status
 
-from fastapi import APIRouter
+from app.api.deps import CurrentCompany, CurrentOwner, CurrentUser, DbSession
+from app.knowledge import service
+from app.knowledge.schemas import (
+    CompanyRuleCreate,
+    CompanyRuleOut,
+    CompanyRuleUpdate,
+    FAQCreate,
+    FAQOut,
+    FAQUpdate,
+    KnowledgeBaseCreate,
+    KnowledgeBaseOut,
+    KnowledgeBaseUpdate,
+    ProductCreate,
+    ProductOut,
+    ProductUpdate,
+    ServiceCreate,
+    ServiceOut,
+    ServiceUpdate,
+)
 
 router = APIRouter()
+
+
+@router.post(
+    "/bases", response_model=KnowledgeBaseOut, status_code=status.HTTP_201_CREATED
+)
+def create_knowledge_base(
+    data: KnowledgeBaseCreate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeBaseOut:
+    return KnowledgeBaseOut.model_validate(service.create(db, company, data))
+
+
+@router.get("/bases", response_model=list[KnowledgeBaseOut])
+def list_knowledge_bases(
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+    include_archived: bool = False,
+) -> list[KnowledgeBaseOut]:
+    bases = service.list_bases(db, company, include_archived=include_archived)
+    return [KnowledgeBaseOut.model_validate(item) for item in bases]
+
+
+@router.get("/bases/{knowledge_base_id}", response_model=KnowledgeBaseOut)
+def get_knowledge_base(
+    knowledge_base_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+) -> KnowledgeBaseOut:
+    return KnowledgeBaseOut.model_validate(
+        service.get(db, company, knowledge_base_id)
+    )
+
+
+@router.patch("/bases/{knowledge_base_id}", response_model=KnowledgeBaseOut)
+def update_knowledge_base(
+    knowledge_base_id: uuid.UUID,
+    data: KnowledgeBaseUpdate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeBaseOut:
+    return KnowledgeBaseOut.model_validate(
+        service.update(db, company, knowledge_base_id, data)
+    )
+
+
+@router.post(
+    "/bases/{knowledge_base_id}/rules",
+    response_model=CompanyRuleOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_company_rule(
+    knowledge_base_id: uuid.UUID,
+    data: CompanyRuleCreate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> CompanyRuleOut:
+    return service.create_company_rule(db, company, knowledge_base_id, data)
+
+
+@router.get(
+    "/bases/{knowledge_base_id}/rules", response_model=list[CompanyRuleOut]
+)
+def list_company_rules(
+    knowledge_base_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+    include_archived: bool = False,
+) -> list[CompanyRuleOut]:
+    return service.list_company_rules(
+        db,
+        company,
+        knowledge_base_id,
+        include_archived=include_archived,
+    )
+
+
+@router.get("/rules/{knowledge_id}", response_model=CompanyRuleOut)
+def get_company_rule(
+    knowledge_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+) -> CompanyRuleOut:
+    return service.get_company_rule(db, company, knowledge_id)
+
+
+@router.patch("/rules/{knowledge_id}", response_model=CompanyRuleOut)
+def update_company_rule(
+    knowledge_id: uuid.UUID,
+    data: CompanyRuleUpdate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> CompanyRuleOut:
+    return service.update_company_rule(db, company, knowledge_id, data)
+
+
+@router.post(
+    "/bases/{knowledge_base_id}/faqs",
+    response_model=FAQOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_faq(
+    knowledge_base_id: uuid.UUID,
+    data: FAQCreate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> FAQOut:
+    return service.create_faq(db, company, knowledge_base_id, data)
+
+
+@router.get("/bases/{knowledge_base_id}/faqs", response_model=list[FAQOut])
+def list_faqs(
+    knowledge_base_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+    include_archived: bool = False,
+) -> list[FAQOut]:
+    return service.list_faqs(
+        db,
+        company,
+        knowledge_base_id,
+        include_archived=include_archived,
+    )
+
+
+@router.get("/faqs/{knowledge_id}", response_model=FAQOut)
+def get_faq(
+    knowledge_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+) -> FAQOut:
+    return service.get_faq(db, company, knowledge_id)
+
+
+@router.patch("/faqs/{knowledge_id}", response_model=FAQOut)
+def update_faq(
+    knowledge_id: uuid.UUID,
+    data: FAQUpdate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> FAQOut:
+    return service.update_faq(db, company, knowledge_id, data)
+
+
+@router.post(
+    "/bases/{knowledge_base_id}/products",
+    response_model=ProductOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_product(
+    knowledge_base_id: uuid.UUID,
+    data: ProductCreate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> ProductOut:
+    return service.create_product(db, company, knowledge_base_id, data)
+
+
+@router.get(
+    "/bases/{knowledge_base_id}/products", response_model=list[ProductOut]
+)
+def list_products(
+    knowledge_base_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+    include_archived: bool = False,
+) -> list[ProductOut]:
+    return service.list_products(
+        db,
+        company,
+        knowledge_base_id,
+        include_archived=include_archived,
+    )
+
+
+@router.get("/products/{knowledge_id}", response_model=ProductOut)
+def get_product(
+    knowledge_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+) -> ProductOut:
+    return service.get_product(db, company, knowledge_id)
+
+
+@router.patch("/products/{knowledge_id}", response_model=ProductOut)
+def update_product(
+    knowledge_id: uuid.UUID,
+    data: ProductUpdate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> ProductOut:
+    return service.update_product(db, company, knowledge_id, data)
+
+
+@router.post(
+    "/bases/{knowledge_base_id}/services",
+    response_model=ServiceOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_service(
+    knowledge_base_id: uuid.UUID,
+    data: ServiceCreate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> ServiceOut:
+    return service.create_service(db, company, knowledge_base_id, data)
+
+
+@router.get(
+    "/bases/{knowledge_base_id}/services", response_model=list[ServiceOut]
+)
+def list_services(
+    knowledge_base_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+    include_archived: bool = False,
+) -> list[ServiceOut]:
+    return service.list_services(
+        db,
+        company,
+        knowledge_base_id,
+        include_archived=include_archived,
+    )
+
+
+@router.get("/services/{knowledge_id}", response_model=ServiceOut)
+def get_service(
+    knowledge_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+) -> ServiceOut:
+    return service.get_service(db, company, knowledge_id)
+
+
+@router.patch("/services/{knowledge_id}", response_model=ServiceOut)
+def update_service(
+    knowledge_id: uuid.UUID,
+    data: ServiceUpdate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> ServiceOut:
+    return service.update_service(db, company, knowledge_id, data)

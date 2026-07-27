@@ -6,7 +6,10 @@ isso mantém a configuração centralizada e testável.
 """
 
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,22 +19,36 @@ class Settings(BaseSettings):
     # Aplicação
     app_env: str = "development"
     app_debug: bool = True
+    cors_allowed_origins: list[str] = ["http://localhost:5173"]
+    plan_limits_enabled: bool = False
 
     # Banco de dados
     database_url: str
 
     # Redis (cache e filas)
     redis_url: str
+    upstash_redis_url: str = ""
 
     # Autenticação
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60
+    password_reset_expire_minutes: int = 30
 
     # IA — uso interno, nunca exposto ao cliente (BR-038)
     ai_provider: str = "openai"
     ai_api_key: str = ""
     ai_model: str = "gpt-4o-mini"
+
+    # Ollama possui credencial própria para evitar enviar acidentalmente a
+    # chave de outro provedor ao Ollama Cloud.
+    ollama_api_key: str = ""
+    ollama_base_url: str = "https://ollama.com"
+    ollama_chat_model: str = ""
+    ollama_embedding_base_url: str = "http://localhost:11434"
+    ollama_embedding_api_key: str = ""
+    ollama_embedding_model: str = "embeddinggemma"
+    ollama_timeout_seconds: float = 30.0
 
     # Armazenamento de objetos (S3-compatível)
     s3_endpoint_url: str = ""
@@ -39,16 +56,77 @@ class Settings(BaseSettings):
     s3_secret_key: str = ""
     s3_bucket: str = "guildbox-documents"
 
+    # Documentos do MVP. O backend local é substituível por S3/MinIO sem
+    # alterar o contrato HTTP nem os metadados persistidos.
+    document_storage_backend: str = "local"
+    document_local_storage_path: str = str(
+        Path(__file__).resolve().parents[3] / "local-documents" / "storage"
+    )
+    document_max_file_size_mb: int = Field(default=10, ge=1, le=100)
+    document_max_rows: int = Field(default=50_000, ge=1, le=1_000_000)
+    document_max_xlsx_sheets: int = Field(default=20, ge=1, le=100)
+    document_xlsx_max_uncompressed_mb: int = Field(default=100, ge=1, le=1_000)
+    document_preview_rows: int = Field(default=20, ge=1, le=100)
+    document_max_cell_characters: int = Field(default=10_000, ge=100, le=100_000)
+    document_max_normalized_size_mb: int = Field(default=50, ge=1, le=500)
+    document_chunk_max_characters: int = Field(default=1_500, ge=200, le=10_000)
+    document_chunk_max_rows: int = Field(default=20, ge=1, le=100)
+    document_max_chunks: int = Field(default=5_000, ge=1, le=50_000)
+    embedding_dimensions: int = Field(default=768, ge=1, le=4_096)
+    embedding_batch_size: int = Field(default=32, ge=1, le=256)
+
+    # AI Engine / Playground. São limites técnicos globais do MVP, não
+    # franquias comerciais. O Playground não persiste nem envia mensagens.
+    ai_retrieval_top_k: int = Field(default=5, ge=1, le=20)
+    ai_retrieval_min_score: float = Field(default=0.35, ge=-1.0, le=1.0)
+    ai_structured_max_items: int = Field(default=10, ge=1, le=50)
+    ai_context_max_characters: int = Field(default=12_000, ge=6_000, le=100_000)
+    ai_answer_max_characters: int = Field(default=5_000, ge=200, le=20_000)
+
+    # Histórico operacional. A retenção fica preparada para o futuro job de
+    # exportação/expurgo; o limite de mensagem já é aplicado na ingestão.
+    conversation_message_max_characters: int = Field(default=10_000, ge=100, le=100_000)
+    conversation_retention_days: int = Field(default=180, ge=30, le=3_650)
+    ai_conversation_history_max_messages: int = Field(default=10, ge=0, le=50)
+    ai_conversation_processing_lease_seconds: int = Field(default=120, ge=30, le=900)
+    conversation_outbox_lease_seconds: int = Field(default=120, ge=30, le=900)
+    conversation_outbox_max_attempts: int = Field(default=5, ge=1, le=20)
+    conversation_outbox_retry_base_seconds: int = Field(default=15, ge=1, le=3600)
+    conversation_outbox_retry_max_seconds: int = Field(default=900, ge=1, le=86_400)
+    conversation_outbox_batch_size: int = Field(default=50, ge=1, le=500)
+    channel_delivery_mode: Literal[
+        "disabled",
+        "simulated",
+        "zernio_manual",
+        "zernio_auto",
+    ] = "disabled"
+
     # E-mail (Resend). Sem chave, o sistema usa um remetente de console (dev):
     # o fluxo funciona ponta a ponta e o link do convite vai para o log.
     resend_api_key: str = ""
+    resend_webhook_secret: str = ""
     email_from: str = "GuildBox <no-reply@guildbox.local>"
+    email_reply_to: str = ""
+
+    # Zernio — a chave segue reservada; o segredo já protege o webhook inbound.
+    zernio_api_key: str = ""
+    zernio_webhook_secret: str = ""
+    zernio_base_url: str = "https://zernio.com/api/v1"
+    zernio_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
+    zernio_connect_callback_url: str = ""
+    zernio_send_enabled: bool = False
+    zernio_webhook_max_body_bytes: int = Field(default=262_144, ge=1_024, le=2_097_152)
 
     # Frontend — base para montar links enviados por e-mail (ex.: convites).
     frontend_url: str = "http://localhost:5173"
 
     # Convites de Operator (BR-003): validade do link.
     invitation_expire_hours: int = 168  # 7 dias
+
+    @property
+    def effective_redis_url(self) -> str:
+        """Prioriza Upstash quando configurado e mantém Redis local como fallback."""
+        return self.upstash_redis_url.strip() or self.redis_url
 
 
 @lru_cache

@@ -1,0 +1,20 @@
+{
+  "id": "msg_test_001",
+  "conversationId": "conv_test_001",
+  "accountId": "account_test_instagram_001",
+  "platform": "instagram",
+  "message": "Olá, gostaria de saber o horário.",
+  "senderId": "ig_customer_test_001",
+  "senderName": "Cliente Exemplo",
+  "direction": "incoming",
+  "createdAt": "2026-07-22T23:58:24.122Z",
+  "attachments": [],
+  "isEdited": false,
+  "editCount": 0,
+  "editHistory": [],
+  "isDeleted": false,
+  "deletedAt": null,
+  "deliveryStatus": null,
+  "sentAt": null,
+  "metadata": {}
+}

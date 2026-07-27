@@ -1,0 +1,196 @@
+"""Contratos de entrada e saída do módulo de Funcionários Virtuais."""
+
+import uuid
+from datetime import datetime, time
+from enum import StrEnum
+from typing import Annotated, Any, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from app.agents.models import (
+    AgentChangeRequestStatus,
+    AgentStatus,
+    OutsideHoursBehavior,
+)
+
+RuleText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+]
+
+
+class Weekday(StrEnum):
+    MONDAY = "monday"
+    TUESDAY = "tuesday"
+    WEDNESDAY = "wednesday"
+    THURSDAY = "thursday"
+    FRIDAY = "friday"
+    SATURDAY = "saturday"
+    SUNDAY = "sunday"
+
+
+class TimeWindow(BaseModel):
+    """Intervalo de atendimento dentro de um mesmo dia."""
+
+    start: time
+    end: time
+
+    @model_validator(mode="after")
+    def validate_order(self) -> Self:
+        if self.start >= self.end:
+            raise ValueError("O início do intervalo deve ser anterior ao fim.")
+        return self
+
+
+WeeklySchedule = dict[Weekday, list[TimeWindow]]
+
+
+def _validate_timezone(value: str) -> str:
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ValueError("Fuso horário IANA inválido.") from exc
+    return value
+
+
+def _validate_schedule(schedule: WeeklySchedule) -> WeeklySchedule:
+    for windows in schedule.values():
+        ordered = sorted(windows, key=lambda window: window.start)
+        for previous, current in zip(ordered, ordered[1:], strict=False):
+            if current.start < previous.end:
+                raise ValueError("Os intervalos de um mesmo dia não podem se sobrepor.")
+    return schedule
+
+
+class AgentCreate(BaseModel):
+    channel_id: uuid.UUID
+    name: str = Field(min_length=1, max_length=255)
+    objective: str = Field(min_length=1, max_length=5000)
+    personality: str = Field(min_length=1, max_length=5000)
+    communication_tone: str = Field(min_length=1, max_length=255)
+    behavior_rules: list[RuleText] = Field(default_factory=list, max_length=50)
+    timezone: str = Field(default="UTC", min_length=1, max_length=64)
+    weekly_schedule: WeeklySchedule = Field(default_factory=dict)
+    outside_hours_behavior: OutsideHoursBehavior = OutsideHoursBehavior.IGNORE_MESSAGES
+    outside_hours_message: str | None = Field(default=None, min_length=1, max_length=2000)
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        return _validate_timezone(value)
+
+    @field_validator("weekly_schedule")
+    @classmethod
+    def validate_schedule(cls, value: WeeklySchedule) -> WeeklySchedule:
+        return _validate_schedule(value)
+
+    @model_validator(mode="after")
+    def validate_outside_hours(self) -> Self:
+        if (
+            self.outside_hours_behavior is OutsideHoursBehavior.AUTOMATIC_REPLY
+            and not self.outside_hours_message
+        ):
+            raise ValueError("A resposta automática fora do horário exige uma mensagem.")
+        return self
+
+
+class AgentUpdate(BaseModel):
+    """Edição da configuração publicada. Status possui endpoints próprios."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    objective: str | None = Field(default=None, min_length=1, max_length=5000)
+    personality: str | None = Field(default=None, min_length=1, max_length=5000)
+    communication_tone: str | None = Field(default=None, min_length=1, max_length=255)
+    behavior_rules: list[RuleText] | None = Field(default=None, max_length=50)
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    weekly_schedule: WeeklySchedule | None = None
+    outside_hours_behavior: OutsideHoursBehavior | None = None
+    outside_hours_message: str | None = Field(default=None, min_length=1, max_length=2000)
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str | None) -> str | None:
+        return _validate_timezone(value) if value is not None else None
+
+    @field_validator("weekly_schedule")
+    @classmethod
+    def validate_schedule(cls, value: WeeklySchedule | None) -> WeeklySchedule | None:
+        return _validate_schedule(value) if value is not None else None
+
+
+class AgentProposedChanges(AgentUpdate):
+    """Alterações configuráveis, incluindo as bases selecionadas pelo Agent."""
+
+    knowledge_base_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
+
+    @field_validator("knowledge_base_ids")
+    @classmethod
+    def validate_unique_bases(
+        cls, value: list[uuid.UUID] | None
+    ) -> list[uuid.UUID] | None:
+        if value is None:
+            raise ValueError("Use uma lista vazia para remover todas as bases.")
+        if len(value) != len(set(value)):
+            raise ValueError("Não repita Bases de Conhecimento.")
+        return value
+
+
+class AgentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    company_id: uuid.UUID
+    channel_id: uuid.UUID
+    name: str
+    objective: str
+    personality: str
+    communication_tone: str
+    behavior_rules: list[str]
+    timezone: str
+    weekly_schedule: WeeklySchedule
+    outside_hours_behavior: OutsideHoursBehavior
+    outside_hours_message: str | None
+    config_version: int
+    status: AgentStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentChangeRequestCreate(BaseModel):
+    changes: AgentProposedChanges
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> Self:
+        if not self.changes.model_fields_set:
+            raise ValueError("Informe ao menos uma alteração.")
+        return self
+
+
+class AgentChangeRequestReview(BaseModel):
+    note: str | None = Field(default=None, min_length=1, max_length=2000)
+
+
+class AgentChangeRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    company_id: uuid.UUID
+    agent_id: uuid.UUID
+    requested_by_user_id: uuid.UUID | None
+    requested_by_name: str
+    proposed_changes: dict[str, Any]
+    base_config_version: int
+    status: AgentChangeRequestStatus
+    reviewed_by_user_id: uuid.UUID | None
+    reviewed_by_name: str | None
+    review_note: str | None
+    reviewed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime

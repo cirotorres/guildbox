@@ -9,10 +9,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.api.deps import CurrentUser, DbSession
+from app.api.deps import CurrentUser, DbSession, EmailSenderDep
 from app.auth import service
 from app.auth.schemas import (
     AcceptInvitationResponse,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
     SignupResponse,
     TokenResponse,
 )
@@ -46,6 +50,30 @@ def login(
     """
     user = service.authenticate(db, email=form.username, password=form.password)
     return TokenResponse(access_token=service.issue_token(user))
+
+
+@router.post(
+    "/forgot-password",
+    response_model=ForgotPasswordResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def forgot_password(
+    data: ForgotPasswordRequest,
+    db: DbSession,
+    email_sender: EmailSenderDep,
+) -> ForgotPasswordResponse:
+    """Solicita o link sem revelar se o e-mail está cadastrado."""
+    detail = service.request_password_reset(db, str(data.email), email_sender)
+    return ForgotPasswordResponse(detail=detail)
+
+
+@router.post("/reset-password", response_model=ResetPasswordResponse)
+def reset_password(
+    data: ResetPasswordRequest,
+    db: DbSession,
+) -> ResetPasswordResponse:
+    detail = service.reset_password(db, data.token, data.new_password)
+    return ResetPasswordResponse(detail=detail)
 
 
 @router.get("/me", response_model=UserOut)

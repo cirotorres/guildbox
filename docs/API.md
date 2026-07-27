@@ -1,0 +1,486 @@
+# GuildBox — API para o frontend
+
+Referência prática do contrato HTTP existente. A fonte executável continua
+sendo o OpenAPI da aplicação:
+
+- Swagger: `http://localhost:8000/docs`
+- OpenAPI JSON: `http://localhost:8000/openapi.json`
+- base da API: `http://localhost:8000/api/v1`
+
+## 1. Onde cada coisa fica
+
+| Responsabilidade | Arquivo/pasta |
+|---|---|
+| criação da aplicação | `backend/app/main.py` |
+| prefixos e módulos HTTP | `backend/app/api/router.py` |
+| autenticação e tenant do token | `backend/app/api/deps.py` |
+| variáveis de ambiente | `backend/app/core/config.py` e `.env.example` |
+| tratamento de erros | `backend/app/core/exceptions.py` |
+| autenticação | `backend/app/auth/` |
+| empresa e usuários | `backend/app/companies/` |
+| canais | `backend/app/channels/` |
+| funcionários virtuais | `backend/app/agents/` |
+| conhecimento estruturado | `backend/app/knowledge/` |
+| documentos | `backend/app/documents/` |
+| IA e Playground | `backend/app/ai/` |
+| conversas e outbox | `backend/app/conversations/` |
+| tarefas assíncronas | `backend/app/workers/tasks.py` |
+| migrations | `backend/migrations/versions/` |
+| testes de contrato/fluxo | `backend/tests/` |
+
+Cada módulo segue, quando necessário:
+
+`router.py → schemas.py → service.py → repository.py → models.py`
+
+- `router`: HTTP, autenticação e serialização;
+- `schemas`: corpo de entrada e resposta pública;
+- `service`: regras de negócio;
+- `repository`: consultas;
+- `models`: persistência.
+
+O frontend nunca deve reproduzir regras do `service.py`.
+
+## 2. Regras comuns de consumo
+
+- Todas as rotas, exceto autenticação pública, webhook e `/health`, exigem:
+  `Authorization: Bearer <access_token>`.
+- A Company nunca é enviada pelo frontend. O backend a obtém do JWT.
+- Login usa `application/x-www-form-urlencoded`; o campo `username` recebe o
+  e-mail.
+- Demais formulários usam JSON, exceto upload de documento, que usa
+  `multipart/form-data`.
+- `PATCH` altera somente os campos enviados.
+- Datas são ISO 8601.
+- IDs são UUIDs internos. IDs externos da Zernio não devem ser editáveis.
+- Erro de domínio: `{"detail": "mensagem"}`.
+- Erros esperados: `401` sessão inválida, `403` sem permissão, `404` recurso
+  inexistente ou de outro tenant, `409` conflito e `422` corpo inválido.
+- Não existe refresh token. Ao receber `401`, limpar a sessão e solicitar login.
+- Durante a fase de teste, não bloquear nem esconder ações usando
+  `company.plan`.
+
+### Cliente TypeScript mínimo
+
+```ts
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000/api/v1";
+
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  token?: string,
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!(init.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  const response = await fetch(`${API_URL}${path}`, { ...init, headers });
+  if (response.status === 204) return undefined as T;
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail ?? "Falha na requisição.");
+  return data as T;
+}
+```
+
+O CORS é configurado por `CORS_ALLOWED_ORIGINS`, como lista JSON de origens
+exatas. Em desenvolvimento, `http://localhost:5173` já é o padrão. Não use
+origem curinga quando houver credenciais ou cabeçalho `Authorization`.
+
+## 3. Autenticação
+
+As rotas abaixo são públicas, exceto `GET /auth/me`, que exige Bearer token.
+
+| Método e endpoint | O que faz | Como usar |
+|---|---|---|
+| `POST /auth/signup` | cria Company + Owner e autentica | cadastro inicial; envia `company_name`, `owner_name`, `email`, `password` |
+| `POST /auth/login` | autentica e retorna JWT | enviar form URL encoded com `username=email` e `password` |
+| `POST /auth/forgot-password` | solicita recuperação sem revelar se o e-mail existe | formulário “Esqueci minha senha” |
+| `POST /auth/reset-password` | troca a senha usando o token recebido | página aberta pelo link do e-mail |
+| `GET /auth/me` | retorna usuário e role atuais | hidratar sessão e proteger rotas |
+| `GET /auth/invitation?token=...` | mostra empresa/e-mail de convite válido | prévia pública antes do cadastro do Operator |
+| `POST /auth/accept-invitation` | cria Operator e autentica | envia `token`, `name`, `password` |
+
+Exemplo de login:
+
+```ts
+const form = new URLSearchParams({
+  username: email,
+  password,
+});
+
+const session = await fetch(`${API_URL}/auth/login`, {
+  method: "POST",
+  headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  body: form,
+}).then((response) => response.json());
+```
+
+Persistir apenas o necessário para a sessão. Nunca registrar o token em logs.
+
+## 4. Empresa, equipe e convites
+
+| Método e endpoint | Permissão | Uso na interface |
+|---|---|---|
+| `GET /companies/me` | autenticado | nome, ID, plano informativo e criação da empresa |
+| `PATCH /companies/me` | Owner | editar o nome da empresa |
+| `GET /companies/users` | Owner | listar Owner e Operators |
+| `DELETE /companies/users/{user_id}` | Owner | remover um Operator |
+| `GET /companies/invitations` | Owner | listar convites pendentes |
+| `POST /companies/invitations` | Owner | convidar Operator com `{"email":"..."}` |
+| `DELETE /companies/invitations/{invitation_id}` | Owner | revogar convite |
+
+Não existe edição de avatar, nome do usuário ou troca de plano. Use iniciais como
+avatar no MVP e não apresente controles sem endpoint.
+
+## 5. Canais
+
+| Método e endpoint | Permissão | Uso na interface |
+|---|---|---|
+| `GET /channels` | autenticado | cards e filtro de canais |
+| `POST /channels` | Owner | cria registro lógico com `type` e `name`; nasce inativo |
+| `GET /channels/{channel_id}` | autenticado | detalhe do canal |
+| `POST /channels/{channel_id}/connection` | Owner | cria/reusa Profile e inicia OAuth |
+| `POST /channels/{channel_id}/connection/health` | Owner | consulta token e permissões |
+| `POST /channels/{channel_id}/connection/disconnect` | Owner | desconecta após confirmação |
+| `PATCH /channels/{channel_id}` | Owner | renomeia ou muda `is_active` |
+| `DELETE /channels/{channel_id}` | Owner | remove o canal |
+
+Exemplo:
+
+```json
+{
+  "type": "instagram",
+  "name": "Instagram principal"
+}
+```
+
+Conexão:
+
+- somente Instagram deve aparecer como opção funcional;
+- `external_account_id` permanece exclusivamente no backend;
+- `POST /connection` retorna apenas `authorization_url` e
+  `connection_status`; o frontend navega para essa URL;
+- a mesma ação serve para reconectar quando o estado é `needs_reconnect`;
+- o vínculo só vira `connected` pelo webhook `account.connected`;
+- a tela pode consultar `GET /channels/{id}` enquanto o estado for `pending`;
+- o callback público `/channels/zernio/callback` é usado somente pela Zernio:
+  ele descarta parâmetros externos e redireciona à tela do canal;
+- saúde retorna estado normalizado, `needs_reconnect`, `can_post` e
+  `can_fetch_analytics`, nunca token ou lista bruta de permissões;
+- desconexão recebe `{"confirmation":"DESCONECTAR"}`, desabilita o canal e
+  preserva conversas/mensagens;
+- um canal conectado ou com conexão pendente precisa ser desconectado antes de
+  o registro lógico ser removido.
+
+Estados públicos:
+
+- `connection_status`: `not_connected`, `pending`, `connected`,
+  `needs_reconnect` ou `disconnected`;
+- `health_status`: `unknown`, `healthy`, `warning` ou `error`;
+- `external_username` é apenas o nome público da conta; IDs de Profile e
+  Account não são retornados.
+
+`POST /webhooks/zernio` é exclusivo da Zernio. O frontend nunca o chama.
+
+Eventos aceitos:
+
+- `message.received`: persiste entrada e job antes do `202`;
+- `message.sent`, `message.delivered`, `message.read` e `message.failed`:
+  atualizam a Message outbound de forma monotônica;
+- `account.connected`: resolve a Company pelo Profile e associa a conta ao
+  único Channel pendente da mesma plataforma;
+- `account.disconnected`: desabilita o canal e marca desconectado ou com
+  necessidade de reconexão;
+- eventos recebidos antes do receipt HTTP ficam em
+  `pending_reconciliation` e são reaplicados quando o ID externo é persistido;
+- redelivery com o mesmo ID é deduplicado; reutilização do ID com outro status
+  retorna `409`.
+
+No Instagram, a Zernio documenta `message.sent` e `message.read`. O evento
+`message.delivered` não é emitido separadamente e `message.failed` atualmente é
+específico do WhatsApp.
+
+## 6. Funcionários Virtuais
+
+| Método e endpoint | Permissão | Uso na interface |
+|---|---|---|
+| `GET /agents?channel_id=` | autenticado | lista geral ou por canal |
+| `POST /agents` | Owner | cria Agent pausado |
+| `GET /agents/{agent_id}` | autenticado | detalhe/configuração |
+| `PATCH /agents/{agent_id}` | Owner | publica alterações diretamente |
+| `DELETE /agents/{agent_id}` | Owner | remove |
+| `POST /agents/{agent_id}/activate` | autenticado | ativa e pausa o Agent ativo anterior do canal |
+| `POST /agents/{agent_id}/pause` | autenticado | pausa |
+| `GET /agents/{agent_id}/knowledge-bases` | autenticado | bases vinculadas |
+| `PUT /agents/{agent_id}/knowledge-bases` | Owner | substitui todos os vínculos |
+
+Campos principais de criação:
+
+```json
+{
+  "channel_id": "uuid",
+  "name": "Recepcionista",
+  "objective": "Responder dúvidas sobre a empresa.",
+  "personality": "Prestativa e objetiva.",
+  "communication_tone": "Profissional",
+  "behavior_rules": ["Não inventar informações."],
+  "timezone": "America/Fortaleza",
+  "weekly_schedule": {
+    "monday": [{"start": "08:00", "end": "18:00"}]
+  },
+  "outside_hours_behavior": "ignore_messages",
+  "outside_hours_message": null
+}
+```
+
+Agenda `{}` significa disponível 24/7. Para um dia explicitamente fechado, use
+esse dia com lista vazia. `automatic_reply` exige `outside_hours_message`.
+
+### Aprovação de alterações
+
+| Método e endpoint | Permissão | Uso |
+|---|---|---|
+| `GET /agents/change-requests` | autenticado | lista propostas visíveis ao papel atual |
+| `GET /agents/change-requests/{request_id}` | autenticado | detalhe |
+| `POST /agents/{agent_id}/change-requests` | Operator | propõe alterações em `changes` |
+| `POST /agents/change-requests/{request_id}/approve` | Owner | publica proposta |
+| `POST /agents/change-requests/{request_id}/reject` | Owner | rejeita; pode enviar `note` |
+
+Owner edita diretamente. Operator deve usar change request; a UI não deve chamar
+`PATCH /agents/{id}` para Operator.
+
+## 7. Bases de Conhecimento
+
+### Bases
+
+| Método e endpoint | Permissão | Uso |
+|---|---|---|
+| `GET /knowledge/bases?include_archived=` | autenticado | lista |
+| `POST /knowledge/bases` | Owner | cria com `name` e `description` opcional |
+| `GET /knowledge/bases/{base_id}` | autenticado | detalhe |
+| `PATCH /knowledge/bases/{base_id}` | Owner | edita ou arquiva pelo `status` |
+
+### Regras, FAQ, produtos e serviços
+
+Todos usam a mesma convenção:
+
+| Recurso | Criar/listar na Base | Obter/editar item |
+|---|---|---|
+| regras | `/knowledge/bases/{base_id}/rules` | `/knowledge/rules/{item_id}` |
+| FAQ | `/knowledge/bases/{base_id}/faqs` | `/knowledge/faqs/{item_id}` |
+| produtos | `/knowledge/bases/{base_id}/products` | `/knowledge/products/{item_id}` |
+| serviços | `/knowledge/bases/{base_id}/services` | `/knowledge/services/{item_id}` |
+
+- `POST` cria e exige Owner.
+- `GET` lista/obtém e aceita qualquer usuário autenticado.
+- `PATCH` edita, altera disponibilidade ou arquiva e exige Owner.
+- Listagens aceitam `include_archived=true`.
+
+Corpos mínimos:
+
+```json
+{"title":"Política de troca","instruction":"Trocas em até 7 dias.","priority":100}
+```
+
+```json
+{"question":"Qual o horário?","answer":"Segunda a sexta, 8h às 18h."}
+```
+
+```json
+{"name":"Produto A","price_mode":"fixed","price_amount":"29.90"}
+```
+
+```json
+{"name":"Consulta","price_mode":"on_request","requires_scheduling":true}
+```
+
+Use `price_mode`, `availability` e `status` retornados pelo OpenAPI; não crie
+enums paralelos no frontend.
+
+## 8. Agendamentos
+
+Todos os endpoints ficam sob `/scheduling`. A Company é sempre derivada do
+token; o frontend nunca envia `company_id`.
+
+| Método e endpoint | Permissão | Uso |
+|---|---|---|
+| `GET /scheduling/services` | autenticado | lista somente serviços ativos, com duração e habilitados para agenda |
+| `GET /scheduling/professionals?include_inactive=` | autenticado | lista profissionais, serviços e regras semanais |
+| `POST /scheduling/professionals` | Owner | cria profissional com nome e fuso IANA |
+| `PATCH /scheduling/professionals/{id}` | Owner | altera nome, fuso ou estado ativo |
+| `PUT /scheduling/professionals/{id}/services` | Owner | substitui integralmente os serviços executados |
+| `PUT /scheduling/professionals/{id}/availability` | Owner | substitui integralmente as janelas semanais |
+| `GET /scheduling/availability-blocks` | autenticado | lista bloqueios, opcionalmente por profissional/período |
+| `POST /scheduling/availability-blocks` | Owner | bloqueia um intervalo pontual |
+| `DELETE /scheduling/availability-blocks/{id}` | Owner | remove bloqueio |
+| `GET /scheduling/slots` | autenticado | calcula horários reais para serviço, data e profissional opcional |
+| `GET /scheduling/appointments` | autenticado | lista reservas por período, profissional e status |
+| `POST /scheduling/appointments` | Owner ou Operator | cria reserva manual confirmada |
+| `GET /scheduling/appointments/{id}` | autenticado | retorna detalhes e snapshots |
+| `POST /scheduling/appointments/{id}/cancel` | Owner ou Operator | cancela e registra usuário/motivo |
+
+Fluxo da criação manual:
+
+1. obtenha serviços e profissionais;
+2. consulte `slots` com `service_id`, `target_date` e, se escolhido,
+   `professional_id`;
+3. envie exatamente um slot retornado para `POST /appointments`;
+4. gere um UUID novo como `idempotency_key` e preserve-o ao repetir a mesma
+   tentativa;
+5. atualize a lista após a resposta.
+
+Exemplo:
+
+```json
+{
+  "service_id": "uuid",
+  "professional_id": "uuid",
+  "starts_at": "2026-07-28T09:00:00-03:00",
+  "customer_name": "Cliente eventual",
+  "customer_contact": "@cliente",
+  "notes": "Primeira visita",
+  "idempotency_key": "uuid"
+}
+```
+
+Serviços e horários são operações de substituição: envie a configuração
+completa que deve permanecer. Janelas sobrepostas são rejeitadas. Cancelamento
+exige `{"reason":"..."}` e não apaga o histórico. O pipeline conversacional do
+Agent ainda pertence ao S4; estes endpoints atendem administração e criação
+manual.
+
+## 9. Documentos
+
+| Método e endpoint | Permissão | Uso |
+|---|---|---|
+| `POST /knowledge/bases/{base_id}/documents` | Owner | upload CSV/XLSX no campo multipart `file` |
+| `GET /knowledge/bases/{base_id}/documents` | autenticado | lista e estados |
+| `GET /knowledge/documents/{document_id}` | autenticado | detalhe/status |
+| `GET /knowledge/documents/{document_id}/preview` | autenticado | linhas e esquema após processamento |
+| `PATCH /knowledge/documents/{document_id}/archive` | Owner | arquivamento lógico |
+| `POST /knowledge/documents/{document_id}/reprocess` | Owner | repete parsing |
+| `POST /knowledge/documents/{document_id}/index` | Owner | gera chunks/embeddings |
+
+Fluxo recomendado:
+
+`upload → acompanhar status → preview → index → acompanhar index_status`
+
+O frontend pode consultar o detalhe periodicamente enquanto houver
+`queued/processing`. Não envie arquivo como JSON.
+
+## 10. Playground e busca técnica
+
+| Método e endpoint | Permissão | Uso |
+|---|---|---|
+| `POST /ai/agents/{agent_id}/playground` | autenticado | simula resposta sem persistir conversa nem enviar canal |
+| `POST /ai/agents/{agent_id}/knowledge-search` | autenticado | inspeciona retrieval; tela técnica secundária |
+
+Playground:
+
+```json
+{"message":"Qual é o horário de atendimento?"}
+```
+
+A resposta inclui `answer`, `needs_human`, `sources`, `warnings`,
+`persisted=false` e `channel_message_sent=false`. Exiba fontes e avisos.
+
+Handoff por conhecimento insuficiente é regra da plataforma, não uma
+configuração que o cliente precise repetir nas instruções do Agent:
+
+- sem evidência recuperada, o backend usa fallback seguro e `needs_human=true`;
+- se o modelo admitir que não possui informação segura mesmo havendo uma fonte
+  parcialmente relacionada, o validador também marca `needs_human=true`;
+- a resposta informa que solicitará atendimento humano e a Conversation passa
+  para `waiting_human`;
+- personalidade, objetivo e regras do Agent podem alterar o tom, mas não
+  remover essa proteção.
+
+## 11. Clientes, conversas e atendimento
+
+| Método e endpoint | Permissão | Uso |
+|---|---|---|
+| `GET /conversations/customers` | autenticado | lista de contatos |
+| `GET /conversations/customers/{customer_id}` | autenticado | detalhe |
+| `GET /conversations` | autenticado | Inbox; filtra `conversation_status`, `customer_id`, `channel_id` |
+| `GET /conversations/{conversation_id}` | autenticado | cabeçalho e estado |
+| `GET /conversations/{conversation_id}/messages?limit=` | autenticado | histórico, até 200 itens |
+| `POST /conversations/{conversation_id}/messages` | atendente atribuído | cria resposta humana idempotente e job de entrega |
+| `POST /conversations/{id}/request-handoff` | autenticado | envia `reason` e coloca na fila humana |
+| `POST /conversations/{id}/claim` | autenticado | usuário assume atendimento |
+| `POST /conversations/{id}/release` | autenticado | libera e volta para fila humana |
+| `POST /conversations/{id}/resume-ai` | Owner ou atendente atribuído | encerra handoff e devolve as próximas mensagens à IA |
+| `POST /conversations/{id}/close` | autenticado | encerra |
+| `POST /conversations/{id}/reopen` | Owner | reabre e limpa atribuição/handoff |
+| `POST /conversations/{id}/reset-memory` | Owner | corta memória futura sem apagar histórico |
+
+Estados:
+
+- `open`: automação pode atuar;
+- `waiting_human`: aguardando atendente; IA suspensa;
+- `human_active`: atendente assumiu; IA suspensa;
+- `closed`: encerrada.
+
+`resume-ai` muda a conversa para `open`, remove a atribuição humana e limpa o
+motivo do handoff. Mensagens recebidas enquanto a conversa estava em
+`waiting_human` ou `human_active` permanecem no histórico e não são
+reprocessadas; a automação atua a partir da próxima entrada.
+
+Resposta humana:
+
+```json
+{
+  "content": "Vou verificar para você.",
+  "client_request_id": "25ea9d41-ca2d-41d6-8a56-a1bdf99ae972"
+}
+```
+
+- a conversa precisa estar `human_active` e atribuída ao usuário autenticado;
+- reutilizar o UUID com o mesmo autor/conteúdo retorna a mesma Message e job;
+- reutilizar o UUID com dados diferentes retorna `409`;
+- Message e job são gravados atomicamente;
+- a resposta `202` inclui `message`, `job` e `created`;
+- no modo `zernio_manual`, a entrega continua aguardando autorização individual
+  do Owner.
+- no modo `zernio_auto`, o job é despachado assim que a resposta é persistida,
+  sem preencher os campos de autorização manual;
+- `ZERNIO_SEND_ENABLED=false` bloqueia o claim e o despacho automático sem
+  apagar o job pendente.
+
+## 12. Outbox e envio Zernio
+
+| Método e endpoint | Permissão | Uso |
+|---|---|---|
+| `GET /conversations/outbox/summary` | autenticado | saúde operacional |
+| `GET /conversations/outbox/jobs` | autenticado | lista por `job_status`, `job_type`, `limit` |
+| `GET /conversations/outbox/deliveries` | autenticado | preview de saídas por `job_status`, sem IDs externos |
+| `POST /conversations/outbox/jobs/{job_id}/requeue` | Owner | reprocessa dead-letter |
+| `POST /conversations/outbox/jobs/{job_id}/authorize-delivery` | Owner | autoriza uma única saída com `{"confirm":true}` |
+
+Essa tela é administrativa e secundária. O preview retorna conteúdo, cliente,
+canal, autor, tentativas, autorização e erros, mas nunca `accountId`,
+destinatário externo ou ID externo da conversa. O frontend não controla
+`CHANNEL_DELIVERY_MODE`, `ZERNIO_SEND_ENABLED` nem credenciais; são
+configurações exclusivas do servidor.
+
+Antes de autorizar, o Owner deve revisar o conteúdo no preview, abrir a conversa
+quando precisar de contexto adicional e confirmar o job exato.
+
+No modo `zernio_auto`, a autorização individual não é utilizada. O Outbox
+continua registrando tentativas, recibo, falhas incertas e dead-letter. Apenas
+Channel ativo, conectado, com conta externa e sem proibição de postagem pode
+entregar.
+
+## 13. Funcionalidades ainda sem contrato HTTP
+
+Não criar integração fictícia para:
+
+- automação outbound por Company/Channel/Agent;
+- dashboard agregado e notificações;
+- avatar e preferências do usuário;
+- Stripe, créditos e gestão de plano;
+- WhatsApp e Messenger;
+- relatórios e fluxos de automação;
+- paginação por cursor.
+
+Essas lacunas estão ordenadas em [ROADMAP.md](ROADMAP.md).

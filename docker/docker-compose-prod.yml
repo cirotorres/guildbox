@@ -1,0 +1,77 @@
+name: guildbox-prod
+
+# Aplicação em containers, infraestrutura gerenciada externamente.
+# As URLs e credenciais são lidas de backend/.env.production.
+
+x-backend-service: &backend-service
+  build:
+    context: ../backend
+  env_file:
+    - ${GUILDBOX_BACKEND_ENV_FILE:-../backend/.env.production}
+  environment:
+    APP_ENV: production
+    APP_DEBUG: "false"
+    DOCUMENT_LOCAL_STORAGE_PATH: /data/documents
+  volumes:
+    - documents_data:/data/documents
+  networks: [guildbox-prod]
+
+services:
+  migrate:
+    <<: *backend-service
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+
+  api:
+    <<: *backend-service
+    init: true
+    restart: unless-stopped
+    command:
+      ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${GUILDBOX_PROD_API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    <<: *backend-service
+    init: true
+    restart: unless-stopped
+    command: ["dramatiq", "app.workers.tasks"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${GUILDBOX_PUBLIC_API_URL:?Defina GUILDBOX_PUBLIC_API_URL em docker/.env.prod}
+    restart: unless-stopped
+    ports:
+      - "${GUILDBOX_PROD_FRONTEND_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [guildbox-prod]
+
+networks:
+  guildbox-prod:
+    name: guildbox-prod
+
+volumes:
+  documents_data:
+    name: guildbox-prod-documents

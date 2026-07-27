@@ -8,6 +8,7 @@ WORKDIR /app
 
 # Instala dependências primeiro para aproveitar o cache de camadas.
 COPY pyproject.toml ./
+COPY app ./app
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir .
 

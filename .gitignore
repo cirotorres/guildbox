@@ -1,5 +1,7 @@
 # Secrets and local environment
 .env
+.env.production
+.env.prod
 .env.local
 .env.*.local
 
@@ -22,7 +24,9 @@ htmlcov/
 .codex/
 .agents/
 CLAUDE.md
-SESSION-NOTES.md
+
+# Documentos locais para desenvolvimento (dados fictícios ou arquivos privados)
+local-documents/
 
 # Editors and operating systems
 .idea/

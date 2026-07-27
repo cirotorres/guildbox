@@ -13,8 +13,11 @@ from sqlalchemy.orm import Session
 from app.companies.models import Company, Invitation, InvitationStatus, User
 
 
-def get_user_by_email(db: Session, email: str) -> User | None:
-    return db.scalar(select(User).where(User.email == email))
+def get_user_by_email(db: Session, email: str, *, for_update: bool = False) -> User | None:
+    stmt = select(User).where(User.email == email)
+    if for_update:
+        stmt = stmt.with_for_update()
+    return db.scalar(stmt)
 
 
 def get_user_by_id(db: Session, user_id: uuid.UUID) -> User | None:
@@ -23,6 +26,10 @@ def get_user_by_id(db: Session, user_id: uuid.UUID) -> User | None:
 
 def get_company_by_id(db: Session, company_id: uuid.UUID) -> Company | None:
     return db.get(Company, company_id)
+
+
+def get_company_by_zernio_profile(db: Session, profile_id: str) -> Company | None:
+    return db.scalar(select(Company).where(Company.zernio_profile_id == profile_id))
 
 
 def save_company(db: Session, company: Company) -> Company:
@@ -36,17 +43,11 @@ def save_company(db: Session, company: Company) -> Company:
 
 
 def list_users_by_company(db: Session, company_id: uuid.UUID) -> list[User]:
-    stmt = (
-        select(User)
-        .where(User.company_id == company_id)
-        .order_by(User.created_at)
-    )
+    stmt = select(User).where(User.company_id == company_id).order_by(User.created_at)
     return list(db.scalars(stmt))
 
 
-def get_user_for_company(
-    db: Session, company_id: uuid.UUID, user_id: uuid.UUID
-) -> User | None:
+def get_user_for_company(db: Session, company_id: uuid.UUID, user_id: uuid.UUID) -> User | None:
     """Busca um usuário garantindo que ele pertence à empresa (isolamento)."""
     stmt = select(User).where(User.id == user_id, User.company_id == company_id)
     return db.scalar(stmt)
@@ -64,9 +65,7 @@ def get_invitation_by_token(db: Session, token: str) -> Invitation | None:
     return db.scalar(select(Invitation).where(Invitation.token == token))
 
 
-def get_pending_invitation(
-    db: Session, company_id: uuid.UUID, email: str
-) -> Invitation | None:
+def get_pending_invitation(db: Session, company_id: uuid.UUID, email: str) -> Invitation | None:
     stmt = select(Invitation).where(
         Invitation.company_id == company_id,
         Invitation.email == email,
@@ -84,9 +83,7 @@ def get_invitation_for_company(
     return db.scalar(stmt)
 
 
-def list_pending_invitations(
-    db: Session, company_id: uuid.UUID
-) -> list[Invitation]:
+def list_pending_invitations(db: Session, company_id: uuid.UUID) -> list[Invitation]:
     stmt = (
         select(Invitation)
         .where(

@@ -1,6 +1,6 @@
 """Modelos de Company e User.
 
-Decisões de domínio (ver .ai/01-business-rules.md e .ai/04-database.md):
+Decisões de domínio (ver docs/PRODUCT.md e docs/ARCHITECTURE.md):
 
   - Company é a raiz do tenant: centraliza plano, canais, conhecimento e
     clientes. Ela NÃO possui credenciais — não tem email nem senha.
@@ -16,7 +16,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, text
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -47,7 +47,8 @@ class Company(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     plan: Mapped[Plan] = mapped_column(String(20), nullable=False, default=Plan.BASIC)
-
+    # Um Profile Zernio representa a Company no MVP e nunca é exposto na API.
+    zernio_profile_id: Mapped[str | None] = mapped_column(String(255), nullable=True, unique=True)
     users: Mapped[list["User"]] = relationship(
         back_populates="company", cascade="all, delete-orphan"
     )
@@ -80,6 +81,9 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     email: Mapped[str] = mapped_column(String(320), nullable=False, unique=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    auth_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
     role: Mapped[UserRole] = mapped_column(String(20), nullable=False)
 
     company: Mapped["Company"] = relationship(back_populates="users")

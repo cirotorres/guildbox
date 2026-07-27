@@ -1,0 +1,120 @@
+import { ArrowLeft, Bot } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+
+import { agentsApi } from "../api/agents";
+import { ApiError } from "../api/client";
+import { channelsApi } from "../api/channels";
+import type { Channel } from "../api/types";
+import { Alert } from "../components/Feedback";
+import { EmptyPanel, PageHeader, PageSkeleton } from "../components/PageElements";
+import { AgentForm } from "../features/agents/AgentForm";
+import {
+  draftToCreatePayload,
+  emptyAgentDraft,
+  validateAgentDraft,
+} from "../features/agents/agentForm";
+
+export function NewAgentPage() {
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [draft, setDraft] = useState(() => emptyAgentDraft(params.get("channel") ?? ""));
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    channelsApi
+      .list()
+      .then((result) => {
+        setChannels(result);
+        if (result.length === 1)
+          setDraft((current) =>
+            current.channelId ? current : { ...current, channelId: result[0].id },
+          );
+      })
+      .catch((caught) =>
+        setError(caught instanceof ApiError ? caught.message : "Falha ao carregar canais."),
+      )
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const validation = validateAgentDraft(draft);
+    if (validation) {
+      setError(validation);
+      return;
+    }
+    setSubmitting(true);
+    setError("");
+    try {
+      const agent = await agentsApi.create(draftToCreatePayload(draft));
+      navigate(`/app/funcionarios/${agent.id}`, {
+        replace: true,
+        state: {
+          success:
+            "Funcionário Virtual criado pausado. Revise o conhecimento e use o Playground antes de ativar.",
+        },
+      });
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Falha ao criar funcionário.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="workspace-page workspace-page--agent-form">
+      <Link className="back-link" to="/app/funcionarios">
+        <ArrowLeft size={16} /> Voltar para funcionários
+      </Link>
+      <PageHeader
+        eyebrow="Novo Funcionário Virtual"
+        title="Configure o primeiro comportamento"
+        description="O funcionário nasce pausado. Conhecimento e ativação são feitos depois da criação."
+      />
+      {error && <Alert>{error}</Alert>}
+      {loading ? (
+        <PageSkeleton rows={5} />
+      ) : channels.length === 0 ? (
+        <section className="panel">
+          <EmptyPanel
+            icon={<Bot />}
+            title="É necessário cadastrar um canal"
+            description="Todo Funcionário Virtual pertence a um canal de atendimento."
+            action={
+              <Link className="button button--primary" to="/app/canais/novo">
+                Cadastrar canal
+              </Link>
+            }
+          />
+        </section>
+      ) : (
+        <form onSubmit={submit}>
+          <AgentForm
+            draft={draft}
+            channels={channels}
+            showChannel
+            disabled={submitting}
+            onChange={setDraft}
+          />
+          <div className="sticky-form-actions">
+            <p>O funcionário será criado no estado Pausado.</p>
+            <div>
+              <Link className="button button--secondary" to="/app/funcionarios">
+                Cancelar
+              </Link>
+              <button className="button button--primary" disabled={submitting}>
+                {submitting ? "Criando…" : "Criar Funcionário Virtual"}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

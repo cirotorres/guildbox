@@ -1,0 +1,11 @@
+{
+  "id": "msg_test_legacy_001",
+  "conversationId": "conv_test_001",
+  "accountId": "account_test_instagram_001",
+  "platform": "instagram",
+  "message": "Mensagem histórica de teste.",
+  "senderId": "ig_customer_test_001",
+  "senderName": null,
+  "direction": "incoming",
+  "createdAt": "2026-07-20T10:15:30+0000"
+}

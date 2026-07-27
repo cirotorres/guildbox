@@ -1,0 +1,34 @@
+{
+  "id": "evt_test_message_received_001",
+  "event": "message.received",
+  "message": {
+    "id": "msg_test_001",
+    "conversationId": "conv_test_001",
+    "platform": "instagram",
+    "platformMessageId": "ig_msg_test_001",
+    "direction": "incoming",
+    "text": "Olá, gostaria de saber o horário.",
+    "attachments": [],
+    "sender": {
+      "id": "ig_customer_test_001",
+      "name": "Cliente Exemplo",
+      "username": "cliente_exemplo",
+      "instagramProfile": {
+        "isFollower": true,
+        "isVerified": false
+      }
+    },
+    "sentAt": "2026-07-22T23:58:24.122Z",
+    "isRead": false
+  },
+  "conversation": {
+    "id": "conv_test_001",
+    "status": "active"
+  },
+  "account": {
+    "id": "account_test_instagram_001",
+    "platform": "instagram",
+    "username": "empresa_exemplo"
+  },
+  "timestamp": "2026-07-22T23:58:24.500Z"
+}

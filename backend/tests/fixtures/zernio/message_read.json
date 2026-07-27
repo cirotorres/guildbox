@@ -1,0 +1,34 @@
+{
+  "id": "evt_delivery_read_001",
+  "event": "message.read",
+  "message": {
+    "id": "external-outbound-1",
+    "conversationId": "conversation_test_001",
+    "platform": "instagram",
+    "platformMessageId": "ig_message_test_001",
+    "direction": "outgoing",
+    "text": "Resposta de teste",
+    "attachments": [],
+    "sender": {
+      "id": "account_test_instagram_001",
+      "name": "Empresa Teste"
+    },
+    "sentAt": "2026-07-23T12:00:00Z",
+    "isRead": true
+  },
+  "statusAt": "2026-07-23T12:01:00Z",
+  "error": null,
+  "conversation": {
+    "id": "conversation_test_001",
+    "platform": "instagram",
+    "platformConversationId": "ig_conversation_test_001",
+    "participantName": "Cliente Teste",
+    "status": "active"
+  },
+  "account": {
+    "id": "account_test_instagram_001",
+    "platform": "instagram",
+    "username": "empresa_teste"
+  },
+  "timestamp": "2026-07-23T12:01:01Z"
+}
