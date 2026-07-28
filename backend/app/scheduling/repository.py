@@ -16,6 +16,8 @@ from app.knowledge.models import (
 )
 from app.scheduling.models import (
     Appointment,
+    AppointmentDraft,
+    AppointmentDraftStatus,
     AppointmentItem,
     AvailabilityBlock,
     AvailabilityRule,
@@ -174,6 +176,56 @@ def list_schedulable_services(
         .order_by(Knowledge.name)
     )
     return list(db.execute(stmt).tuples())
+
+
+def list_schedulable_services_for_agent(
+    db: Session, company_id: uuid.UUID, agent_id: uuid.UUID
+) -> list[tuple[Knowledge, CatalogItem, ServiceDetails]]:
+    from app.knowledge.models import KnowledgeBase, agent_knowledge_bases
+
+    base_join = (
+        (agent_knowledge_bases.c.knowledge_base_id == KnowledgeBase.id)
+        & (agent_knowledge_bases.c.company_id == company_id)
+    )
+    stmt = (
+        select(Knowledge, CatalogItem, ServiceDetails)
+        .join(KnowledgeBase, KnowledgeBase.id == Knowledge.knowledge_base_id)
+        .join(agent_knowledge_bases, base_join)
+        .join(CatalogItem, CatalogItem.knowledge_id == Knowledge.id)
+        .join(ServiceDetails, ServiceDetails.knowledge_id == Knowledge.id)
+        .where(
+            agent_knowledge_bases.c.agent_id == agent_id,
+            Knowledge.company_id == company_id,
+            Knowledge.kind == KnowledgeKind.SERVICE,
+            Knowledge.status == KnowledgeStatus.ACTIVE,
+            CatalogItem.availability != AvailabilityStatus.UNAVAILABLE,
+            ServiceDetails.requires_scheduling.is_(True),
+            ServiceDetails.duration_minutes.is_not(None),
+        )
+        .order_by(Knowledge.name)
+    )
+    return list(db.execute(stmt).tuples())
+
+
+def get_active_draft_for_conversation(
+    db: Session, company_id: uuid.UUID, conversation_id: uuid.UUID
+) -> AppointmentDraft | None:
+    return db.scalar(
+        select(AppointmentDraft)
+        .where(
+            AppointmentDraft.company_id == company_id,
+            AppointmentDraft.conversation_id == conversation_id,
+            AppointmentDraft.status.in_(
+                [
+                    AppointmentDraftStatus.COLLECTING,
+                    AppointmentDraftStatus.AWAITING_SLOT,
+                    AppointmentDraftStatus.AWAITING_CONFIRMATION,
+                ]
+            ),
+        )
+        .order_by(AppointmentDraft.created_at.desc())
+        .limit(1)
+    )
 
 
 def list_professionals(

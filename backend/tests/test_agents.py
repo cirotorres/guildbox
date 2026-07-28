@@ -105,6 +105,7 @@ def test_owner_creates_lists_gets_and_updates_agent(client: TestClient) -> None:
     assert created["status"] == "paused"
     assert created["timezone"] == "America/Fortaleza"
     assert created["weekly_schedule"]["monday"][0]["start"] == "08:00:00"
+    assert created["appointments_enabled"] is False
 
     listed = client.get(f"/api/v1/agents?channel_id={channel['id']}", headers=_auth(token))
     assert listed.status_code == 200
@@ -115,12 +116,17 @@ def test_owner_creates_lists_gets_and_updates_agent(client: TestClient) -> None:
 
     updated = client.patch(
         f"/api/v1/agents/{created['id']}",
-        json={"name": "Consultora", "communication_tone": "Consultivo"},
+        json={
+            "name": "Consultora",
+            "communication_tone": "Consultivo",
+            "appointments_enabled": True,
+        },
         headers=_auth(token),
     )
     assert updated.status_code == 200
     assert updated.json()["name"] == "Consultora"
     assert updated.json()["communication_tone"] == "Consultivo"
+    assert updated.json()["appointments_enabled"] is True
 
 
 def test_agent_requires_owned_channel(client: TestClient) -> None:
@@ -206,6 +212,52 @@ def test_activating_agent_pauses_previous_agent_on_pro(client: TestClient) -> No
     assert second_active.json()["status"] == "active"
     first_after = client.get(f"/api/v1/agents/{first['id']}", headers=_auth(token))
     assert first_after.json()["status"] == "paused"
+
+
+def test_owner_moves_paused_agent_to_another_channel(client: TestClient) -> None:
+    signup = _signup(client, "owner@x.com", "Loja A")
+    token = signup["access_token"]
+    instagram = _create_channel(client, token, "Instagram")
+    whatsapp = _create_channel(client, token, "WhatsApp")
+    agent = _create_agent(client, token, instagram["id"])
+
+    moved = client.patch(
+        f"/api/v1/agents/{agent['id']}",
+        json={"channel_id": whatsapp["id"]},
+        headers=_auth(token),
+    )
+
+    assert moved.status_code == 200
+    assert moved.json()["channel_id"] == whatsapp["id"]
+    assert moved.json()["config_version"] == agent["config_version"] + 1
+
+
+def test_active_agent_cannot_move_to_channel_with_active_agent(
+    client: TestClient,
+) -> None:
+    signup = _signup(client, "owner@x.com", "Loja A")
+    token = signup["access_token"]
+    instagram = _create_channel(client, token, "Instagram")
+    whatsapp = _create_channel(client, token, "WhatsApp")
+    first = _create_agent(client, token, instagram["id"], "Primeiro")
+    second = _create_agent(client, token, whatsapp["id"], "Segundo")
+    first_active = client.post(
+        f"/api/v1/agents/{first['id']}/activate", headers=_auth(token)
+    )
+    second_active = client.post(
+        f"/api/v1/agents/{second['id']}/activate", headers=_auth(token)
+    )
+    assert first_active.status_code == 200
+    assert second_active.status_code == 200
+
+    moved = client.patch(
+        f"/api/v1/agents/{first['id']}",
+        json={"channel_id": whatsapp["id"]},
+        headers=_auth(token),
+    )
+
+    assert moved.status_code == 409
+    assert "Pause" in moved.json()["detail"]
 
 
 def test_operator_can_read_activate_and_pause_but_cannot_manage_config(

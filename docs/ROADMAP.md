@@ -16,23 +16,24 @@ Prioridade:
 - [x] Instagram inbound/outbound;
 - [x] frontend de operação manual;
 - [x] Connect flow e saúde Zernio;
-- [x] agenda administrativa S0–S3.
+- [x] agenda administrativa S0–S3;
+- [x] agenda conversacional S4 inicial;
+- [x] troca controlada de Channel do Agent.
 
 ## Agora
 
-### S4 — Agendamento conversacional
+### S4.1 — Refinos e validação real da agenda
 
-1. intenção e extração estruturada;
-2. máquina de estados do `AppointmentDraft`;
-3. resolução segura de serviço e profissional;
-4. oferta de slots;
-5. confirmação explícita;
-6. criação transacional;
-7. Playground sem efeitos reais;
-8. teste E2E Instagram/Zernio.
+1. teste E2E Instagram/Zernio;
+2. preferência de profissional por nome;
+3. períodos naturais como “fim da tarde”;
+4. preview no Playground sem efeitos reais;
+5. reoferta quando o horário ficar indisponível;
+6. sinais visuais de draft na conversa, se necessário.
 
-Critério: o cliente solicita, escolhe e confirma um horário; o Agent não inventa
-IDs, preços ou disponibilidade e a reserva aparece na agenda.
+Critério: o fluxo real pelo Instagram permite solicitar, escolher e confirmar
+um horário; o Agent não inventa IDs, preços ou disponibilidade e a reserva
+aparece na agenda.
 
 ## Depois do S4
 
@@ -88,4 +89,3 @@ Não aplicar bloqueios comerciais antes da validação do fluxo principal.
 3. possui contrato verificável;
 4. não duplica funcionalidade;
 5. tem critério de conclusão e testes.
-

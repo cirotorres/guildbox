@@ -191,12 +191,86 @@ def test_playground_without_evidence_admits_unknown_without_calling_chat(
     body = response.json()
     assert body["needs_human"] is True
     assert body["warnings"] == ["insufficient_knowledge"]
-    assert "não encontrei informação suficiente" in body["answer"].casefold()
+    assert "não encontrei informação segura" in body["answer"].casefold()
     assert provider.prompts == []
     with database_engine.connect() as connection:
         assert connection.execute(
             text("SELECT count(*) FROM ai_usage_records")
         ).scalar_one() == 0
+
+
+def test_playground_answers_simple_greeting_without_calling_chat(
+    client, monkeypatch
+) -> None:
+    signup = _signup(client)
+    token = signup["access_token"]
+    _base, agent = _base_agent(client, token)
+    provider = FakeChatProvider()
+    monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+
+    response = client.post(
+        f"/api/v1/ai/agents/{agent['id']}/playground",
+        json={"message": "iai tudo bem?"},
+        headers=_auth(token),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["needs_human"] is False
+    assert body["warnings"] == []
+    assert body["sources"] == []
+    assert "como posso te ajudar" in body["answer"].casefold()
+    assert provider.prompts == []
+    with database_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM ai_usage_records")
+        ).scalar_one() == 0
+
+
+def test_playground_uses_strong_faq_when_model_admits_missing_information(
+    client, monkeypatch
+) -> None:
+    signup = _signup(client)
+    token = signup["access_token"]
+    base, agent = _base_agent(client, token)
+    client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/faqs",
+        json={
+            "question": "Existe estacionamento?",
+            "answer": (
+                "Temos duas vagas rotativas na frente da loja e convênio com "
+                "estacionamento na Rua lateral, com desconto de 30% para clientes."
+            ),
+        },
+        headers=_auth(token),
+    )
+    provider = FakeChatProvider(
+        "Não tenho informação suficiente sobre estacionamento."
+    )
+    monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+    monkeypatch.setattr(
+        retrieval,
+        "get_embedding_provider",
+        lambda: (_ for _ in ()).throw(AssertionError("vetor não deveria ser usado")),
+    )
+
+    response = client.post(
+        f"/api/v1/ai/agents/{agent['id']}/playground",
+        json={"message": "Tem estacionamento aonde vocês atendem?"},
+        headers=_auth(token),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["needs_human"] is False
+    assert body["warnings"] == []
+    assert body["sources"][0]["kind"] == "faq"
+    assert "duas vagas rotativas" in body["answer"]
+    assert len(provider.prompts) == 1
+    with database_engine.connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM ai_usage_records")
+        ).scalar_one() == 1
 
 
 def test_playground_handoffs_when_model_admits_missing_information(
@@ -206,8 +280,15 @@ def test_playground_handoffs_when_model_admits_missing_information(
     token = signup["access_token"]
     base, agent = _base_agent(client, token)
     client.post(
-        f"/api/v1/knowledge/bases/{base['id']}/faqs",
-        json={"question": "Onde atendem?", "answer": "Atendimento presencial."},
+        f"/api/v1/knowledge/bases/{base['id']}/products",
+        json={
+            "name": "Produto VIP",
+            "description": "Produto reservado para atendimento presencial.",
+            "price_mode": "fixed",
+            "price_amount": "99.90",
+            "currency": "BRL",
+            "availability": "available",
+        },
         headers=_auth(token),
     )
     provider = FakeChatProvider(
@@ -217,7 +298,7 @@ def test_playground_handoffs_when_model_admits_missing_information(
 
     response = client.post(
         f"/api/v1/ai/agents/{agent['id']}/playground",
-        json={"message": "Onde atendem?"},
+        json={"message": "Como funciona o Produto VIP?"},
         headers=_auth(token),
     )
 
@@ -267,8 +348,15 @@ def test_playground_fails_safely_when_chat_provider_is_unavailable(
     token = signup["access_token"]
     base, agent = _base_agent(client, token)
     client.post(
-        f"/api/v1/knowledge/bases/{base['id']}/faqs",
-        json={"question": "Aceita Pix?", "answer": "Sim, aceitamos Pix."},
+        f"/api/v1/knowledge/bases/{base['id']}/products",
+        json={
+            "name": "Camiseta",
+            "description": "Camiseta de algodão.",
+            "price_mode": "fixed",
+            "price_amount": "49.90",
+            "currency": "BRL",
+            "availability": "available",
+        },
         headers=_auth(token),
     )
 
@@ -279,7 +367,7 @@ def test_playground_fails_safely_when_chat_provider_is_unavailable(
     monkeypatch.setattr(engine, "get_ai_provider", BrokenProvider)
     response = client.post(
         f"/api/v1/ai/agents/{agent['id']}/playground",
-        json={"message": "Aceita Pix?"},
+        json={"message": "Qual o preço da camiseta?"},
         headers=_auth(token),
     )
     assert response.status_code == 200

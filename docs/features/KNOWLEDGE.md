@@ -14,6 +14,21 @@ Agents consultam somente Bases ativas explicitamente associadas. Produtos e
 serviços são conhecimento estruturado; documentos complementam a resposta via
 retrieval.
 
+## Como o Agent usa cada tipo
+
+- Regras entram como instruções confiáveis da empresa no contexto do Agent.
+- FAQ entra como evidência estruturada. Quando o modelo admite falta de
+  informação, mas existe uma FAQ com correspondência forte, o backend responde
+  com a resposta cadastrada da FAQ para evitar handoff indevido.
+- Produtos entram como catálogo estruturado para dúvidas sobre itens, preço,
+  indicação, disponibilidade e observações.
+- Serviços entram como catálogo estruturado e também podem alimentar o fluxo de
+  agendamento quando marcados como agendáveis.
+- Documentos entram no RAG vetorial somente depois de processar e indexar.
+
+FAQ, Produtos e Serviços não dependem de embeddings. Documentos são a camada
+vetorial do MVP.
+
 ## Documentos do MVP
 
 Formatos:
@@ -110,4 +125,3 @@ Pendente:
 - retenção e restauração;
 - simplificação visual do processo;
 - novos formatos somente após necessidade validada.
-

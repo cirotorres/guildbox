@@ -1,7 +1,7 @@
 # GuildBox — Estado atual
 
-**Atualização:** 2026-07-27  
-**Backend:** 197 testes; Ruff aprovado; Alembic `b52e8f1a7c30`.  
+**Atualização:** 2026-07-27
+**Backend:** 198 testes; Ruff aprovado; Alembic `b52e8f1a7c30`.
 **Frontend:** 38 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
@@ -9,8 +9,8 @@ Este documento responde apenas “o que existe agora?”. Regras ficam em
 
 ## Marco atual
 
-O núcleo técnico, o fluxo Instagram inbound/outbound e o frontend de operação
-manual estão funcionais. A agenda administrativa S2/S3 também está pronta. O
+O núcleo técnico, o fluxo Instagram inbound/outbound, o frontend de operação
+manual e o primeiro corte de agendamento conversacional estão funcionais. O
 produto ainda não é um SaaS de produção autônomo.
 
 ## Pronto
@@ -41,9 +41,11 @@ produto ainda não é um SaaS de produção autônomo.
 
 - CRUD, ativação, pausa, agenda e comportamento fora do horário;
 - somente um Agent ativo por Channel;
+- Owner pode mover Agent entre Channels respeitando a regra de ativo único;
 - propostas de alteração de Operator;
 - Playground efêmero;
 - Ollama Cloud para chat;
+- respostas instantâneas para cumprimentos simples sem chamada ao modelo;
 - fallback seguro e handoff por conhecimento insuficiente;
 - telemetria técnica das chamadas de modelo.
 
@@ -67,7 +69,7 @@ produto ainda não é um SaaS de produção autônomo.
 - conexão e saúde Zernio;
 - agenda administrativa.
 
-### Agendamentos S0–S3
+### Agendamentos S0–S4 inicial
 
 - profissionais, serviços executados e regras semanais;
 - bloqueios pontuais;
@@ -77,19 +79,30 @@ produto ainda não é um SaaS de produção autônomo.
 - cancelamento com motivo e autoria;
 - Owner configura; Owner e Operator operam reservas;
 - dados demo para `ciro@ciro.com`;
-- tela `/app/agendamentos`.
+- tela `/app/agendamentos`;
+- toggle `appointments_enabled` por Funcionário Virtual, desligado por padrão;
+- detecção conversacional simples de pedido de agenda;
+- `AppointmentDraft` por Conversation;
+- oferta de slots reais;
+- oferta agrupada por período quando houver horários em mais de um turno;
+- preferência de período/profissional preservada no rascunho;
+- escolha de opção e confirmação explícita;
+- desistência explícita cancela o rascunho e devolve a conversa ao fluxo geral;
+- criação transacional com origem `agent`;
+- confirmação pelo outbox normal.
 
 ## Lacunas atuais
 
-### Próximo corte: agenda S4
+### Próximo corte: agenda S4.2
 
-- detectar intenção de agendamento;
-- persistir e evoluir `AppointmentDraft`;
-- coletar serviço, período e preferência;
-- oferecer slots reais;
-- exigir confirmação explícita;
-- criar reserva pelo comando transacional;
-- validar no Playground e depois no Instagram.
+- validar E2E pelo Instagram/Zernio;
+- preview no Playground sem persistir reserva;
+- melhorar indicação visual de quais Agents podem agendar;
+- reoferta quando o horário ficar indisponível.
+
+### Funcionários Virtuais
+
+- mensagens rápidas configuráveis por Company/Agent.
 
 ### MVP operacional
 
@@ -130,4 +143,3 @@ produto ainda não é um SaaS de produção autônomo.
 
 Ao concluir S4, registrar aqui apenas o novo estado e a próxima lacuna. Detalhes
 do contrato ficam em [features/SCHEDULING.md](features/SCHEDULING.md).
-

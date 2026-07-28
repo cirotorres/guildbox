@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { Agent } from "../../api/types";
+import type { Agent } from "../../../../api/types";
 import {
   agentToDraft,
   changedConfiguration,
   draftToCreatePayload,
   emptyAgentDraft,
   validateAgentDraft,
-} from "./agentForm";
+} from "../../../../features/agents/agentForm";
 
 const agent: Agent = {
   id: "agent-1",
@@ -22,6 +22,7 @@ const agent: Agent = {
   weekly_schedule: {},
   outside_hours_behavior: "ignore_messages",
   outside_hours_message: null,
+  appointments_enabled: false,
   config_version: 1,
   status: "paused",
   created_at: "2026-07-23T00:00:00Z",
@@ -46,6 +47,17 @@ describe("formulário de Funcionário Virtual", () => {
       { start: "08:00", end: "18:00" },
     ]);
     expect(payload.weekly_schedule.saturday).toEqual([]);
+    expect(payload.appointments_enabled).toBe(false);
+  });
+
+  it("envia agendamentos somente quando habilitados explicitamente", () => {
+    const draft = emptyAgentDraft("channel-1");
+    draft.name = "Consultora";
+    draft.objective = "Atender clientes.";
+    draft.personality = "Clara.";
+    draft.appointmentsEnabled = true;
+
+    expect(draftToCreatePayload(draft).appointments_enabled).toBe(true);
   });
 
   it("envia somente campos realmente alterados", () => {
@@ -53,6 +65,15 @@ describe("formulário de Funcionário Virtual", () => {
     draft.name = "Consultora";
 
     expect(changedConfiguration(agent, draft)).toEqual({ name: "Consultora" });
+  });
+
+  it("envia troca de canal como alteração operacional", () => {
+    const draft = agentToDraft(agent);
+    draft.channelId = "channel-2";
+
+    expect(changedConfiguration(agent, draft)).toEqual({
+      channel_id: "channel-2",
+    });
   });
 
   it("exige texto quando a resposta automática é selecionada", () => {

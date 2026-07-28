@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { saveAccessToken } from "../auth/session";
-import { outboxApi } from "./outbox";
+import { saveAccessToken } from "../../../auth/session";
+import { outboxApi } from "../../../api/outbox";
 
 function response(body: unknown) {
   return new Response(JSON.stringify(body), {

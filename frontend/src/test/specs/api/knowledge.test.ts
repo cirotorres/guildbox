@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { saveAccessToken } from "../auth/session";
-import { documentsApi } from "./documents";
-import { knowledgeApi } from "./knowledge";
+import { saveAccessToken } from "../../../auth/session";
+import { documentsApi } from "../../../api/documents";
+import { knowledgeApi } from "../../../api/knowledge";
 
 function response(body: unknown, status = 200) {
   return new Response(body === undefined ? null : JSON.stringify(body), {

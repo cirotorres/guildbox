@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { clearAccessToken, getAccessToken, saveAccessToken } from "./session";
+import { clearAccessToken, getAccessToken, saveAccessToken } from "../../../auth/session";
 
 describe("sessão local", () => {
   beforeEach(() => sessionStorage.clear());

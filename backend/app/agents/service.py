@@ -105,6 +105,23 @@ def _validate_proposed_changes(db: Session, company: Company, agent: Agent, chan
         )
 
 
+def _validate_channel_change(
+    db: Session,
+    company: Company,
+    agent: Agent,
+    channel_id: uuid.UUID,
+) -> None:
+    _get_owned_channel(db, company, channel_id)
+    if channel_id == agent.channel_id:
+        return
+    if agent.status == AgentStatus.ACTIVE:
+        active = repository.get_active_for_channel(db, company.id, channel_id)
+        if active is not None and active.id != agent.id:
+            raise AgentActivationConflictError(
+                "Pause o Funcionário Virtual ativo no canal de destino antes de mover este."
+            )
+
+
 def _apply_proposed_changes(db: Session, company: Company, agent: Agent, changes: dict) -> None:
     published_changes = dict(changes)
     knowledge_base_ids = published_changes.pop("knowledge_base_ids", None)
@@ -161,6 +178,9 @@ def update_agent(db: Session, company: Company, agent_id: uuid.UUID, data: Agent
     changes = _serialized(data, exclude_unset=True)
     if not changes:
         raise DomainError("Informe ao menos uma alteração.")
+    if "channel_id" in changes:
+        changes["channel_id"] = uuid.UUID(changes["channel_id"])
+        _validate_channel_change(db, company, agent, changes["channel_id"])
     _apply_config_changes(agent, changes)
     return repository.save(db, agent)
 

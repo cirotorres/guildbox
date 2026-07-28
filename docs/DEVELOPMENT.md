@@ -35,10 +35,11 @@ Comandos:
 make local-ps
 make local-logs
 make local-down
+make local-restart
 ```
 
-`local-down` não apaga volumes. Não use `down -v` se quiser preservar banco,
-Redis, documentos e modelos.
+`local-down` e `local-restart` não apagam volumes. Não use `down -v` se quiser
+preservar banco, Redis, documentos e modelos.
 
 ## Persistência
 
@@ -55,6 +56,26 @@ make local-seed-scheduling-demo
 ```
 
 Ele atua somente sobre a Company encontrada pelo e-mail `ciro@ciro.com`.
+
+Seed idempotente de conhecimento fictício de barbearia:
+
+```bash
+make local-seed-barbershop-knowledge-demo
+```
+
+Ele cria ou atualiza a Base `Barbearia Vintage Demo`, associa aos Agents da
+Company de `ciro@ciro.com` e popula regras, FAQ, serviços e produtos
+estruturados.
+
+Para usar uma Base já criada, execute diretamente no container:
+
+```bash
+docker compose --env-file docker/.env -f docker/docker-compose.yml exec -T -e PYTHONPATH=/app api \
+  python /app/scripts/seed_barbershop_knowledge_demo.py --email ciro@ciro.com --base-name "Nome da sua Base"
+```
+
+Arquivos CSV para upload manual e teste de embeddings ficam em:
+`local-documents/empresa-demo/barbearia-vintage/`.
 
 ## Zernio local
 
@@ -126,9 +147,9 @@ docker compose -f docker/docker-compose.yml exec -T api alembic check
 ```bash
 make prod-init
 make prod-up
+make prod-restart
 ```
 
 O Compose de produção não cria banco, Redis ou Ollama. URLs externas devem vir
 de `backend/.env.production`. `prod-up` ainda não foi validado para operação
 real; revisar CORS, segredos, migrations, backups e integrações antes do uso.
-

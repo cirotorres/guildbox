@@ -80,6 +80,7 @@ class AgentCreate(BaseModel):
     weekly_schedule: WeeklySchedule = Field(default_factory=dict)
     outside_hours_behavior: OutsideHoursBehavior = OutsideHoursBehavior.IGNORE_MESSAGES
     outside_hours_message: str | None = Field(default=None, min_length=1, max_length=2000)
+    appointments_enabled: bool = False
 
     @field_validator("timezone")
     @classmethod
@@ -104,6 +105,7 @@ class AgentCreate(BaseModel):
 class AgentUpdate(BaseModel):
     """Edição da configuração publicada. Status possui endpoints próprios."""
 
+    channel_id: uuid.UUID | None = None
     name: str | None = Field(default=None, min_length=1, max_length=255)
     objective: str | None = Field(default=None, min_length=1, max_length=5000)
     personality: str | None = Field(default=None, min_length=1, max_length=5000)
@@ -113,6 +115,7 @@ class AgentUpdate(BaseModel):
     weekly_schedule: WeeklySchedule | None = None
     outside_hours_behavior: OutsideHoursBehavior | None = None
     outside_hours_message: str | None = Field(default=None, min_length=1, max_length=2000)
+    appointments_enabled: bool | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -128,6 +131,7 @@ class AgentUpdate(BaseModel):
 class AgentProposedChanges(AgentUpdate):
     """Alterações configuráveis, incluindo as bases selecionadas pelo Agent."""
 
+    channel_id: None = None
     knowledge_base_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
 
     @field_validator("knowledge_base_ids")
@@ -157,6 +161,7 @@ class AgentOut(BaseModel):
     weekly_schedule: WeeklySchedule
     outside_hours_behavior: OutsideHoursBehavior
     outside_hours_message: str | None
+    appointments_enabled: bool
     config_version: int
     status: AgentStatus
     created_at: datetime

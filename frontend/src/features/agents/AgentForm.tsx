@@ -3,6 +3,14 @@ import { FormField } from "../../components/FormField";
 import type { AgentDraft } from "./agentForm";
 import { ScheduleEditor } from "./ScheduleEditor";
 
+const toneOptions = [
+  "Profissional e acolhedor",
+  "Direto e objetivo",
+  "Consultivo",
+  "Informal e amigável",
+  "Premium e discreto",
+];
+
 export function AgentForm({
   draft,
   channels,
@@ -47,7 +55,9 @@ export function AgentForm({
                   </option>
                 ))}
               </select>
-              <small>O canal não poderá ser trocado depois da criação.</small>
+              <small>
+                Apenas um Funcionário Virtual pode ficar ativo por canal ao mesmo tempo.
+              </small>
             </label>
           )}
           <FormField
@@ -62,7 +72,7 @@ export function AgentForm({
           <label className="form-field form-field--wide">
             <span>Objetivo</span>
             <textarea
-              maxLength={5000}
+              maxLength={1000}
               rows={4}
               value={draft.objective}
               disabled={disabled}
@@ -70,11 +80,15 @@ export function AgentForm({
               onChange={(event) => change("objective", event.target.value)}
               required
             />
+            <small>
+              Seja específico e curto. Ex.: recepcionar, tirar dúvidas, qualificar e
+              encaminhar quando faltar informação.
+            </small>
           </label>
           <label className="form-field form-field--wide">
             <span>Personalidade</span>
             <textarea
-              maxLength={5000}
+              maxLength={800}
               rows={3}
               value={draft.personality}
               disabled={disabled}
@@ -82,34 +96,39 @@ export function AgentForm({
               onChange={(event) => change("personality", event.target.value)}
               required
             />
+            <small>
+              Descreva o estilo, não regras operacionais. Regras entram no campo abaixo.
+            </small>
           </label>
-          <FormField
-            label="Tom de comunicação"
-            name="communication_tone"
-            list="tone-suggestions"
-            maxLength={255}
-            value={draft.communicationTone}
-            disabled={disabled}
-            onChange={(event) => change("communicationTone", event.target.value)}
-            required
-          />
-          <datalist id="tone-suggestions">
-            <option value="Profissional e acolhedor" />
-            <option value="Direto e objetivo" />
-            <option value="Consultivo" />
-            <option value="Informal e amigável" />
-          </datalist>
+          <label className="form-field">
+            <span>Tom de comunicação</span>
+            <select
+              value={draft.communicationTone}
+              disabled={disabled}
+              onChange={(event) => change("communicationTone", event.target.value)}
+              required
+            >
+              {toneOptions.map((tone) => (
+                <option key={tone} value={tone}>
+                  {tone}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="form-field form-field--wide">
             <span>Regras de comportamento</span>
             <textarea
-              maxLength={50000}
+              maxLength={2000}
               rows={5}
               value={draft.behaviorRulesText}
               disabled={disabled}
               placeholder={"Uma regra por linha\nNunca inventar informações\nEncaminhar dúvidas sem evidência"}
               onChange={(event) => change("behaviorRulesText", event.target.value)}
             />
-            <small>Uma regra por linha, até 50 regras.</small>
+            <small>
+              Uma regra por linha, até 50 regras. Prefira comandos objetivos, como
+              “Não inventar valores” ou “Chamar humano quando faltar evidência”.
+            </small>
           </label>
         </div>
       </section>
@@ -140,6 +159,21 @@ export function AgentForm({
           <option value="UTC" />
         </datalist>
         <ScheduleEditor draft={draft} disabled={disabled} onChange={onChange} />
+        <label className="form-field form-field--wide form-field--checkbox">
+          <input
+            type="checkbox"
+            checked={draft.appointmentsEnabled}
+            disabled={disabled}
+            onChange={(event) => change("appointmentsEnabled", event.target.checked)}
+          />
+          <span>
+            Habilitar agendamentos por conversa
+            <small>
+              Use apenas quando este Funcionário Virtual puder consultar serviços
+              agendáveis, oferecer horários e criar reservas após confirmação.
+            </small>
+          </span>
+        </label>
       </section>
 
       <section className="form-section">

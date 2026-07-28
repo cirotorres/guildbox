@@ -18,7 +18,14 @@ import {
   UserRoundX,
   XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { ApiError } from "../api/client";
@@ -85,6 +92,7 @@ export function ConversationDetailPage() {
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -112,6 +120,14 @@ export function ConversationDetailPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (loading || messages.length === 0) return;
+    const frame = window.requestAnimationFrame(() => {
+      messagesEndRef.current?.scrollIntoView({ block: "end" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [loading, messages.length, conversationId]);
 
   useEffect(() => {
     const awaitingReceipt = messages.some(
@@ -541,6 +557,7 @@ export function ConversationDetailPage() {
                 </article>
               );
             })}
+            <div ref={messagesEndRef} />
           </div>
         )}
       </section>

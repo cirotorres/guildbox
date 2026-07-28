@@ -22,6 +22,7 @@ export interface AgentDraft {
   weeklySchedule: WeeklySchedule;
   outsideHoursBehavior: OutsideHoursBehavior;
   outsideHoursMessage: string;
+  appointmentsEnabled: boolean;
 }
 
 export const weekdays: Array<{ key: Weekday; label: string }> = [
@@ -60,6 +61,7 @@ export function emptyAgentDraft(channelId = ""): AgentDraft {
     weeklySchedule: businessHours(),
     outsideHoursBehavior: "ignore_messages",
     outsideHoursMessage: "",
+    appointmentsEnabled: false,
   };
 }
 
@@ -89,6 +91,7 @@ export function agentToDraft(agent: Agent): AgentDraft {
     weeklySchedule: schedule,
     outsideHoursBehavior: agent.outside_hours_behavior,
     outsideHoursMessage: agent.outside_hours_message ?? "",
+    appointmentsEnabled: agent.appointments_enabled,
   };
 }
 
@@ -110,6 +113,7 @@ export function draftToConfiguration(draft: AgentDraft): AgentConfiguration {
       draft.outsideHoursBehavior === "automatic_reply"
         ? draft.outsideHoursMessage.trim()
         : null,
+    appointments_enabled: draft.appointmentsEnabled,
   };
 }
 
@@ -127,6 +131,10 @@ export function changedConfiguration(
   const original = draftToConfiguration(agentToDraft(agent));
   const next = draftToConfiguration(draft);
   const changes: AgentUpdatePayload = {};
+
+  if (draft.channelId && draft.channelId !== agent.channel_id) {
+    changes.channel_id = draft.channelId;
+  }
 
   for (const key of Object.keys(next) as Array<keyof AgentConfiguration>) {
     if (JSON.stringify(original[key]) !== JSON.stringify(next[key])) {

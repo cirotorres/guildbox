@@ -6,9 +6,8 @@ from dataclasses import dataclass
 from unicodedata import normalize
 
 SAFE_FALLBACK = (
-    "Não encontrei informação suficiente nas bases associadas a este "
-    "Funcionário Virtual. Vou solicitar atendimento humano para continuar "
-    "com segurança."
+    "Não encontrei informação segura nas bases. Vou chamar atendimento humano "
+    "para ajudar."
 )
 HANDOFF_MARKER = "[NEEDS_HUMAN]"
 _INSUFFICIENT_INFORMATION_SIGNALS = (
@@ -46,16 +45,7 @@ def validate_answer(
     if marked_for_handoff:
         cleaned = cleaned.removeprefix(HANDOFF_MARKER).strip()
     if marked_for_handoff or _admits_insufficient_information(cleaned):
-        if not cleaned:
-            cleaned = SAFE_FALLBACK
-        elif "atendimento humano" not in _fold(cleaned):
-            cleaned = (
-                f"{cleaned} Vou solicitar atendimento humano para continuar "
-                "com segurança."
-            )
-        if len(cleaned) > max_characters:
-            cleaned = SAFE_FALLBACK
-        return ValidatedAnswer(cleaned, True, "insufficient_knowledge")
+        return ValidatedAnswer(SAFE_FALLBACK, True, "insufficient_knowledge")
     return ValidatedAnswer(cleaned, False)
 
 

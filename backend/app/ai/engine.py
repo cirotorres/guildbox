@@ -7,10 +7,15 @@ from sqlalchemy.orm import Session
 
 from app.agents import repository as agent_repository
 from app.agents.models import Agent
-from app.ai import context_builder, retrieval, usage, validator
+from app.ai import context_builder, instant_responses, retrieval, usage, validator
 from app.ai.models import AIUsageOrigin
 from app.ai.provider import AIProvider, AIProviderError, build_ai_provider
-from app.ai.schemas import AIEngineResult, PlaygroundResponse
+from app.ai.schemas import (
+    AIEngineResult,
+    PlaygroundResponse,
+    PlaygroundSource,
+    PlaygroundSourceKind,
+)
 from app.companies.models import Company
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
@@ -62,6 +67,15 @@ def run_for_agent(
     """Pipeline compartilhado; persistência e entrega pertencem ao chamador."""
     if agent.company_id != company.id:
         raise NotFoundError("Funcionário Virtual não encontrado.")
+
+    instant_answer = instant_responses.answer_if_instant(agent, message)
+    if instant_answer is not None:
+        return AIEngineResult(
+            answer=instant_answer,
+            needs_human=False,
+            sources=[],
+            warnings=[],
+        )
 
     settings = get_settings()
     structured = retrieval.search_structured_knowledge(
@@ -160,6 +174,16 @@ def run_for_agent(
         has_evidence=True,
         max_characters=settings.ai_answer_max_characters,
     )
+    direct_faq_answer = _direct_faq_answer(evidence)
+    if result.needs_human and direct_faq_answer is not None:
+        answer, source = direct_faq_answer
+        return AIEngineResult(
+            answer=answer,
+            needs_human=False,
+            sources=[source],
+            warnings=[],
+            usage_record_id=usage_record.id,
+        )
     return AIEngineResult(
         answer=result.answer,
         needs_human=result.needs_human,
@@ -171,3 +195,18 @@ def run_for_agent(
 
 def _elapsed_ms(started_ns: int) -> int:
     return max(0, (monotonic_ns() - started_ns) // 1_000_000)
+
+
+def _direct_faq_answer(
+    evidence: list[PlaygroundSource],
+) -> tuple[str, PlaygroundSource] | None:
+    if not evidence:
+        return None
+    source = evidence[0]
+    if source.kind is not PlaygroundSourceKind.FAQ or (source.score or 0) < 0.75:
+        return None
+    marker = "Resposta:"
+    if marker not in source.excerpt:
+        return None
+    answer = source.excerpt.split(marker, 1)[1].strip()
+    return (answer, source) if answer else None

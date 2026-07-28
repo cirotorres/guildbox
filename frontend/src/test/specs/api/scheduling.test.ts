@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { saveAccessToken } from "../auth/session";
-import { schedulingApi } from "./scheduling";
+import { saveAccessToken } from "../../../auth/session";
+import { schedulingApi } from "../../../api/scheduling";
 
 function response(body: unknown, status = 200) {
   return new Response(body === undefined ? null : JSON.stringify(body), {

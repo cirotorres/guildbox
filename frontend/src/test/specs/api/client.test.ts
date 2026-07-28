@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clearAccessToken, getAccessToken, saveAccessToken } from "../auth/session";
-import { apiRequest } from "./client";
+import { clearAccessToken, getAccessToken, saveAccessToken } from "../../../auth/session";
+import { apiRequest } from "../../../api/client";
 
 describe("cliente HTTP", () => {
   beforeEach(() => {

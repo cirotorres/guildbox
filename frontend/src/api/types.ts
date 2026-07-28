@@ -65,6 +65,7 @@ export interface Agent {
   weekly_schedule: WeeklySchedule;
   outside_hours_behavior: OutsideHoursBehavior;
   outside_hours_message: string | null;
+  appointments_enabled: boolean;
   config_version: number;
   status: "active" | "paused";
   created_at: string;
@@ -93,6 +94,7 @@ export type OutsideHoursBehavior =
   | "automatic_reply";
 
 export interface AgentConfiguration {
+  channel_id?: string;
   name: string;
   objective: string;
   personality: string;
@@ -102,6 +104,7 @@ export interface AgentConfiguration {
   weekly_schedule: WeeklySchedule;
   outside_hours_behavior: OutsideHoursBehavior;
   outside_hours_message: string | null;
+  appointments_enabled: boolean;
 }
 
 export interface AgentCreatePayload extends AgentConfiguration {

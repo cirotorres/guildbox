@@ -42,6 +42,7 @@ export function AgentDetailPage() {
   const navigate = useNavigate();
   const [agent, setAgent] = useState<Agent | null>(null);
   const [channel, setChannel] = useState<Channel | null>(null);
+  const [channels, setChannels] = useState<Channel[]>([]);
   const [draft, setDraft] = useState<AgentDraft | null>(null);
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [selectedBaseIds, setSelectedBaseIds] = useState<string[]>([]);
@@ -73,6 +74,7 @@ export function AgentDetailPage() {
       const linkedIds = linkedBases.map((base) => base.id);
       setAgent(agentResult);
       setDraft(agentToDraft(agentResult));
+      setChannels(channelList);
       setBases(baseList);
       setSelectedBaseIds(linkedIds);
       setPublishedBaseIds(linkedIds);
@@ -278,7 +280,13 @@ export function AgentDetailPage() {
           )}
 
           <form onSubmit={submit}>
-            <AgentForm draft={draft} disabled={saving} onChange={setDraft} />
+            <AgentForm
+              draft={draft}
+              channels={channels}
+              showChannel={isOwner}
+              disabled={saving}
+              onChange={setDraft}
+            />
 
             <section className="form-section">
               <div className="form-section__heading">

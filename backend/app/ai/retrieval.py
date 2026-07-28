@@ -51,9 +51,10 @@ class StructuredKnowledge:
 
 
 _STOP_WORDS = {
-    "a", "ao", "aos", "as", "com", "como", "da", "das", "de", "do",
-    "dos", "e", "em", "essa", "esse", "esta", "este", "eu", "me", "o",
-    "os", "para", "por", "qual", "que", "um", "uma", "voce",
+    "a", "aonde", "ao", "aos", "as", "atendem", "com", "como", "da", "das", "de", "do",
+    "dos", "e", "em", "essa", "esse", "esta", "este", "eu", "me", "na",
+    "nas", "no", "nos", "o", "onde", "os", "para", "por", "qual",
+    "que", "tem", "um", "uma", "voce", "voces",
 }
 
 

@@ -27,6 +27,7 @@ from app.conversations.models import (
 )
 from app.core.config import get_settings
 from app.core.exceptions import DomainError, NotFoundError
+from app.scheduling import conversation as scheduling_conversation
 
 
 class ProcessingAction(StrEnum):
@@ -38,6 +39,7 @@ class ProcessingAction(StrEnum):
     OUTSIDE_HOURS_IGNORED = "outside_hours_ignored"
     OUTSIDE_HOURS_AUTO_REPLY = "outside_hours_auto_reply"
     AGENT_PAUSED = "agent_paused"
+    APPOINTMENT_RESPONSE_PENDING = "appointment_response_pending"
 
 
 @dataclass(frozen=True)
@@ -300,6 +302,45 @@ def _process_claimed_message(
         current_message_id=inbound_message.id,
         limit=settings.ai_conversation_history_max_messages,
     )
+    scheduling_result = (
+        scheduling_conversation.try_handle_scheduling_message(
+            db,
+            company,
+            customer=customer,
+            conversation=conversation,
+            inbound_message=inbound_message,
+            agent=agent,
+        )
+        if agent.appointments_enabled
+        else None
+    )
+    if scheduling_result is not None:
+        outbound = service.append_message(
+            db,
+            company,
+            conversation.id,
+            direction=MessageDirection.OUTBOUND,
+            sender_type=MessageSenderType.AGENT,
+            in_reply_to_message_id=inbound_message.id,
+            content=scheduling_result.answer,
+            delivery_status=MessageDeliveryStatus.PENDING,
+            needs_human=scheduling_result.needs_human,
+            warning_codes=scheduling_result.warnings or [],
+            ai_sources=[],
+        )
+        outbox.enqueue_delivery(db, company_id=company.id, outbound_message_id=outbound.id)
+        return ProcessingResult(
+            action=(
+                ProcessingAction.WAITING_HUMAN
+                if scheduling_result.needs_human
+                else ProcessingAction.APPOINTMENT_RESPONSE_PENDING
+            ),
+            customer=customer,
+            conversation=service.get_conversation(db, company, conversation.id),
+            inbound_message=inbound_message,
+            outbound_message=outbound,
+        )
+
     result = ai_engine.run_for_agent(
         db,
         company,

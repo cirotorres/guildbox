@@ -230,12 +230,16 @@ Campos principais de criação:
     "monday": [{"start": "08:00", "end": "18:00"}]
   },
   "outside_hours_behavior": "ignore_messages",
-  "outside_hours_message": null
+  "outside_hours_message": null,
+  "appointments_enabled": false
 }
 ```
 
 Agenda `{}` significa disponível 24/7. Para um dia explicitamente fechado, use
 esse dia com lista vazia. `automatic_reply` exige `outside_hours_message`.
+`appointments_enabled` controla se este Agent pode entrar no pipeline de
+agendamento conversacional. O padrão é `false`; deixe ligado somente para
+Funcionários Virtuais de empresas que realmente trabalham com reservas.
 
 ### Aprovação de alterações
 

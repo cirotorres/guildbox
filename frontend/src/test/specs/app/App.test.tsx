@@ -2,9 +2,9 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { BrowserRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { App } from "./App";
-import { AuthProvider } from "./auth/AuthContext";
-import { saveAccessToken } from "./auth/session";
+import { App } from "../../../App";
+import { AuthProvider } from "../../../auth/AuthContext";
+import { saveAccessToken } from "../../../auth/session";
 
 describe("permissões de rota", () => {
   afterEach(() => {

@@ -1,20 +1,25 @@
 LOCAL_COMPOSE := docker compose --env-file docker/.env -f docker/docker-compose.yml
 PROD_COMPOSE := docker compose --env-file docker/.env.prod -f docker/docker-compose-prod.yml
 
-.PHONY: help local-init local-up local-down local-ps local-logs \
-	local-seed-scheduling-demo prod-init prod-up prod-down prod-ps prod-logs
+.PHONY: help local-init local-up local-down local-restart local-ps local-logs \
+	local-seed-scheduling-demo local-seed-barbershop-knowledge-demo \
+	prod-init prod-up prod-down prod-restart \
+	prod-ps prod-logs
 
 help:
 	@echo "GuildBox"
 	@echo "  make local-init  cria arquivos locais ausentes sem sobrescrever segredos"
 	@echo "  make local-up    sobe aplicação e infraestrutura local"
 	@echo "  make local-down  para o ambiente local sem apagar volumes"
+	@echo "  make local-restart  reinicia o ambiente local preservando volumes"
 	@echo "  make local-ps    mostra os serviços locais"
 	@echo "  make local-logs  acompanha API e worker locais"
 	@echo "  make local-seed-scheduling-demo  repõe a agenda demo de ciro@ciro.com"
+	@echo "  make local-seed-barbershop-knowledge-demo  repõe conhecimento demo de barbearia"
 	@echo "  make prod-init   cria modelos de configuração de produção"
 	@echo "  make prod-up     sobe aplicação usando serviços externos"
 	@echo "  make prod-down   para a aplicação de produção sem apagar volumes"
+	@echo "  make prod-restart  reinicia a aplicação de produção sem apagar volumes"
 	@echo "  make prod-ps     mostra os serviços de produção"
 	@echo "  make prod-logs   acompanha API e worker de produção"
 
@@ -34,6 +39,8 @@ local-up: local-init
 local-down:
 	$(LOCAL_COMPOSE) down
 
+local-restart: local-down local-up
+
 local-ps:
 	$(LOCAL_COMPOSE) ps -a
 
@@ -43,6 +50,10 @@ local-logs:
 local-seed-scheduling-demo:
 	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
 		python /app/scripts/seed_scheduling_demo.py --email ciro@ciro.com
+
+local-seed-barbershop-knowledge-demo:
+	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
+		python /app/scripts/seed_barbershop_knowledge_demo.py --email ciro@ciro.com
 
 prod-init:
 	@test -f backend/.env.production || { cp backend/.env.example backend/.env.production; echo "Criado backend/.env.production; configure Neon, Upstash, Ollama Cloud e demais segredos."; }
@@ -55,6 +66,8 @@ prod-up:
 
 prod-down:
 	$(PROD_COMPOSE) down
+
+prod-restart: prod-down prod-up
 
 prod-ps:
 	$(PROD_COMPOSE) ps -a
