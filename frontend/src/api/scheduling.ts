@@ -125,6 +125,12 @@ export const schedulingApi = {
     });
   },
 
+  deleteAppointment(id: string) {
+    return apiRequest<void>(`/scheduling/appointments/${id}`, {
+      method: "DELETE",
+    });
+  },
+
   blocks(professionalId?: string) {
     return apiRequest<AvailabilityBlock[]>(
       `/scheduling/availability-blocks${queryString({

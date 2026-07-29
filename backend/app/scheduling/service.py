@@ -539,6 +539,14 @@ def delete_availability_block(
 def _appointment_out(
     db: Session, company: Company, appointment: Appointment
 ) -> AppointmentOut:
+    conversation = None
+    if appointment.conversation_id is not None:
+        conversation = db.get(Conversation, appointment.conversation_id)
+        if conversation is not None and conversation.company_id != company.id:
+            conversation = None
+    channel_type = conversation.channel_type_snapshot if conversation else None
+    channel_name = conversation.channel_name_snapshot if conversation else None
+    channel_label = _channel_label(channel_type, channel_name)
     return AppointmentOut(
         id=appointment.id,
         professional_id=appointment.professional_id,
@@ -550,7 +558,10 @@ def _appointment_out(
         status=AppointmentStatus(appointment.status),
         source=appointment.source,
         customer_name=appointment.customer_name_snapshot,
-        customer_contact=appointment.customer_contact_snapshot,
+        customer_contact=_friendly_customer_contact(db, appointment),
+        channel_type=channel_type,
+        channel_name=channel_name,
+        channel_label=channel_label,
         professional_name=appointment.professional_name_snapshot,
         notes=appointment.notes,
         items=[
@@ -573,6 +584,27 @@ def _appointment_out(
         cancellation_reason=appointment.cancellation_reason,
         created_at=appointment.created_at,
     )
+
+
+def _channel_label(channel_type: str | None, channel_name: str | None) -> str | None:
+    if channel_type is None and channel_name is None:
+        return None
+    type_label = {
+        "instagram": "Instagram",
+        "whatsapp": "WhatsApp",
+    }.get(channel_type or "", channel_type or "Canal")
+    if channel_name:
+        return f"{type_label} · {channel_name}"
+    return type_label
+
+
+def _friendly_customer_contact(db: Session, appointment: Appointment) -> str | None:
+    if appointment.customer_id is not None:
+        customer = db.get(Customer, appointment.customer_id)
+        if customer is not None and customer.external_username:
+            username = customer.external_username.strip()
+            return username if username.startswith("@") else f"@{username}"
+    return appointment.customer_contact_snapshot
 
 
 def list_appointments(
@@ -661,3 +693,27 @@ def cancel_appointment(
     db.commit()
     db.refresh(appointment)
     return _appointment_out(db, company, appointment)
+
+
+def delete_appointment(
+    db: Session,
+    company: Company,
+    appointment_id: uuid.UUID,
+) -> None:
+    appointment = repository.get_appointment_for_company(
+        db, company.id, appointment_id, for_update=True
+    )
+    if appointment is None:
+        raise NotFoundError("Agendamento não encontrado.")
+    if appointment.status != AppointmentStatus.CANCELLED:
+        raise AppointmentConflictError(
+            "Somente agendamentos cancelados podem ser excluídos."
+        )
+    db.execute(
+        delete(AppointmentItem).where(
+            AppointmentItem.company_id == company.id,
+            AppointmentItem.appointment_id == appointment.id,
+        )
+    )
+    db.delete(appointment)
+    db.commit()

@@ -59,6 +59,7 @@ class _EventBase(BaseModel):
 class InboundChannelEvent(_EventBase):
     event_type: Literal["inbound_message"]
     external_customer_id: str = Field(min_length=1, max_length=255)
+    external_customer_username: str | None = Field(default=None, max_length=255)
     external_conversation_id: str = Field(min_length=1, max_length=255)
     content: str = Field(min_length=1, max_length=100_000)
     customer_display_name: str | None = Field(default=None, max_length=255)
@@ -152,6 +153,7 @@ def accept_inbound_event(
                 channel_id=event.channel_id,
                 provider=event.provider,
                 external_customer_id=event.external_customer_id,
+                external_customer_username=event.external_customer_username,
                 external_conversation_id=event.external_conversation_id,
                 external_message_id=event.external_message_id,
                 content=event.content,
@@ -282,6 +284,7 @@ def _ingest_inbound(
             channel_id=event.channel_id,
             provider=event.provider,
             external_customer_id=event.external_customer_id,
+            external_customer_username=event.external_customer_username,
             external_conversation_id=event.external_conversation_id,
             external_message_id=event.external_message_id,
             content=event.content,

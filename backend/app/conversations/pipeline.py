@@ -4,13 +4,14 @@ import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
+from unicodedata import normalize
 
 from sqlalchemy.orm import Session
 
+from app.agent_runtime import AgentTurnKind, run_agent_turn
 from app.agents import repository as agent_repository
 from app.agents.availability import is_available
 from app.agents.models import Agent, AgentStatus, OutsideHoursBehavior
-from app.ai import engine as ai_engine
 from app.ai import usage as ai_usage
 from app.channels import repository as channel_repository
 from app.companies.models import Company
@@ -27,7 +28,6 @@ from app.conversations.models import (
 )
 from app.core.config import get_settings
 from app.core.exceptions import DomainError, NotFoundError
-from app.scheduling import conversation as scheduling_conversation
 
 
 class ProcessingAction(StrEnum):
@@ -50,6 +50,7 @@ class NormalizedInboundMessage:
     external_conversation_id: str
     external_message_id: str
     content: str
+    external_customer_username: str | None = None
     customer_display_name: str | None = None
     occurred_at: datetime | None = None
 
@@ -102,6 +103,7 @@ def accept_inbound_message(
         company,
         provider=inbound.provider,
         external_customer_id=inbound.external_customer_id,
+        external_username=inbound.external_customer_username,
         display_name=inbound.customer_display_name,
     )
     conversation = service.open_external_conversation(
@@ -175,6 +177,7 @@ def process_inbound_message(
         company,
         provider=inbound.provider,
         external_customer_id=inbound.external_customer_id,
+        external_username=inbound.external_customer_username,
         display_name=inbound.customer_display_name,
     )
     conversation = service.open_external_conversation(
@@ -291,6 +294,52 @@ def _process_claimed_message(
             conversation=conversation,
             inbound_message=inbound_message,
         )
+    if service.has_pending_human_offer(db, company, conversation):
+        if _confirms_human_offer(inbound_message.content):
+            outbound = service.append_message(
+                db,
+                company,
+                conversation.id,
+                direction=MessageDirection.OUTBOUND,
+                sender_type=MessageSenderType.AGENT,
+                in_reply_to_message_id=inbound_message.id,
+                content="Certo, vou chamar um atendente humano para continuar com você.",
+                delivery_status=MessageDeliveryStatus.PENDING,
+                needs_human=True,
+                warning_codes=["human_offer_accepted"],
+            )
+            outbox.enqueue_delivery(db, company_id=company.id, outbound_message_id=outbound.id)
+            return ProcessingResult(
+                action=ProcessingAction.WAITING_HUMAN,
+                customer=customer,
+                conversation=service.get_conversation(db, company, conversation.id),
+                inbound_message=inbound_message,
+                outbound_message=outbound,
+            )
+        if _declines_human_offer(inbound_message.content):
+            outbound = service.append_message(
+                db,
+                company,
+                conversation.id,
+                direction=MessageDirection.OUTBOUND,
+                sender_type=MessageSenderType.AGENT,
+                in_reply_to_message_id=inbound_message.id,
+                content=(
+                    "Tudo bem, não vou chamar um atendente humano agora. "
+                    "Se precisar de algo, continuo por aqui."
+                ),
+                delivery_status=MessageDeliveryStatus.PENDING,
+                needs_human=False,
+                warning_codes=["human_offer_declined"],
+            )
+            outbox.enqueue_delivery(db, company_id=company.id, outbound_message_id=outbound.id)
+            return ProcessingResult(
+                action=ProcessingAction.AI_RESPONSE_PENDING,
+                customer=customer,
+                conversation=service.get_conversation(db, company, conversation.id),
+                inbound_message=inbound_message,
+                outbound_message=outbound,
+            )
 
     if not is_available(agent, occurred_at):
         return _outside_hours_result(db, company, customer, conversation, inbound_message, agent)
@@ -302,53 +351,14 @@ def _process_claimed_message(
         current_message_id=inbound_message.id,
         limit=settings.ai_conversation_history_max_messages,
     )
-    scheduling_result = (
-        scheduling_conversation.try_handle_scheduling_message(
-            db,
-            company,
-            customer=customer,
-            conversation=conversation,
-            inbound_message=inbound_message,
-            agent=agent,
-        )
-        if agent.appointments_enabled
-        else None
-    )
-    if scheduling_result is not None:
-        outbound = service.append_message(
-            db,
-            company,
-            conversation.id,
-            direction=MessageDirection.OUTBOUND,
-            sender_type=MessageSenderType.AGENT,
-            in_reply_to_message_id=inbound_message.id,
-            content=scheduling_result.answer,
-            delivery_status=MessageDeliveryStatus.PENDING,
-            needs_human=scheduling_result.needs_human,
-            warning_codes=scheduling_result.warnings or [],
-            ai_sources=[],
-        )
-        outbox.enqueue_delivery(db, company_id=company.id, outbound_message_id=outbound.id)
-        return ProcessingResult(
-            action=(
-                ProcessingAction.WAITING_HUMAN
-                if scheduling_result.needs_human
-                else ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-            ),
-            customer=customer,
-            conversation=service.get_conversation(db, company, conversation.id),
-            inbound_message=inbound_message,
-            outbound_message=outbound,
-        )
-
-    result = ai_engine.run_for_agent(
+    result = run_agent_turn(
         db,
         company,
-        agent,
-        inbound_message.content,
+        customer=customer,
+        conversation=conversation,
+        inbound_message=inbound_message,
+        agent=agent,
         history=history,
-        conversation_id=conversation.id,
-        inbound_message_id=inbound_message.id,
     )
     outbound = service.append_message(
         db,
@@ -361,22 +371,69 @@ def _process_claimed_message(
         delivery_status=MessageDeliveryStatus.PENDING,
         needs_human=result.needs_human,
         warning_codes=result.warnings,
-        ai_sources=[source.model_dump(mode="json") for source in result.sources],
+        ai_sources=result.sources,
     )
     if result.usage_record_id is not None:
         ai_usage.link_outbound_message(db, result.usage_record_id, outbound.id)
     outbox.enqueue_delivery(db, company_id=company.id, outbound_message_id=outbound.id)
     return ProcessingResult(
         action=(
-            ProcessingAction.WAITING_HUMAN
-            if result.needs_human
-            else ProcessingAction.AI_RESPONSE_PENDING
+            _processing_action_from_agent_turn(result.kind)
         ),
         customer=customer,
         conversation=service.get_conversation(db, company, conversation.id),
         inbound_message=inbound_message,
         outbound_message=outbound,
-        ai_called=True,
+        ai_called=result.ai_called,
+    )
+
+
+def _processing_action_from_agent_turn(kind: AgentTurnKind) -> ProcessingAction:
+    if kind == AgentTurnKind.WAITING_HUMAN:
+        return ProcessingAction.WAITING_HUMAN
+    if kind == AgentTurnKind.APPOINTMENT_RESPONSE:
+        return ProcessingAction.APPOINTMENT_RESPONSE_PENDING
+    return ProcessingAction.AI_RESPONSE_PENDING
+
+
+def _confirms_human_offer(message: str) -> bool:
+    return _clean_short_reply(message) in {
+        "sim",
+        "pode",
+        "pode sim",
+        "por favor",
+        "chame",
+        "chama",
+        "chamar",
+        "pode chamar",
+        "pode chamar sim",
+        "quero",
+        "quero sim",
+        "quero atendimento humano",
+        "quero falar com atendente",
+    }
+
+
+def _declines_human_offer(message: str) -> bool:
+    return _clean_short_reply(message) in {
+        "nao",
+        "nao precisa",
+        "nao precisa nao",
+        "nao quero",
+        "nao chame",
+        "nao chamar",
+        "sem necessidade",
+        "deixa",
+        "deixa pra la",
+        "obrigado nao",
+        "obrigada nao",
+    }
+
+
+def _clean_short_reply(message: str) -> str:
+    folded = normalize("NFKD", message.casefold()).encode("ascii", "ignore").decode()
+    return " ".join(
+        "".join(character if character.isalnum() else " " for character in folded).split()
     )
 
 

@@ -247,6 +247,9 @@ class AppointmentOut(BaseModel):
     source: AppointmentSource
     customer_name: str
     customer_contact: str | None
+    channel_type: str | None = None
+    channel_name: str | None = None
+    channel_label: str | None = None
     professional_name: str
     notes: str | None
     items: list[AppointmentItemOut]

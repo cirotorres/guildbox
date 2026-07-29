@@ -207,6 +207,39 @@ def list_schedulable_services_for_agent(
     return list(db.execute(stmt).tuples())
 
 
+def deduplicate_schedulable_services_by_name(
+    db: Session,
+    company_id: uuid.UUID,
+    services: list[tuple[Knowledge, CatalogItem, ServiceDetails]],
+) -> list[tuple[Knowledge, CatalogItem, ServiceDetails]]:
+    """Remove nomes duplicados preferindo o item com maior cobertura operacional.
+
+    No MVP é comum o demo ter duas bases associadas ao Agent, por exemplo
+    `Agenda Demo GuildBox` e `Barbearia Vintage Demo`, ambas com "Barba
+    completa". Para conversa, nomes duplicados confundem a escolha do cliente;
+    então mantemos uma opção por nome e preferimos a que possui mais
+    profissionais vinculados.
+    """
+    selected: dict[str, tuple[Knowledge, CatalogItem, ServiceDetails]] = {}
+    selected_scores: dict[str, tuple[int, str]] = {}
+    for service in services:
+        knowledge, _, _ = service
+        normalized_name = (knowledge.name or "").casefold().strip()
+        if not normalized_name:
+            normalized_name = str(knowledge.id)
+        professionals_count = len(
+            list_professionals_for_service(db, company_id, knowledge.id)
+        )
+        score = (professionals_count, knowledge.created_at.isoformat())
+        if normalized_name not in selected or score > selected_scores[normalized_name]:
+            selected[normalized_name] = service
+            selected_scores[normalized_name] = score
+    return sorted(
+        selected.values(),
+        key=lambda row: ((row[0].name or "").casefold(), str(row[0].id)),
+    )
+
+
 def get_active_draft_for_conversation(
     db: Session, company_id: uuid.UUID, conversation_id: uuid.UUID
 ) -> AppointmentDraft | None:
@@ -318,6 +351,28 @@ def list_appointments(
         stmt = stmt.where(Appointment.starts_at < starts_until)
     if professional_id is not None:
         stmt = stmt.where(Appointment.professional_id == professional_id)
+    if status is not None:
+        stmt = stmt.where(Appointment.status == status)
+    return list(db.scalars(stmt.order_by(Appointment.starts_at, Appointment.created_at)))
+
+
+def list_customer_appointments(
+    db: Session,
+    company_id: uuid.UUID,
+    customer_id: uuid.UUID,
+    *,
+    starts_from: datetime | None = None,
+    starts_until: datetime | None = None,
+    status: str | None = None,
+) -> list[Appointment]:
+    stmt = select(Appointment).where(
+        Appointment.company_id == company_id,
+        Appointment.customer_id == customer_id,
+    )
+    if starts_from is not None:
+        stmt = stmt.where(Appointment.starts_at >= starts_from)
+    if starts_until is not None:
+        stmt = stmt.where(Appointment.starts_at < starts_until)
     if status is not None:
         stmt = stmt.where(Appointment.status == status)
     return list(db.scalars(stmt.order_by(Appointment.starts_at, Appointment.created_at)))

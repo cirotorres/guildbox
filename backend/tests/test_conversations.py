@@ -409,6 +409,59 @@ def test_assigned_user_creates_idempotent_human_reply_and_outbox_job(client, db_
     assert conflict.status_code == 409
 
 
+def test_outbox_deliveries_support_offset_pagination(client, db_session) -> None:
+    signup = _signup(client)
+    token = signup["access_token"]
+    _company, _customer, conversation, _channel, _agent = _seed_conversation(
+        client, db_session, token
+    )
+    assert (
+        client.post(
+            f"/api/v1/conversations/{conversation.id}/claim", headers=_auth(token)
+        ).status_code
+        == 200
+    )
+    first = client.post(
+        f"/api/v1/conversations/{conversation.id}/messages",
+        json={
+            "content": "Primeira entrega.",
+            "client_request_id": str(uuid.uuid4()),
+        },
+        headers=_auth(token),
+    )
+    second = client.post(
+        f"/api/v1/conversations/{conversation.id}/messages",
+        json={
+            "content": "Segunda entrega.",
+            "client_request_id": str(uuid.uuid4()),
+        },
+        headers=_auth(token),
+    )
+    assert first.status_code == 202
+    assert second.status_code == 202
+
+    first_page = client.get(
+        "/api/v1/conversations/outbox/deliveries?limit=1&offset=0",
+        headers=_auth(token),
+    )
+    second_page = client.get(
+        "/api/v1/conversations/outbox/deliveries?limit=1&offset=1",
+        headers=_auth(token),
+    )
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+    assert first_page.json()[0]["message_content"] == "Segunda entrega."
+    assert second_page.json()[0]["message_content"] == "Primeira entrega."
+
+    searched = client.get(
+        "/api/v1/conversations/outbox/deliveries?search=segunda",
+        headers=_auth(token),
+    )
+    assert searched.status_code == 200
+    assert [item["message_content"] for item in searched.json()] == ["Segunda entrega."]
+
+
 def test_human_reply_requires_current_assignment_and_open_conversation(client, db_session) -> None:
     signup = _signup(client)
     owner_token = signup["access_token"]

@@ -330,6 +330,9 @@ export interface Appointment {
   source: "agent" | "manual";
   customer_name: string;
   customer_contact: string | null;
+  channel_type: string | null;
+  channel_name: string | null;
+  channel_label: string | null;
   professional_name: string;
   notes: string | null;
   items: AppointmentItem[];

@@ -28,6 +28,7 @@ estão no backend Python; React é apenas a interface.
 | `auth`, `companies` | identidade, tenant, equipe e permissões |
 | `channels` | canais lógicos, Zernio, webhooks e entrega |
 | `agents` | configuração e governança dos Funcionários Virtuais |
+| `agent_runtime` | orquestra capabilities habilitadas do Agent por turno |
 | `knowledge`, `documents` | conhecimento estruturado e arquivos |
 | `ai` | provider, retrieval, contexto, validação e uso |
 | `conversations` | clientes, histórico, handoff, pipeline e outbox |
@@ -58,19 +59,65 @@ atomicamente no banco.
 
 Migrations Alembic evoluem schema, índices e constraints; não são seeds.
 
-## AI Engine
+## Agent Runtime e AI Engine
 
 Fluxo normal:
 
 1. resolver Company, Channel, Conversation e Agent;
 2. verificar estado da conversa e horário do Agent;
 3. recuperar memória recente válida;
-4. buscar somente conhecimento permitido;
-5. construir contexto interno;
-6. executar o modelo configurado;
-7. validar resposta, evidência e necessidade de humano;
-8. persistir Message e job do outbox;
-9. entregar pelo adapter configurado.
+4. chamar `agent_runtime.run_agent_turn`;
+5. testar capabilities habilitadas do Agent, como agenda conversacional;
+6. quando nenhuma capability determinística responder, chamar o AI Engine;
+7. buscar somente conhecimento permitido;
+8. construir contexto interno;
+9. executar o modelo configurado;
+10. validar resposta, evidência e necessidade de humano;
+11. persistir Message e job do outbox;
+12. entregar pelo adapter configurado.
+
+`conversations` continua dono de estado operacional, persistência da resposta e
+outbox. `agent_runtime` decide o resultado lógico do turno. `ai` continua
+responsável por RAG, prompt, provider, validação e telemetria de uso do modelo.
+Essa separação prepara futuras skills/tools sem acoplar o domínio a LangChain,
+LangGraph ou outro framework cedo demais.
+
+Antes das capabilities, o runtime classifica a mensagem em `AgentIntent`. O
+roteador determinístico cobre saudações, agradecimentos, despedidas, pedido de
+humano, pergunta informativa sobre agenda, pedido operacional de agendamento,
+ambiguidade de agenda e assunto geral.
+
+O roteamento de intenção possui camadas progressivas:
+
+1. **Determinístico bloqueante:** casos óbvios, como cumprimento,
+   agradecimento, despedida e pedido humano, são decididos sem embeddings ou
+   LLM.
+2. **Intent embeddings opcional:** quando `INTENT_EMBEDDINGS_ENABLED=true`, a
+   mensagem é comparada com exemplos versionados por intenção em
+   `agent_runtime/intent_embeddings.py`. A decisão só é aceita quando passa por
+   `INTENT_EMBEDDINGS_MIN_SIMILARITY` e também abre margem mínima contra a
+   segunda melhor intenção em `INTENT_EMBEDDINGS_MARGIN`.
+3. **LLM pequeno opcional:** quando `INTENT_CLASSIFIER_ENABLED=true`, um modelo
+   pequeno classifica a intenção apenas se as camadas anteriores não resolverem.
+   Ele deve retornar somente `{intent, confidence}` dentro do contrato
+   `AgentIntent`.
+4. **Fallback determinístico:** falha de embedding, falha de LLM, JSON inválido,
+   baixa confiança ou empate semântico voltam para o roteador determinístico.
+
+Essa arquitetura permite manter `OLLAMA_CHAT_MODEL` com um modelo maior, como
+`gpt-oss:120b`, usar `INTENT_CLASSIFIER_MODEL` com um modelo menor, como
+`qwen3.5:4b`, e usar o provider de embeddings já configurado para documentos
+como roteador semântico barato antes de consumir chat.
+
+Capabilities do runtime seguem contrato simples: recebem Company, Customer,
+Conversation, Agent, mensagem inbound e histórico recente; podem retornar uma
+resposta ou `None`; nunca enviam mensagem por canal. Hoje a capability de agenda
+usa o motor interno do GuildBox. Futuramente, um adapter GiroBox pode substituir
+ou complementar consulta de disponibilidade e criação de reserva sem alterar o
+pipeline de Conversations.
+
+Detalhes operacionais de intenção, ordem de parada e busca de conhecimento ficam
+em `docs/features/CONVERSATION_FLOW.md`.
 
 O prompt final é construção interna. Regras do Agent não substituem regras da
 plataforma. Quando a evidência é insuficiente, o pipeline informa o cliente e
@@ -110,6 +157,23 @@ O motor de agenda é determinístico:
 - `AppointmentDraft` prepara a futura coleta conversacional;
 - o comando final revalida tudo sem confiar no LLM.
 
+## Memória do cliente
+
+Ainda não há memória resumida persistente do Customer além de Conversations,
+Messages, `memory_reset_at` e registros operacionais como Appointments. A
+evolução recomendada é uma memória curta, auditável e isolada por Company:
+
+- identidade externa do cliente e canais usados;
+- preferências explícitas e estáveis;
+- resumo das últimas conversas relevantes;
+- últimos agendamentos e status;
+- pendências abertas e handoffs recentes;
+- timestamps, origem e opção de reset.
+
+Essa memória deve ser gerada por tarefa controlada ou capability própria,
+entrar no prompt como dado não confiável para continuidade e nunca substituir
+Knowledge, permissões ou dados relacionais.
+
 ## Infraestrutura
 
 Desenvolvimento:
@@ -133,4 +197,3 @@ Cloud, S3/R2 e Resend, mas a implantação ainda não foi validada.
 - dados reais em vez de métricas fictícias;
 - separar domínio de fornecedor;
 - adicionar complexidade somente quando houver necessidade validada.
-

@@ -83,6 +83,7 @@ class Customer(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     external_provider: Mapped[str | None] = mapped_column(String(50), nullable=True)
     external_customer_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    external_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

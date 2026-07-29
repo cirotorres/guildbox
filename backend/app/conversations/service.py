@@ -20,6 +20,7 @@ from app.conversations.models import (
     MessageDirection,
     MessageSenderType,
 )
+from app.ai.validator import HUMAN_OFFER_WARNING
 from app.core.config import get_settings
 from app.core.exceptions import DomainError, NotFoundError, PermissionDeniedError
 
@@ -49,6 +50,7 @@ def upsert_external_customer(
     *,
     provider: str,
     external_customer_id: str,
+    external_username: str | None = None,
     display_name: str | None = None,
 ) -> Customer:
     """Ponto interno para adapters; não é exposto como criação no dashboard."""
@@ -59,6 +61,8 @@ def upsert_external_customer(
     if customer is not None:
         if display_name and display_name.strip():
             customer.display_name = display_name.strip()[:255]
+        if external_username and external_username.strip():
+            customer.external_username = _normalize_external_username(external_username)
         customer.last_seen_at = now
         db.commit()
         db.refresh(customer)
@@ -69,6 +73,11 @@ def upsert_external_customer(
         display_name=display_name.strip()[:255] if display_name and display_name.strip() else None,
         external_provider=provider,
         external_customer_id=external_customer_id,
+        external_username=(
+            _normalize_external_username(external_username)
+            if external_username and external_username.strip()
+            else None
+        ),
         last_seen_at=now,
     )
     db.add(customer)
@@ -82,6 +91,13 @@ def upsert_external_customer(
         return existing
     db.refresh(customer)
     return customer
+
+
+def _normalize_external_username(value: str) -> str:
+    value = value.strip()
+    if value.startswith("@"):
+        value = value[1:]
+    return value[:255]
 
 
 def open_external_conversation(
@@ -390,6 +406,17 @@ def find_automated_reply(
 ) -> Message | None:
     conversation = get_conversation(db, company, conversation_id)
     return repository.get_automated_reply(db, conversation.id, inbound_message_id)
+
+
+def has_pending_human_offer(
+    db: Session,
+    company: Company,
+    conversation: Conversation,
+) -> bool:
+    if conversation.company_id != company.id:
+        raise NotFoundError("Conversa não encontrada.")
+    latest = repository.get_latest_outbound_agent_message(db, conversation.id)
+    return latest is not None and HUMAN_OFFER_WARNING in latest.warning_codes
 
 
 def claim_ai_processing(

@@ -29,6 +29,94 @@ retrieval.
 FAQ, Produtos e Serviços não dependem de embeddings. Documentos são a camada
 vetorial do MVP.
 
+O fluxo completo de intenção, ordem de parada e quando a busca estruturada cede
+lugar aos documentos vetoriais está descrito em
+`docs/features/CONVERSATION_FLOW.md`.
+
+## Kit mínimo de entrada da empresa
+
+Toda Company que quiser um Agent com boa comunicação deve cadastrar uma Base com
+informações institucionais antes de ativar o atendimento real. No MVP, isso pode
+ser feito com Regras, FAQ, Produtos, Serviços e documentos CSV/XLSX.
+
+### Obrigatório para boa resposta inicial
+
+1. Perfil institucional em FAQ:
+
+   - “Quem é a empresa?”
+   - “O que a empresa oferece?”
+   - “Com o que vocês trabalham?”
+   - “Qual é o diferencial ou estilo de atendimento?”
+
+2. Dados básicos em FAQ:
+
+   - endereço/unidade;
+   - horário de atendimento;
+   - formas de pagamento;
+   - canais de contato;
+   - políticas de atraso, cancelamento, garantia ou troca, quando existirem.
+
+3. Regras de atendimento:
+
+   - tom desejado;
+   - o que o Agent pode e não pode prometer;
+   - quando chamar atendimento humano;
+   - limites de preço, agenda, prazos e exceções.
+
+4. Catálogo:
+
+   - Serviços com descrição, preço, duração e se exigem agendamento;
+   - Produtos com descrição, preço, disponibilidade e observações.
+
+### Arquivos recomendados
+
+Para testes simples, CSV é suficiente. Sugestões:
+
+```text
+perfil_empresa.csv
+faq.csv
+servicos.csv
+produtos.csv
+politicas.csv
+```
+
+`perfil_empresa.csv` pode ter colunas:
+
+```csv
+tema,pergunta,resposta
+identidade,Quem é a empresa?,"A empresa é..."
+oferta,O que vocês oferecem?,"Oferecemos..."
+diferencial,Qual é o diferencial?,"Nosso atendimento..."
+```
+
+`faq.csv` pode ter:
+
+```csv
+pergunta,resposta,categoria
+Qual é o endereço?,...
+Qual é o horário de atendimento?,...
+Quais formas de pagamento são aceitas?,...
+```
+
+`servicos.csv` pode ter:
+
+```csv
+servico,categoria,preco,duracao_minutos,descricao,observacoes
+```
+
+`produtos.csv` pode ter:
+
+```csv
+produto,categoria,preco,sku,unidade,descricao,indicacao
+```
+
+### Regra prática
+
+Se a empresa não cadastrou “quem somos / o que oferecemos / como atendemos”, o
+Agent pode saber responder preços e serviços específicos, mas falhar em perguntas
+abertas como “me fala mais sobre a empresa”. Essas perguntas precisam de uma
+fonte institucional explícita.
+
 ## Documentos do MVP
 
 Formatos:

@@ -49,6 +49,8 @@ const deliveryLabels = {
   not_applicable: "Não aplicável",
 } as const;
 
+const PAGE_SIZE = 20;
+
 type Confirmation = {
   delivery: OutboxDeliveryPreview;
   action: "authorize" | "requeue";
@@ -67,6 +69,8 @@ export function OutboxPage() {
   const [summary, setSummary] = useState<OutboxSummary | null>(null);
   const [deliveries, setDeliveries] = useState<OutboxDeliveryPreview[]>([]);
   const [status, setStatus] = useState<ConversationJobStatus | "">("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
   const [confirmation, setConfirmation] = useState<Confirmation>(null);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -83,7 +87,11 @@ export function OutboxPage() {
     try {
       const [summaryData, deliveryData] = await Promise.all([
         outboxApi.summary(),
-        outboxApi.listDeliveries(status),
+        outboxApi.listDeliveries(status, {
+          limit: PAGE_SIZE,
+          offset: page * PAGE_SIZE,
+          search,
+        }),
       ]);
       setSummary(summaryData);
       setDeliveries(deliveryData);
@@ -98,7 +106,7 @@ export function OutboxPage() {
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, [status]);
+  }, [page, search, status]);
 
   useEffect(() => {
     void load();
@@ -125,6 +133,7 @@ export function OutboxPage() {
         setSuccess("Job devolvido à fila com as tentativas reiniciadas.");
       }
       setConfirmation(null);
+      setPage(0);
       await load();
     } catch (caught) {
       setError(
@@ -197,23 +206,53 @@ export function OutboxPage() {
       )}
 
       <section className="panel outbox-toolbar">
-        <label htmlFor="outbox-status">Estado do job</label>
-        <select
-          id="outbox-status"
-          value={status}
-          onChange={(event) =>
-            setStatus(event.target.value as ConversationJobStatus | "")
-          }
-        >
-          <option value="">Todos</option>
-          {Object.entries(statusConfig).map(([value, config]) => (
-            <option value={value} key={value}>
-              {config.label}
-            </option>
-          ))}
-        </select>
+        <label htmlFor="outbox-search">
+          Buscar
+          <input
+            id="outbox-search"
+            value={search}
+            onChange={(event) => {
+              setPage(0);
+              setSearch(event.target.value);
+            }}
+            placeholder="Cliente, canal ou mensagem"
+          />
+        </label>
+        <label htmlFor="outbox-status">
+          Estado do job
+          <select
+            id="outbox-status"
+            value={status}
+            onChange={(event) => {
+              setPage(0);
+              setStatus(event.target.value as ConversationJobStatus | "");
+            }}
+          >
+            <option value="">Todos</option>
+            {Object.entries(statusConfig).map(([value, config]) => (
+              <option value={value} key={value}>
+                {config.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {(status || search) && (
+          <button
+            className="button button--secondary"
+            type="button"
+            onClick={() => {
+              setPage(0);
+              setStatus("");
+              setSearch("");
+            }}
+          >
+            Limpar filtros
+          </button>
+        )}
         <span>
-          {deliveries.length} entrega{deliveries.length === 1 ? "" : "s"}
+          Página {page + 1} · {deliveries.length} entrega
+          {deliveries.length === 1 ? "" : "s"} exibida
+          {deliveries.length === 1 ? "" : "s"}
         </span>
       </section>
 
@@ -320,6 +359,31 @@ export function OutboxPage() {
             );
           })}
         </section>
+      )}
+
+      {!loading && deliveries.length > 0 && (
+        <nav className="outbox-pagination" aria-label="Paginação do outbox">
+          <button
+            className="button button--secondary"
+            type="button"
+            disabled={page === 0}
+            onClick={() => setPage((current) => Math.max(0, current - 1))}
+          >
+            Anterior
+          </button>
+          <span>
+            Mostrando {page * PAGE_SIZE + 1}-
+            {page * PAGE_SIZE + deliveries.length}
+          </span>
+          <button
+            className="button button--secondary"
+            type="button"
+            disabled={deliveries.length < PAGE_SIZE}
+            onClick={() => setPage((current) => current + 1)}
+          >
+            Próxima
+          </button>
+        </nav>
       )}
 
       <ConfirmDialog

@@ -51,19 +51,54 @@ class StructuredKnowledge:
 
 
 _STOP_WORDS = {
-    "a", "aonde", "ao", "aos", "as", "atendem", "com", "como", "da", "das", "de", "do",
-    "dos", "e", "em", "essa", "esse", "esta", "este", "eu", "me", "na",
-    "nas", "no", "nos", "o", "onde", "os", "para", "por", "qual",
-    "que", "tem", "um", "uma", "voce", "voces",
+    "a", "aonde", "ao", "aos", "as", "atendem", "com", "como", "da", "das",
+    "de", "do", "dos", "e", "em", "essa", "esse", "esta", "este", "eu",
+    "deixar", "mais", "me", "na", "nas", "no", "nos", "o", "onde", "os",
+    "para", "por", "qual", "que", "queria", "quero", "respeito", "saber",
+    "tem", "um", "uma", "vcs", "voce", "voces", "vou",
+}
+
+_INSTITUTIONAL_QUERY_TERMS = {
+    "empresa",
+    "negocio",
+    "barbearia",
+    "loja",
+    "sobre",
+    "somos",
+    "voces",
+}
+_INSTITUTIONAL_QUESTION_TERMS = {
+    "quem",
+    "oferece",
+    "oferecem",
+    "faz",
+    "fazem",
+    "trabalha",
+    "trabalham",
+    "servicos",
+    "sobre",
+    "empresa",
 }
 
 
 def _tokens(value: str) -> set[str]:
     folded = normalize("NFKD", value.casefold()).encode("ascii", "ignore").decode()
-    return {
+    tokens = {
         token for token in re.findall(r"[a-z0-9]+", folded)
         if len(token) > 1 and token not in _STOP_WORDS
     }
+    return _expand_query_tokens(tokens)
+
+
+def _expand_query_tokens(tokens: set[str]) -> set[str]:
+    expanded = set(tokens)
+    if "funcionamento" in tokens:
+        expanded.add("atendimento")
+    if "abertos" in tokens or "aberto" in tokens:
+        expanded.update({"funcionamento", "atendimento"})
+    if "carro" in tokens or "estacionamento" in tokens:
+        expanded.update({"estacionamento", "vaga", "vagas", "carro"})
+    return expanded
 
 
 def _relevance(query_tokens: set[str], *fields: str | None) -> float:
@@ -74,6 +109,36 @@ def _relevance(query_tokens: set[str], *fields: str | None) -> float:
     if not overlap:
         return 0.0
     return min(1.0, len(overlap) / len(query_tokens) + 0.25)
+
+
+def _looks_institutional_query(query: str, query_tokens: set[str]) -> bool:
+    folded = normalize("NFKD", query.casefold()).encode("ascii", "ignore").decode()
+    if any(
+        phrase in folded
+        for phrase in (
+            "quem sao voces",
+            "quem e a empresa",
+            "quem e essa empresa",
+            "fale sobre",
+            "me fale sobre",
+            "sobre a empresa",
+            "a respeito da empresa",
+            "o que voces fazem",
+            "com o que voces trabalham",
+            "trabalham com o que",
+        )
+    ):
+        return True
+    return bool(query_tokens & _INSTITUTIONAL_QUERY_TERMS)
+
+
+def _institutional_boost(query: str, query_tokens: set[str], question: str) -> float:
+    if not _looks_institutional_query(query, query_tokens):
+        return 0.0
+    question_tokens = _tokens(question)
+    if question_tokens & _INSTITUTIONAL_QUESTION_TERMS:
+        return 0.45
+    return 0.0
 
 
 def _price(mode: str, amount: Decimal | None, currency: str) -> str:
@@ -139,6 +204,10 @@ def search_structured_knowledge(
     ).all()
     for base, knowledge, faq in faq_rows:
         score = _relevance(query_tokens, faq.question, faq.answer)
+        score = min(
+            1.0,
+            score + _institutional_boost(query, query_tokens, faq.question),
+        )
         if score:
             candidates.append(PlaygroundSource(
                 kind=PlaygroundSourceKind.FAQ,

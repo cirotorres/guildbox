@@ -1,6 +1,7 @@
 import {
   Ban,
   CalendarDays,
+  ChevronLeft,
   ChevronRight,
   Clock3,
   Plus,
@@ -76,6 +77,14 @@ function localDate(offsetDays = 0) {
   ].join("-");
 }
 
+function formatLocalDate(value: Date) {
+  return [
+    value.getFullYear(),
+    String(value.getMonth() + 1).padStart(2, "0"),
+    String(value.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
 function startOfDate(value: string) {
   return new Date(`${value}T00:00:00`).toISOString();
 }
@@ -108,6 +117,33 @@ function formatMoney(value: string | null, currency: string) {
   }).format(Number(value));
 }
 
+function monthStartDate(value: Date) {
+  return new Date(value.getFullYear(), value.getMonth(), 1);
+}
+
+function monthEndDate(value: Date) {
+  return new Date(value.getFullYear(), value.getMonth() + 1, 0);
+}
+
+function monthLabel(value: Date) {
+  const label = new Intl.DateTimeFormat("pt-BR", {
+    month: "long",
+    year: "numeric",
+  }).format(value);
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function appointmentDay(value: Appointment) {
+  return formatLocalDate(new Date(value.starts_at));
+}
+
+function channelLabel(appointment: Appointment) {
+  if (appointment.channel_label) return appointment.channel_label;
+  if (appointment.channel_type === "instagram") return "Instagram";
+  if (appointment.channel_type === "whatsapp") return "WhatsApp";
+  return appointment.channel_name;
+}
+
 function message(caught: unknown, fallback: string) {
   return caught instanceof ApiError ? caught.message : fallback;
 }
@@ -122,6 +158,10 @@ export function AppointmentsPage() {
   const [blocks, setBlocks] = useState<AvailabilityBlock[]>([]);
   const [dateFrom, setDateFrom] = useState(localDate());
   const [dateUntil, setDateUntil] = useState(localDate(30));
+  const [calendarMonth, setCalendarMonth] = useState(() =>
+    monthStartDate(new Date()),
+  );
+  const [monthAppointments, setMonthAppointments] = useState<Appointment[]>([]);
   const [status, setStatus] = useState<AppointmentStatus | "">("");
   const [professionalFilter, setProfessionalFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -131,6 +171,7 @@ export function AppointmentsPage() {
   const [selectedAppointment, setSelectedAppointment] =
     useState<Appointment | null>(null);
   const [cancelTarget, setCancelTarget] = useState<Appointment | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Appointment | null>(null);
   const [professionalDraft, setProfessionalDraft] =
     useState<ProfessionalDraft | null>(null);
 
@@ -155,6 +196,16 @@ export function AppointmentsPage() {
     setAppointments(data);
   }, [dateFrom, dateUntil, professionalFilter, status]);
 
+  const loadMonthAppointments = useCallback(async () => {
+    const data = await schedulingApi.appointments({
+      startsFrom: startOfDate(formatLocalDate(monthStartDate(calendarMonth))),
+      startsUntil: afterDate(formatLocalDate(monthEndDate(calendarMonth))),
+      professionalId: professionalFilter || undefined,
+      status,
+    });
+    setMonthAppointments(data);
+  }, [calendarMonth, professionalFilter, status]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -170,6 +221,25 @@ export function AppointmentsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (tab !== "agenda") return;
+    void loadMonthAppointments().catch((caught) => {
+      setError(message(caught, "Falha ao carregar o calendário da agenda."));
+    });
+  }, [loadMonthAppointments, tab]);
+
+  const selectedCalendarDay = dateFrom && dateFrom === dateUntil ? dateFrom : "";
+  const appointmentsByDay = useMemo(() => {
+    return monthAppointments.reduce<Record<string, Appointment[]>>(
+      (accumulator, appointment) => {
+        const day = appointmentDay(appointment);
+        accumulator[day] = [...(accumulator[day] ?? []), appointment];
+        return accumulator;
+      },
+      {},
+    );
+  }, [monthAppointments]);
 
   function editProfessional(professional?: SchedulingProfessional) {
     setProfessionalDraft({
@@ -229,146 +299,175 @@ export function AppointmentsPage() {
       {success && <Alert tone="success">{success}</Alert>}
 
       {tab === "agenda" ? (
-        <>
-          <section className="panel scheduling-filters">
-            <label>
-              De
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(event) => setDateFrom(event.target.value)}
-              />
-            </label>
-            <label>
-              Até
-              <input
-                type="date"
-                value={dateUntil}
-                min={dateFrom}
-                onChange={(event) => setDateUntil(event.target.value)}
-              />
-            </label>
-            <label>
-              Profissional
-              <select
-                value={professionalFilter}
-                onChange={(event) => setProfessionalFilter(event.target.value)}
-              >
-                <option value="">Todos</option>
-                {professionals.map((professional) => (
-                  <option value={professional.id} key={professional.id}>
-                    {professional.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Estado
-              <select
-                value={status}
-                onChange={(event) =>
-                  setStatus(event.target.value as AppointmentStatus | "")
-                }
-              >
-                <option value="">Todos</option>
-                {Object.entries(statusLabels).map(([value, config]) => (
-                  <option value={value} key={value}>
-                    {config.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span>
-              {appointments.length} agendamento
-              {appointments.length === 1 ? "" : "s"}
-            </span>
-          </section>
+        <div className="scheduling-agenda-layout">
+          <div className="scheduling-agenda-main">
+            <section className="panel scheduling-filters">
+              <label>
+                De
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(event) => setDateFrom(event.target.value)}
+                />
+              </label>
+              <label>
+                Até
+                <input
+                  type="date"
+                  value={dateUntil}
+                  min={dateFrom}
+                  onChange={(event) => setDateUntil(event.target.value)}
+                />
+              </label>
+              <label>
+                Profissional
+                <select
+                  value={professionalFilter}
+                  onChange={(event) => setProfessionalFilter(event.target.value)}
+                >
+                  <option value="">Todos</option>
+                  {professionals.map((professional) => (
+                    <option value={professional.id} key={professional.id}>
+                      {professional.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Estado
+                <select
+                  value={status}
+                  onChange={(event) =>
+                    setStatus(event.target.value as AppointmentStatus | "")
+                  }
+                >
+                  <option value="">Todos</option>
+                  {Object.entries(statusLabels).map(([value, config]) => (
+                    <option value={value} key={value}>
+                      {config.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span>
+                {appointments.length} agendamento
+                {appointments.length === 1 ? "" : "s"}
+              </span>
+            </section>
 
-          {loading ? (
-            <PageSkeleton rows={6} />
-          ) : appointments.length === 0 ? (
-            <section className="panel">
-              <EmptyPanel
-                icon={<CalendarDays />}
-                title="Nenhum agendamento neste período"
-                description="Crie uma reserva manual ou ajuste os filtros da agenda."
-                action={
-                  <button
-                    className="button button--primary"
-                    type="button"
-                    onClick={() => setAppointmentModal(true)}
-                  >
-                    Criar agendamento
-                  </button>
-                }
-              />
-            </section>
-          ) : (
-            <section className="appointment-list">
-              {appointments.map((appointment) => {
-                const state = statusLabels[appointment.status];
-                const service = appointment.items[0];
-                return (
-                  <article className="appointment-card" key={appointment.id}>
-                    <div className="appointment-date">
-                      <strong>
-                        {new Intl.DateTimeFormat("pt-BR", {
-                          day: "2-digit",
-                        }).format(new Date(appointment.starts_at))}
-                      </strong>
-                      <span>
-                        {new Intl.DateTimeFormat("pt-BR", {
-                          month: "short",
-                        }).format(new Date(appointment.starts_at))}
-                      </span>
-                      <small>{formatTime(appointment.starts_at)}</small>
-                    </div>
-                    <div className="appointment-main">
-                      <div>
-                        <h2>{appointment.customer_name}</h2>
-                        <p>
-                          {service?.service_name ?? "Serviço indisponível"} ·{" "}
-                          {appointment.professional_name}
-                        </p>
-                      </div>
-                      <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
-                      <dl>
-                        <div>
-                          <dt>Duração</dt>
-                          <dd>{service?.duration_minutes ?? 0} min</dd>
-                        </div>
-                        <div>
-                          <dt>Valor</dt>
-                          <dd>
-                            {service
-                              ? formatMoney(service.unit_price, service.currency)
-                              : "—"}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Origem</dt>
-                          <dd>
-                            {appointment.source === "agent"
-                              ? "Funcionário Virtual"
-                              : "Manual"}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
+            {loading ? (
+              <PageSkeleton rows={6} />
+            ) : appointments.length === 0 ? (
+              <section className="panel">
+                <EmptyPanel
+                  icon={<CalendarDays />}
+                  title="Nenhum agendamento neste período"
+                  description="Crie uma reserva manual ou ajuste os filtros da agenda."
+                  action={
                     <button
-                      aria-label="Ver detalhes"
-                      className="appointment-open"
+                      className="button button--primary"
                       type="button"
-                      onClick={() => setSelectedAppointment(appointment)}
+                      onClick={() => setAppointmentModal(true)}
                     >
-                      <ChevronRight />
+                      Criar agendamento
                     </button>
-                  </article>
-                );
-              })}
-            </section>
-          )}
-        </>
+                  }
+                />
+              </section>
+            ) : (
+              <section className="appointment-list">
+                {appointments.map((appointment) => {
+                  const state = statusLabels[appointment.status];
+                  const service = appointment.items[0];
+                  return (
+                    <article className="appointment-card" key={appointment.id}>
+                      <div className="appointment-date">
+                        <strong>
+                          {new Intl.DateTimeFormat("pt-BR", {
+                            day: "2-digit",
+                          }).format(new Date(appointment.starts_at))}
+                        </strong>
+                        <span>
+                          {new Intl.DateTimeFormat("pt-BR", {
+                            month: "short",
+                          }).format(new Date(appointment.starts_at))}
+                        </span>
+                        <small>{formatTime(appointment.starts_at)}</small>
+                      </div>
+                      <div className="appointment-main">
+                        <div>
+                          <h2>{appointment.customer_name}</h2>
+                          {(appointment.customer_contact ||
+                            channelLabel(appointment)) && (
+                            <div className="appointment-customer-meta">
+                              {appointment.customer_contact && (
+                                <span>{appointment.customer_contact}</span>
+                              )}
+                              {channelLabel(appointment) && (
+                                <span>{channelLabel(appointment)}</span>
+                              )}
+                            </div>
+                          )}
+                          <p>
+                            {service?.service_name ?? "Serviço indisponível"} ·{" "}
+                            {appointment.professional_name}
+                          </p>
+                        </div>
+                        <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
+                        <dl>
+                          <div>
+                            <dt>Duração</dt>
+                            <dd>{service?.duration_minutes ?? 0} min</dd>
+                          </div>
+                          <div>
+                            <dt>Valor</dt>
+                            <dd>
+                              {service
+                                ? formatMoney(service.unit_price, service.currency)
+                                : "—"}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Origem</dt>
+                            <dd>
+                              {appointment.source === "agent"
+                                ? "Funcionário Virtual"
+                                : "Manual"}
+                            </dd>
+                          </div>
+                        </dl>
+                      </div>
+                      <button
+                        aria-label="Ver detalhes"
+                        className="appointment-open"
+                        type="button"
+                        onClick={() => setSelectedAppointment(appointment)}
+                      >
+                        <ChevronRight />
+                      </button>
+                    </article>
+                  );
+                })}
+              </section>
+            )}
+          </div>
+          <ScheduleCalendar
+            month={calendarMonth}
+            selectedDay={selectedCalendarDay}
+            appointmentsByDay={appointmentsByDay}
+            onMonthChange={setCalendarMonth}
+            onSelectDay={(day) => {
+              setDateFrom(day);
+              setDateUntil(day);
+            }}
+            onClear={() => {
+              setDateFrom(localDate());
+              setDateUntil(localDate(30));
+              setCalendarMonth(monthStartDate(new Date()));
+            }}
+            showClear={Boolean(selectedCalendarDay)}
+          />
+        </div>
       ) : (
         <ProfessionalsPanel
           professionals={professionals}
@@ -402,7 +501,7 @@ export function AppointmentsPage() {
           onCreated={async () => {
             setAppointmentModal(false);
             setSuccess("Agendamento criado e horário reservado.");
-            await loadAppointments();
+            await Promise.all([loadAppointments(), loadMonthAppointments()]);
           }}
           onError={setError}
         />
@@ -416,6 +515,10 @@ export function AppointmentsPage() {
             setCancelTarget(selectedAppointment);
             setSelectedAppointment(null);
           }}
+          onDelete={() => {
+            setDeleteTarget(selectedAppointment);
+            setSelectedAppointment(null);
+          }}
         />
       )}
 
@@ -426,7 +529,20 @@ export function AppointmentsPage() {
           onCancelled={async () => {
             setCancelTarget(null);
             setSuccess("Agendamento cancelado e horário liberado.");
-            await loadAppointments();
+            await Promise.all([loadAppointments(), loadMonthAppointments()]);
+          }}
+          onError={setError}
+        />
+      )}
+
+      {deleteTarget && (
+        <DeleteAppointmentDialog
+          appointment={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={async () => {
+            setDeleteTarget(null);
+            setSuccess("Agendamento excluído da lista.");
+            await Promise.all([loadAppointments(), loadMonthAppointments()]);
           }}
           onError={setError}
         />
@@ -450,6 +566,113 @@ export function AppointmentsPage() {
         />
       )}
     </div>
+  );
+}
+
+function ScheduleCalendar({
+  month,
+  selectedDay,
+  appointmentsByDay,
+  onMonthChange,
+  onSelectDay,
+  onClear,
+  showClear,
+}: {
+  month: Date;
+  selectedDay: string;
+  appointmentsByDay: Record<string, Appointment[]>;
+  onMonthChange: (value: Date) => void;
+  onSelectDay: (value: string) => void;
+  onClear: () => void;
+  showClear: boolean;
+}) {
+  const today = localDate();
+  const days = useMemo(() => {
+    const firstDay = monthStartDate(month);
+    const lastDay = monthEndDate(month);
+    const startOffset = firstDay.getDay();
+    const cells: Array<{ key: string; date: Date | null }> = [];
+    for (let index = 0; index < startOffset; index += 1) {
+      cells.push({ key: `empty-${index}`, date: null });
+    }
+    for (let day = 1; day <= lastDay.getDate(); day += 1) {
+      const date = new Date(month.getFullYear(), month.getMonth(), day);
+      cells.push({ key: formatLocalDate(date), date });
+    }
+    return cells;
+  }, [month]);
+
+  function moveMonth(offset: number) {
+    onMonthChange(new Date(month.getFullYear(), month.getMonth() + offset, 1));
+  }
+
+  return (
+    <aside className="panel schedule-calendar" aria-label="Calendário da agenda">
+      <header>
+        <strong>{monthLabel(month)}</strong>
+        <div>
+          <button
+            type="button"
+            aria-label="Mês anterior"
+            onClick={() => moveMonth(-1)}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            type="button"
+            aria-label="Próximo mês"
+            onClick={() => moveMonth(1)}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      </header>
+      <div className="schedule-calendar__weekdays" aria-hidden="true">
+        {["D", "S", "T", "Q", "Q", "S", "S"].map((weekday, index) => (
+          <span key={`${weekday}-${index}`}>{weekday}</span>
+        ))}
+      </div>
+      <div className="schedule-calendar__grid">
+        {days.map((cell) => {
+          if (!cell.date) {
+            return <span className="schedule-calendar__empty" key={cell.key} />;
+          }
+          const dayKey = formatLocalDate(cell.date);
+          const dayAppointments = appointmentsByDay[dayKey] ?? [];
+          const isSelected = selectedDay === dayKey;
+          const isToday = today === dayKey;
+          return (
+            <button
+              className={[
+                dayAppointments.length > 0 ? "has-appointments" : "",
+                isSelected ? "is-selected" : "",
+                isToday ? "is-today" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              type="button"
+              key={dayKey}
+              title={
+                dayAppointments.length > 0
+                  ? `${dayAppointments.length} agendamento${
+                      dayAppointments.length === 1 ? "" : "s"
+                    }`
+                  : "Sem agendamentos"
+              }
+              onClick={() => onSelectDay(dayKey)}
+            >
+              <span>{cell.date.getDate()}</span>
+              {dayAppointments.length > 0 && <i aria-hidden="true" />}
+            </button>
+          );
+        })}
+      </div>
+      {showClear && (
+        <button className="schedule-calendar__clear" type="button" onClick={onClear}>
+          Limpar filtro
+        </button>
+      )}
+    </aside>
   );
 }
 
@@ -766,12 +989,16 @@ function AppointmentDetail({
   appointment,
   onClose,
   onCancel,
+  onDelete,
 }: {
   appointment: Appointment;
   onClose: () => void;
   onCancel: () => void;
+  onDelete: () => void;
 }) {
   const state = statusLabels[appointment.status];
+  const contact = appointment.customer_contact || "Não informado";
+  const channel = channelLabel(appointment) || "Não informado";
   return (
     <Modal title="Detalhes do agendamento" onClose={onClose}>
       <div className="appointment-detail">
@@ -780,19 +1007,29 @@ function AppointmentDetail({
             <CalendarDays />
           </span>
           <div>
-            <h3>{appointment.customer_name}</h3>
-            <p>{formatDateTime(appointment.starts_at)}</p>
+            <div className="appointment-detail__title-row">
+              <h3>{appointment.customer_name}</h3>
+              <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
+            </div>
+            <p>
+              <CalendarDays size={14} />
+              {formatDateTime(appointment.starts_at)}
+            </p>
           </div>
-          <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
         </div>
-        <dl>
+
+        <dl className="appointment-detail__facts">
           <div>
             <dt>Profissional</dt>
             <dd>{appointment.professional_name}</dd>
           </div>
           <div>
             <dt>Contato</dt>
-            <dd>{appointment.customer_contact || "Não informado"}</dd>
+            <dd>{contact}</dd>
+          </div>
+          <div>
+            <dt>Canal</dt>
+            <dd>{channel}</dd>
           </div>
           <div>
             <dt>Origem</dt>
@@ -835,6 +1072,11 @@ function AppointmentDetail({
         {appointment.status === "confirmed" && (
           <button className="button button--danger" type="button" onClick={onCancel}>
             <Ban size={16} /> Cancelar agendamento
+          </button>
+        )}
+        {appointment.status === "cancelled" && (
+          <button className="button button--danger" type="button" onClick={onDelete}>
+            <Trash2 size={16} /> Excluir registro
           </button>
         )}
       </div>
@@ -895,6 +1137,59 @@ function CancelDialog({
           onClick={() => void cancel()}
         >
           {busy ? "Cancelando…" : "Confirmar cancelamento"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function DeleteAppointmentDialog({
+  appointment,
+  onClose,
+  onDeleted,
+  onError,
+}: {
+  appointment: Appointment;
+  onClose: () => void;
+  onDeleted: () => Promise<void>;
+  onError: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await schedulingApi.deleteAppointment(appointment.id);
+      await onDeleted();
+    } catch (caught) {
+      onError(message(caught, "Não foi possível excluir o agendamento."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Excluir agendamento" onClose={onClose}>
+      <Alert>
+        Esta ação remove permanentemente o registro cancelado da lista. Para
+        reservas ativas, cancele primeiro.
+      </Alert>
+      <div className="appointment-delete-summary">
+        <strong>{appointment.customer_name}</strong>
+        <span>{formatDateTime(appointment.starts_at)}</span>
+      </div>
+      <div className="modal-actions">
+        <button className="button button--secondary" type="button" onClick={onClose}>
+          Voltar
+        </button>
+        <button
+          className="button button--danger"
+          disabled={busy}
+          type="button"
+          onClick={() => void remove()}
+        >
+          <Trash2 size={16} />
+          {busy ? "Excluindo…" : "Excluir definitivamente"}
         </button>
       </div>
     </Modal>

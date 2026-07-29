@@ -18,6 +18,12 @@ Owner deve ligar “Habilitar agendamentos por conversa” no cadastro/edição 
 Funcionário Virtual ou enviar `appointments_enabled=true` em `POST/PATCH
 /agents`.
 
+Perguntas informativas sobre agenda não são tratadas como pedido de marcação.
+Ex.: “Vocês trabalham com agendamento ou ordem de chegada?” deve ser respondida
+pela Base de Conhecimento. Pedido operacional exige intenção mais clara, como
+“quero agendar”, “pode marcar um horário?” ou “consegue fazer um agendamento
+para mim?”.
+
 Serviço, preço e duração vêm do catálogo estruturado de Knowledge. Profissionais,
 disponibilidade, bloqueios e reservas são dados operacionais relacionais; não
 dependem de embeddings.
@@ -37,13 +43,82 @@ Professional define quando o serviço pode acontecer. São agendas independentes
 - o payload canônico GuildBox será convertido por adapters quando GiroBox,
   Google Calendar ou outro provedor for integrado.
 
+## Fronteira para GiroBox
+
+A conversa de agendamento roda como capability do `agent_runtime`. Hoje ela
+consulta e grava no domínio interno do GuildBox. Para integração futura com o
+GiroBox, a fronteira recomendada é manter o mesmo payload canônico e criar um
+adapter responsável por:
+
+- mapear `service_id` GuildBox para serviço externo;
+- mapear `professional_id` GuildBox para profissional/recurso externo;
+- consultar disponibilidade no provedor externo quando configurado;
+- criar a reserva externa de forma idempotente;
+- persistir no GuildBox o snapshot e a referência externa;
+- reconciliar cancelamentos, remarcações e falhas.
+
+O Agent nunca deve receber IDs externos como autoridade. Ele conversa em termos
+humanos; o backend resolve IDs internos e o adapter traduz para o provedor.
+
+## Scheduling Core interno
+
+O primeiro isolamento do core já está aplicado em módulos com responsabilidades
+mais claras:
+
+- `backend/app/agent_runtime/scheduling.py`: capability ligada ao Agent Runtime.
+  Decide se Valentino, ou qualquer outro Funcionário Virtual, tem o poder de
+  agenda habilitado.
+- `backend/app/scheduling/core.py`: fachada oficial da agenda conversacional.
+  O restante do sistema deve chamar esta camada, não a implementação interna.
+- `backend/app/scheduling/policy.py`: políticas puras de detecção e guardrails.
+  Não acessa banco, não chama LLM e não cria reservas. Deve conhecer apenas
+  perguntas informativas sobre agenda, não perguntas gerais da empresa.
+- `backend/app/scheduling/types.py`: contratos internos compartilhados, como o
+  resultado de uma resposta de agenda e a extração operacional de campos.
+- `backend/app/scheduling/drafts.py`: sessão do rascunho conversacional. Abre,
+  salva estados intermediários e conclui `AppointmentDraft`.
+- `backend/app/scheduling/parser.py`: parser determinístico de mensagens. Extrai
+  data, horário, período, opção escolhida, confirmação, cancelamento e cortesia;
+  também aplica o extractor LLM opcional como enriquecimento sem autoridade.
+- `backend/app/scheduling/responses.py`: mensagens determinísticas do fluxo. Hoje
+  são versionadas no backend; futuramente podem receber overrides por
+  Company/Agent.
+- `backend/app/scheduling/resolver.py`: resolução de entidades da conversa.
+  Aplica serviço, data, período, horário, profissional e opção ofertada ao
+  rascunho sem persistir.
+- `backend/app/scheduling/confirmation.py`: confirmação transacional. Converte
+  o rascunho selecionado em `AppointmentCreateCommand`, trata conflito e conclui
+  o `AppointmentDraft`.
+- `backend/app/scheduling/extractor.py`: extractor opcional por modelo pequeno.
+  Ele sugere campos em JSON, mas não tem autoridade transacional.
+- `backend/app/scheduling/slots.py`: seleção, filtro por período/profissional e
+  serialização de slots oferecidos no rascunho.
+- `backend/app/scheduling/conversation.py`: motor atual do fluxo guiado,
+  rascunho, slots, confirmação e mensagens determinísticas.
+- `backend/app/scheduling/service.py`: regra transacional de agenda,
+  disponibilidade, conflito e criação real.
+- `backend/app/scheduling/repository.py`: consultas e persistência do domínio.
+
+Essa separação permite que o GuildBox continue usando um agente híbrido no
+canal, como o Valentino, enquanto a agenda nasce como capability precificável e
+reutilizável. No futuro, o `core.py` pode expor o mesmo contrato para um produto
+isolado de agenda ou para um adapter GiroBox sem fazer o AI Engine geral
+simular reservas.
+
+Os módulos puros do core são protegidos por testes unitários em
+`backend/tests/test_scheduling_core_units.py`. Eles cobrem parsing, seleção de
+slots, resolução de entidades, mensagens, sessão de draft e confirmação com
+mocks simples. Os testes E2E de conversa continuam em
+`backend/tests/test_conversation_pipeline.py`.
+
 ## Pipeline prevista
 
 Antes de detectar intenção de agenda, o pipeline verifica se o Agent atual está
 com `appointments_enabled=true`. Se estiver desligado, nenhuma etapa abaixo é
 executada.
 
-1. detectar a intenção `appointment.create`;
+1. detectar a intenção `appointment.create` ou cheiro forte de operação de
+   agenda;
 2. abrir ou recuperar um `AppointmentDraft` da Conversation;
 3. resolver o serviço somente nas bases associadas ao Agent;
 4. coletar serviço, data ou período e preferência de profissional;
@@ -58,6 +133,51 @@ executada.
 Se o horário for ocupado durante a conversa, a criação falha sem duplicação e o
 Agent oferece novas opções. Informação ambígua deve gerar pergunta; ausência de
 serviço ou impossibilidade operacional pode gerar handoff.
+
+## Guardrail anti-simulação
+
+Agendamento não pode ser simulado pelo AI/RAG geral. Quando a mensagem parece
+uma operação de agenda, o runtime mantém a conversa dentro da capability de
+agenda. Se conseguir extrair serviço/data/horário, consulta slots reais; se
+faltar informação, pergunta pelo dado ausente; se a agenda estiver desligada,
+chama atendimento humano.
+
+O primeiro extractor implementado é determinístico e gera internamente uma
+estrutura equivalente a:
+
+```json
+{
+  "looks_like_operation": true,
+  "target_date": "2026-07-30",
+  "preferred_time": "15:00",
+  "preferred_period": "tarde",
+  "selected_index": null,
+  "is_confirmation": false,
+  "is_cancel": false
+}
+```
+
+Um extractor futuro com modelo pequeno pode produzir o mesmo formato, mas não
+terá autoridade para criar reservas. A criação continua passando por validação
+de serviço, profissional, slot real, conflito e transação no banco.
+
+## Extractor opcional por modelo pequeno
+
+O backend já possui um extractor opcional em
+`backend/app/scheduling/extractor.py`. Ele fica desligado por padrão e pode ser
+habilitado com:
+
+```env
+APPOINTMENT_EXTRACTOR_ENABLED=true
+APPOINTMENT_EXTRACTOR_MODEL=qwen3.5:4b
+APPOINTMENT_EXTRACTOR_CONFIDENCE_THRESHOLD=0.70
+```
+
+Esse modelo recebe a mensagem e a data atual, devolvendo somente JSON com
+campos como `service_text`, `date_text`, `time_text`, `period` e
+`confirmation`. O texto extraído é usado apenas para enriquecer o parser
+determinístico. Se o JSON vier inválido, a confiança for baixa ou o provider
+falhar, o fluxo ignora a sugestão e segue pelas regras locais.
 
 ## Payload canônico
 
@@ -181,9 +301,17 @@ Se o cliente desistir, o rascunho é marcado como `cancelled`. A próxima mensag
 da mesma Conversation volta ao fluxo normal de atendimento, incluindo respostas
 por conhecimento/LLM quando não houver nova intenção de agenda.
 
+Linguagem atual:
+
+- o pipeline usa textos determinísticos, mas com tom conversacional;
+- as respostas explicam quando consultam a agenda real;
+- confirmação orienta o cliente a responder explicitamente;
+- handoff e indisponibilidade evitam afirmar que algo foi marcado sem validação.
+
 Limites atuais:
 
-- não usa LLM extractor ainda;
+- extractor por modelo pequeno existe como recurso opcional e desligado por
+  padrão;
 - não interpreta períodos vagos como “fim da tarde”;
 - não remarca nem cancela pela conversa;
 - Playground segue efêmero e não cria reservas.
@@ -217,6 +345,7 @@ criação do Agent.
 
 - testar E2E pelo Instagram/Zernio;
 - preview de agenda no Playground sem persistir reserva;
+- seguir refinando linguagem do pipeline de agenda com base em conversas reais;
 - mensagens de reoferta quando o horário fica indisponível;
 - sinais visuais do draft na tela da conversa, se necessário.
 - configurar mensagens rápidas por Company/Agent para cumprimentos, saída e
@@ -225,8 +354,8 @@ criação do Agent.
 ### S5 — Evoluções adiadas
 
 - remarcação e cancelamento pelo Agent;
-- memória resumida do cliente por canal externo, incluindo últimas conversas e
-  agendamentos associados;
+- memória resumida do cliente por Customer/Company, incluindo últimas conversas,
+  preferências explícitas e agendamentos associados;
 - múltiplos serviços na mesma conversa;
 - buffers, capacidade e recursos;
 - unidades;

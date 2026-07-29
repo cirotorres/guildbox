@@ -31,6 +31,7 @@ def test_maps_message_received_webhook_to_internal_contract() -> None:
     assert event.external_event_id == "evt_test_message_received_001"
     assert event.external_message_id == "msg_test_001"
     assert event.external_customer_id == "ig_customer_test_001"
+    assert event.external_customer_username == "cliente_exemplo"
     assert event.external_conversation_id == "conv_test_001"
     assert event.content == "Olá, gostaria de saber o horário."
     assert event.occurred_at == datetime(2026, 7, 22, 23, 58, 24, 122000, tzinfo=UTC)

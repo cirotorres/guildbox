@@ -59,6 +59,7 @@ def list_outbox_jobs(
     job_status: ConversationJobStatus | None = None,
     job_type: ConversationJobType | None = None,
     limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ) -> list[OutboxJobOut]:
     return [
         OutboxJobOut.model_validate(job)
@@ -68,6 +69,7 @@ def list_outbox_jobs(
             status=job_status,
             job_type=job_type,
             limit=limit,
+            offset=offset,
         )
     ]
 
@@ -78,13 +80,17 @@ def list_outbox_deliveries(
     company: CurrentCompany,
     _user: CurrentUser,
     job_status: ConversationJobStatus | None = None,
+    search: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
 ) -> list[DeliveryPreviewOut]:
     previews = outbox.list_delivery_previews(
         db,
         company_id=company.id,
         status=job_status,
+        search=search,
         limit=limit,
+        offset=offset,
     )
     return [
         DeliveryPreviewOut(

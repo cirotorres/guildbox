@@ -142,6 +142,7 @@ class ParsedZernioInbound:
     external_event_id: str
     external_message_id: str
     external_customer_id: str
+    external_customer_username: str | None
     external_conversation_id: str
     content: str
     customer_display_name: str | None
@@ -155,6 +156,7 @@ class ParsedZernioInbound:
             channel_id=channel_id,
             external_message_id=self.external_message_id,
             external_customer_id=self.external_customer_id,
+            external_customer_username=self.external_customer_username,
             external_conversation_id=self.external_conversation_id,
             content=self.content,
             customer_display_name=self.customer_display_name,
@@ -210,6 +212,7 @@ def parse_message_received(payload: dict[str, object]) -> ParsedZernioInbound:
         # O ID interno é compartilhado entre webhook e consulta da Inbox.
         external_message_id=source.message.id,
         external_customer_id=source.message.sender.id,
+        external_customer_username=source.message.sender.username,
         external_conversation_id=source.message.conversation_id,
         content=content,
         customer_display_name=source.message.sender.name or source.message.sender.username,
@@ -386,6 +389,7 @@ def parse_inbox_message(
         external_event_id=f"inbox-backfill:{message.id}",
         external_message_id=message.id,
         external_customer_id=message.sender_id,
+        external_customer_username=None,
         external_conversation_id=conversation.id,
         content=content,
         customer_display_name=message.sender_name or conversation.participant_name,

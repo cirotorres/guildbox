@@ -20,6 +20,7 @@ from app.companies.models import Company
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
 from app.knowledge import repository as knowledge_repository
+from app.scheduling import policy as scheduling_policy
 
 
 def get_ai_provider() -> AIProvider:
@@ -77,6 +78,17 @@ def run_for_agent(
             warnings=[],
         )
 
+    if (
+        agent.appointments_enabled
+        and scheduling_policy.looks_like_scheduling_request(message)
+    ):
+        return AIEngineResult(
+            answer=scheduling_policy.APPOINTMENT_AI_GUARDRAIL_MESSAGE,
+            needs_human=False,
+            sources=[],
+            warnings=["appointment_guardrail"],
+        )
+
     settings = get_settings()
     structured = retrieval.search_structured_knowledge(
         db,
@@ -124,6 +136,16 @@ def run_for_agent(
             needs_human=result.needs_human,
             sources=structured.rules,
             warnings=[result.warning] if result.warning else [],
+        )
+
+    direct_faq_answer = _direct_faq_answer(evidence)
+    if direct_faq_answer is not None:
+        answer, source = direct_faq_answer
+        return AIEngineResult(
+            answer=answer,
+            needs_human=False,
+            sources=[source],
+            warnings=[],
         )
 
     built = context_builder.build_agent_context(
@@ -174,8 +196,10 @@ def run_for_agent(
         has_evidence=True,
         max_characters=settings.ai_answer_max_characters,
     )
-    direct_faq_answer = _direct_faq_answer(evidence)
-    if result.needs_human and direct_faq_answer is not None:
+    if (
+        result.needs_human
+        or result.warning == validator.HUMAN_OFFER_WARNING
+    ) and direct_faq_answer is not None:
         answer, source = direct_faq_answer
         return AIEngineResult(
             answer=answer,
@@ -200,10 +224,14 @@ def _elapsed_ms(started_ns: int) -> int:
 def _direct_faq_answer(
     evidence: list[PlaygroundSource],
 ) -> tuple[str, PlaygroundSource] | None:
-    if not evidence:
-        return None
-    source = evidence[0]
-    if source.kind is not PlaygroundSourceKind.FAQ or (source.score or 0) < 0.75:
+    source = next(
+        (
+            item for item in evidence
+            if item.kind is PlaygroundSourceKind.FAQ and (item.score or 0) >= 0.70
+        ),
+        None,
+    )
+    if source is None:
         return None
     marker = "Resposta:"
     if marker not in source.excerpt:

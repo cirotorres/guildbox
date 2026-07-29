@@ -60,6 +60,11 @@ const deliveryLabels: Record<MessageDeliveryStatus, string> = {
 
 const warningLabels: Record<string, string> = {
   insufficient_knowledge: "Conhecimento insuficiente",
+  human_offer_pending: "Oferta de atendimento humano",
+  human_offer_accepted: "Atendimento humano aceito",
+  human_offer_declined: "Atendimento humano recusado",
+  human_requested: "Atendimento humano solicitado",
+  appointment_guardrail: "Agenda protegida",
   provider_unavailable: "Provedor de IA indisponível",
   answer_validation_failed: "Resposta reprovada pela validação",
 };

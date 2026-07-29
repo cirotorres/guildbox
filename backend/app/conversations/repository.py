@@ -121,6 +121,21 @@ def get_client_message(
     )
 
 
+def get_latest_outbound_agent_message(
+    db: Session, conversation_id: uuid.UUID
+) -> Message | None:
+    return db.scalar(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.direction == "outbound",
+            Message.sender_type == "agent",
+        )
+        .order_by(Message.occurred_at.desc(), Message.created_at.desc())
+        .limit(1)
+    )
+
+
 def list_messages(db: Session, conversation_id: uuid.UUID, *, limit: int) -> list[Message]:
     newest = list(
         db.scalars(

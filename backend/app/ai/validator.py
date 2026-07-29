@@ -9,7 +9,12 @@ SAFE_FALLBACK = (
     "Não encontrei informação segura nas bases. Vou chamar atendimento humano "
     "para ajudar."
 )
+HUMAN_OFFER_FALLBACK = (
+    "Não encontrei essa informação com segurança nas minhas bases. "
+    "Quer que eu chame um atendente humano para te ajudar com isso?"
+)
 HANDOFF_MARKER = "[NEEDS_HUMAN]"
+HUMAN_OFFER_WARNING = "human_offer_pending"
 _INSUFFICIENT_INFORMATION_SIGNALS = (
     "nao encontrei informacao",
     "nao encontrei uma informacao",
@@ -36,7 +41,7 @@ def validate_answer(
 ) -> ValidatedAnswer:
     """Falha de forma conservadora quando não há evidência ou saída válida."""
     if not has_evidence:
-        return ValidatedAnswer(SAFE_FALLBACK, True, "insufficient_knowledge")
+        return ValidatedAnswer(HUMAN_OFFER_FALLBACK, False, HUMAN_OFFER_WARNING)
 
     cleaned = answer.strip()
     if not cleaned or len(cleaned) > max_characters:
@@ -45,7 +50,7 @@ def validate_answer(
     if marked_for_handoff:
         cleaned = cleaned.removeprefix(HANDOFF_MARKER).strip()
     if marked_for_handoff or _admits_insufficient_information(cleaned):
-        return ValidatedAnswer(SAFE_FALLBACK, True, "insufficient_knowledge")
+        return ValidatedAnswer(HUMAN_OFFER_FALLBACK, False, HUMAN_OFFER_WARNING)
     return ValidatedAnswer(cleaned, False)
 
 

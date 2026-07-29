@@ -186,6 +186,12 @@ def test_operator_operates_appointments_but_cannot_configure(
     assert created.status_code == 201
     assert created.json()["items"][0]["service_name"] == "Corte"
 
+    active_delete = client.delete(
+        f"/api/v1/scheduling/appointments/{created.json()['id']}",
+        headers=_auth(owner_token),
+    )
+    assert active_delete.status_code == 409
+
     repeated = client.post(
         "/api/v1/scheduling/appointments",
         json={
@@ -208,6 +214,24 @@ def test_operator_operates_appointments_but_cannot_configure(
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"
     assert cancelled.json()["cancelled_by_user_id"] is not None
+
+    forbidden_delete = client.delete(
+        f"/api/v1/scheduling/appointments/{created.json()['id']}",
+        headers=_auth(operator_token),
+    )
+    assert forbidden_delete.status_code == 403
+
+    deleted = client.delete(
+        f"/api/v1/scheduling/appointments/{created.json()['id']}",
+        headers=_auth(owner_token),
+    )
+    assert deleted.status_code == 204
+
+    missing = client.get(
+        f"/api/v1/scheduling/appointments/{created.json()['id']}",
+        headers=_auth(owner_token),
+    )
+    assert missing.status_code == 404
 
 
 def test_blocks_remove_slots_and_owner_can_remove_block(client: TestClient) -> None:
@@ -243,6 +267,63 @@ def test_blocks_remove_slots_and_owner_can_remove_block(client: TestClient) -> N
         headers=_auth(token),
     )
     assert removed.status_code == 204
+
+
+def test_confirmed_appointment_blocks_same_professional_for_other_service(
+    client: TestClient,
+) -> None:
+    token = _signup(client)
+    haircut = _create_service(client, token, "Corte")
+    beard = _create_service(client, token, "Barba")
+    professional = _create_professional(client, token, haircut["id"])
+    linked = client.put(
+        f"/api/v1/scheduling/professionals/{professional['id']}/services",
+        json={
+            "services": [
+                {"service_id": haircut["id"]},
+                {"service_id": beard["id"]},
+            ]
+        },
+        headers=_auth(token),
+    )
+    assert linked.status_code == 200
+
+    slot = _first_slot(client, token, haircut["id"], professional["id"])
+    created = client.post(
+        "/api/v1/scheduling/appointments",
+        json={
+            "service_id": haircut["id"],
+            "professional_id": professional["id"],
+            "starts_at": slot["starts_at"],
+            "customer_name": "Cliente",
+        },
+        headers=_auth(token),
+    )
+    assert created.status_code == 201
+
+    beard_slots = client.get(
+        "/api/v1/scheduling/slots",
+        params={
+            "service_id": beard["id"],
+            "professional_id": professional["id"],
+            "target_date": _next_weekday().isoformat(),
+        },
+        headers=_auth(token),
+    )
+    assert beard_slots.status_code == 200
+    assert slot["starts_at"] not in {item["starts_at"] for item in beard_slots.json()}
+
+    overlapping = client.post(
+        "/api/v1/scheduling/appointments",
+        json={
+            "service_id": beard["id"],
+            "professional_id": professional["id"],
+            "starts_at": slot["starts_at"],
+            "customer_name": "Outro cliente",
+        },
+        headers=_auth(token),
+    )
+    assert overlapping.status_code == 409
 
 
 def test_rejects_overlapping_availability_and_cross_tenant_links(

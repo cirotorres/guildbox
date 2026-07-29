@@ -230,3 +230,16 @@ def cancel_appointment(
     return service.cancel_appointment(
         db, company, user, appointment_id, data
     )
+
+
+@router.delete(
+    "/appointments/{appointment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_appointment(
+    appointment_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> None:
+    service.delete_appointment(db, company, appointment_id)

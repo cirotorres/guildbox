@@ -1,7 +1,7 @@
 # GuildBox — Estado atual
 
-**Atualização:** 2026-07-27
-**Backend:** 198 testes; Ruff aprovado; Alembic `b52e8f1a7c30`.
+**Atualização:** 2026-07-28
+**Backend:** testes focados de conversa/agents/agenda aprovados; Ruff aprovado; Alembic `c4a9d2f6e8b1`.
 **Frontend:** 38 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
@@ -44,7 +44,10 @@ produto ainda não é um SaaS de produção autônomo.
 - Owner pode mover Agent entre Channels respeitando a regra de ativo único;
 - propostas de alteração de Operator;
 - Playground efêmero;
+- Agent Runtime interno para orquestrar capabilities antes do LLM;
 - Ollama Cloud para chat;
+- classificador opcional de intenção por modelo pequeno antes das capabilities;
+- classificador opcional por embeddings de intenção antes do LLM pequeno;
 - respostas instantâneas para cumprimentos simples sem chamada ao modelo;
 - fallback seguro e handoff por conhecimento insuficiente;
 - telemetria técnica das chamadas de modelo.

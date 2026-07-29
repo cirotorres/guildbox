@@ -64,18 +64,29 @@ make local-seed-barbershop-knowledge-demo
 ```
 
 Ele cria ou atualiza a Base `Barbearia Vintage Demo`, associa aos Agents da
-Company de `ciro@ciro.com` e popula regras, FAQ, serviços e produtos
-estruturados.
+Company de `ciro@ciro.com`, popula regras, FAQ, serviços e produtos
+estruturados, e também cria vínculos básicos de agenda para Ana/Rafael.
 
 Para usar uma Base já criada, execute diretamente no container:
 
 ```bash
 docker compose --env-file docker/.env -f docker/docker-compose.yml exec -T -e PYTHONPATH=/app api \
-  python /app/scripts/seed_barbershop_knowledge_demo.py --email ciro@ciro.com --base-name "Nome da sua Base"
+  python /app/scripts/seed_barbershop_knowledge_demo.py \
+    --email ciro@ciro.com \
+    --base-name "Nome da sua Base"
 ```
 
 Arquivos CSV para upload manual e teste de embeddings ficam em:
 `local-documents/empresa-demo/barbearia-vintage/`.
+
+Para depurar por que uma mensagem caiu em determinada camada:
+
+```bash
+make local-debug-agent-message MESSAGE="Vocês têm estacionamento?"
+```
+
+Esse comando não envia mensagem nem cria resposta. Ele mostra intenção,
+ranking, captura de agenda, resposta instantânea e fontes estruturadas.
 
 ## Zernio local
 

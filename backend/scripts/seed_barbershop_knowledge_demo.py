@@ -8,6 +8,7 @@ banco. Ele só atua quando encontra exatamente o e-mail solicitado.
 """
 
 import argparse
+from datetime import time
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -31,6 +32,7 @@ from app.knowledge.models import (
     ServiceDetails,
     agent_knowledge_bases,
 )
+from app.scheduling.models import AvailabilityRule, Professional, ProfessionalService
 
 DEFAULT_BASE_NAME = "Barbearia Vintage Demo"
 
@@ -64,6 +66,25 @@ RULES = (
 )
 
 FAQS = (
+    {
+        "question": "Quem é a Barbearia Vintage?",
+        "answer": (
+            "A Barbearia Vintage é uma barbearia fictícia especializada em cuidados "
+            "masculinos. Atendemos corte masculino, barba, cabelo infantil, tratamentos "
+            "capilares e venda de produtos de finalização. Nosso atendimento é cordial, "
+            "objetivo e focado em ajudar o cliente a escolher o serviço ideal com "
+            "segurança."
+        ),
+    },
+    {
+        "question": "O que a Barbearia Vintage oferece?",
+        "answer": (
+            "Oferecemos serviços de corte masculino, barba completa, combo corte e "
+            "barba, corte infantil, hidratação capilar e produtos como pomadas, balm "
+            "pós-barba, óleo para barba e shampoo. Quando o cliente quiser agendar, "
+            "consultamos a disponibilidade real antes de confirmar."
+        ),
+    },
     {
         "question": "Qual é o endereço da barbearia?",
         "answer": (
@@ -169,9 +190,21 @@ SERVICES = (
         "category": "Tratamento",
         "price_amount": Decimal("65.00"),
         "duration_minutes": 50,
-        "notes": "Não substitui avaliação dermatológica em caso de irritação no couro cabeludo.",
+        "notes": (
+            "Não substitui avaliação dermatológica em caso de irritação no "
+            "couro cabeludo."
+        ),
     },
 )
+
+SERVICE_PROFESSIONALS = {
+    "Corte clássico": ("Ana", "Rafael"),
+    "Degradê navalhado": ("Rafael",),
+    "Barba completa": ("Ana", "Rafael"),
+    "Combo corte e barba": ("Ana", "Rafael"),
+    "Corte infantil": ("Ana",),
+    "Hidratação capilar": ("Rafael",),
+}
 
 PRODUCTS = (
     {
@@ -440,6 +473,101 @@ def _link_agents(db, company_id, base: KnowledgeBase) -> int:
     return linked
 
 
+def _get_or_create_professional(db, company_id, name: str) -> Professional:
+    professional = db.scalar(
+        select(Professional).where(
+            Professional.company_id == company_id,
+            func.lower(Professional.name) == name.lower(),
+        )
+    )
+    if professional is None:
+        professional = Professional(
+            company_id=company_id,
+            name=name,
+            timezone="America/Fortaleza",
+            active=True,
+        )
+        db.add(professional)
+        db.flush()
+    elif not professional.active:
+        professional.active = True
+    return professional
+
+
+def _ensure_weekly_schedule(db, company_id, professional: Professional) -> int:
+    created = 0
+    for weekday in range(5):
+        for start, end in ((time(8), time(12)), (time(13), time(18))):
+            exists = db.scalar(
+                select(AvailabilityRule.id).where(
+                    AvailabilityRule.company_id == company_id,
+                    AvailabilityRule.professional_id == professional.id,
+                    AvailabilityRule.weekday == weekday,
+                    AvailabilityRule.start_time == start,
+                    AvailabilityRule.end_time == end,
+                )
+            )
+            if exists is None:
+                db.add(
+                    AvailabilityRule(
+                        company_id=company_id,
+                        professional_id=professional.id,
+                        weekday=weekday,
+                        start_time=start,
+                        end_time=end,
+                    )
+                )
+                created += 1
+    return created
+
+
+def _link_demo_schedule(db, company_id, base: KnowledgeBase) -> int:
+    """Cria vínculos operacionais mínimos para testar a agenda da barbearia."""
+    changed = 0
+    professionals = {
+        name: _get_or_create_professional(db, company_id, name)
+        for name in ("Ana", "Rafael")
+    }
+    for professional in professionals.values():
+        changed += _ensure_weekly_schedule(db, company_id, professional)
+
+    services = {
+        knowledge.name: knowledge
+        for knowledge in db.scalars(
+            select(Knowledge).where(
+                Knowledge.company_id == company_id,
+                Knowledge.knowledge_base_id == base.id,
+                Knowledge.kind == KnowledgeKind.SERVICE,
+                Knowledge.status == KnowledgeStatus.ACTIVE,
+            )
+        )
+        if knowledge.name
+    }
+    for service_name, professional_names in SERVICE_PROFESSIONALS.items():
+        service = services.get(service_name)
+        if service is None:
+            continue
+        for professional_name in professional_names:
+            professional = professionals[professional_name]
+            link = db.scalar(
+                select(ProfessionalService).where(
+                    ProfessionalService.company_id == company_id,
+                    ProfessionalService.professional_id == professional.id,
+                    ProfessionalService.service_id == service.id,
+                )
+            )
+            if link is None:
+                db.add(
+                    ProfessionalService(
+                        company_id=company_id,
+                        professional_id=professional.id,
+                        service_id=service.id,
+                    )
+                )
+                changed += 1
+    return changed
+
+
 def seed(email: str, base_name: str, *, link_agents: bool) -> dict[str, int | str]:
     with SessionLocal() as db:
         user = db.scalar(select(User).where(func.lower(User.email) == email.lower()))
@@ -477,6 +605,7 @@ def seed(email: str, base_name: str, *, link_agents: bool) -> dict[str, int | st
 
         _touch_base(base, changed > 0)
         linked = _link_agents(db, user.company_id, base) if link_agents else 0
+        schedule_links = _link_demo_schedule(db, user.company_id, base)
         db.commit()
         return {
             "email": user.email,
@@ -489,6 +618,7 @@ def seed(email: str, base_name: str, *, link_agents: bool) -> dict[str, int | st
             "services": len(SERVICES),
             "products": len(PRODUCTS),
             "agents_linked": linked,
+            "schedule_links": schedule_links,
         }
 
 
@@ -509,6 +639,7 @@ def main() -> None:
         f"{result['rules']} regras, {result['faqs']} FAQs, "
         f"{result['services']} serviços, {result['products']} produtos, "
         f"{result['agents_linked']} agentes associados, "
+        f"{result['schedule_links']} vínculos de agenda, "
         f"{result['changed_items']} itens criados/atualizados."
     )
 

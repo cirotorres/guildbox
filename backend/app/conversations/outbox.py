@@ -246,13 +246,18 @@ def list_jobs(
     status: ConversationJobStatus | None = None,
     job_type: ConversationJobType | None = None,
     limit: int = 100,
+    offset: int = 0,
 ) -> list[ConversationJob]:
     stmt = select(ConversationJob).where(ConversationJob.company_id == company_id)
     if status is not None:
         stmt = stmt.where(ConversationJob.status == status)
     if job_type is not None:
         stmt = stmt.where(ConversationJob.job_type == job_type)
-    return list(db.scalars(stmt.order_by(ConversationJob.created_at.desc()).limit(limit)))
+    return list(
+        db.scalars(
+            stmt.order_by(ConversationJob.created_at.desc()).offset(offset).limit(limit)
+        )
+    )
 
 
 def list_delivery_previews(
@@ -260,7 +265,9 @@ def list_delivery_previews(
     *,
     company_id: uuid.UUID,
     status: ConversationJobStatus | None = None,
+    search: str | None = None,
     limit: int = 100,
+    offset: int = 0,
 ) -> list[DeliveryPreview]:
     stmt = (
         select(ConversationJob, Message, Conversation, Customer)
@@ -275,7 +282,19 @@ def list_delivery_previews(
     )
     if status is not None:
         stmt = stmt.where(ConversationJob.status == status)
-    rows = db.execute(stmt.order_by(ConversationJob.created_at.desc()).limit(limit)).all()
+    if search is not None and search.strip():
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Customer.display_name.ilike(pattern),
+                Conversation.channel_name_snapshot.ilike(pattern),
+                Message.content.ilike(pattern),
+                Message.author_name_snapshot.ilike(pattern),
+            )
+        )
+    rows = db.execute(
+        stmt.order_by(ConversationJob.created_at.desc()).offset(offset).limit(limit)
+    ).all()
     return [
         DeliveryPreview(
             job=job,
@@ -566,6 +585,7 @@ def _process_inbound(db: Session, job: ConversationJob) -> None:
             channel_id=conversation.channel_id,
             provider=message.external_provider or "",
             external_customer_id=customer.external_customer_id or "",
+            external_customer_username=customer.external_username,
             external_conversation_id=conversation.external_conversation_id or "",
             external_message_id=message.external_message_id or "",
             content=message.content,

@@ -11,9 +11,16 @@ export const outboxApi = {
     return apiRequest<OutboxSummary>("/conversations/outbox/summary");
   },
 
-  listDeliveries(status: ConversationJobStatus | "" = "") {
-    const query = new URLSearchParams({ limit: "200" });
+  listDeliveries(
+    status: ConversationJobStatus | "" = "",
+    options: { limit?: number; offset?: number; search?: string } = {},
+  ) {
+    const query = new URLSearchParams({
+      limit: String(options.limit ?? 20),
+      offset: String(options.offset ?? 0),
+    });
     if (status) query.set("job_status", status);
+    if (options.search?.trim()) query.set("search", options.search.trim());
     return apiRequest<OutboxDeliveryPreview[]>(
       `/conversations/outbox/deliveries?${query.toString()}`,
     );
