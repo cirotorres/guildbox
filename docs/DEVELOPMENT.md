@@ -88,6 +88,56 @@ make local-debug-agent-message MESSAGE="Vocês têm estacionamento?"
 Esse comando não envia mensagem nem cria resposta. Ele mostra intenção,
 ranking, captura de agenda, resposta instantânea e fontes estruturadas.
 
+Exemplo para uma frase real da conversa:
+
+```bash
+make local-debug-agent-message MESSAGE="Legal, pode me falar qual o valor do corte?"
+```
+
+Use esse comando quando a pergunta veio do Instagram/Conversa e você quer saber
+como o backend a interpretou: intenção determinística, decisão final, candidatos
+com score, se agenda foi detectada e quais fontes estruturadas foram achadas.
+
+Para rodar a avaliação versionada de 50 frases de intenção:
+
+```bash
+make local-eval-intents
+```
+
+O comando não chama LLM. Ele informa intenção esperada, intenção obtida, score,
+margem, fonte da decisão e quantas frases seriam encaminhadas ao LLM caso o
+classificador estivesse habilitado. Para ver todos os detalhes:
+
+```bash
+make local-eval-intents INTENT_EVAL_ARGS=""
+```
+
+Para rodar apenas uma frase do arquivo de avaliação, informe o `id` do caso:
+
+```bash
+make local-eval-intents ARGS="--id general_002 --show-candidates" INTENT_EVAL_ARGS=""
+```
+
+Também é possível rodar um grupo inteiro:
+
+```bash
+make local-eval-intents ARGS="--group appointment_create --show-candidates" INTENT_EVAL_ARGS=""
+```
+
+Para testar também embeddings de intenção, sabendo que isso pode chamar o modelo
+de embedding configurado:
+
+```bash
+make local-eval-intents ARGS="--use-embeddings"
+```
+
+Os casos ficam em `backend/evaluations/intent_cases_50.json`. Para adicionar uma
+frase nova, inclua `id`, `group`, `message` e `expected_intent`. Toda nova
+implementação de intenção deve manter esse arquivo passando.
+
+Quando uma frase aceitar mais de uma classificação segura, use
+`expected_intents` com uma lista de intenções aceitas.
+
 ## Zernio local
 
 Valores de `CHANNEL_DELIVERY_MODE`:

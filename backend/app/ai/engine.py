@@ -138,7 +138,7 @@ def run_for_agent(
             warnings=[result.warning] if result.warning else [],
         )
 
-    direct_faq_answer = _direct_faq_answer(evidence)
+    direct_faq_answer = _direct_faq_answer(message, evidence)
     if direct_faq_answer is not None:
         answer, source = direct_faq_answer
         return AIEngineResult(
@@ -176,6 +176,16 @@ def run_for_agent(
             failure_code="provider_unavailable",
             measured_duration_ms=_elapsed_ms(started_ns),
         )
+        price_fallback = _catalog_price_fallback(message, evidence)
+        if price_fallback is not None:
+            answer, fallback_sources = price_fallback
+            return AIEngineResult(
+                answer=answer,
+                needs_human=False,
+                sources=[*structured.rules, *fallback_sources],
+                warnings=["provider_unavailable", "catalog_price_fallback"],
+                usage_record_id=usage_record.id,
+            )
         return AIEngineResult(
             answer=validator.SAFE_FALLBACK,
             needs_human=True,
@@ -222,12 +232,18 @@ def _elapsed_ms(started_ns: int) -> int:
 
 
 def _direct_faq_answer(
+    message: str,
     evidence: list[PlaygroundSource],
 ) -> tuple[str, PlaygroundSource] | None:
+    if retrieval.looks_like_price_query(message):
+        return None
     source = next(
         (
-            item for item in evidence
-            if item.kind is PlaygroundSourceKind.FAQ and (item.score or 0) >= 0.70
+            item
+            for index, item in enumerate(evidence)
+            if index == 0
+            and item.kind is PlaygroundSourceKind.FAQ
+            and (item.score or 0) >= 0.70
         ),
         None,
     )
@@ -238,3 +254,52 @@ def _direct_faq_answer(
         return None
     answer = source.excerpt.split(marker, 1)[1].strip()
     return (answer, source) if answer else None
+
+
+def _catalog_price_fallback(
+    message: str,
+    evidence: list[PlaygroundSource],
+) -> tuple[str, list[PlaygroundSource]] | None:
+    if not retrieval.looks_like_price_query(message):
+        return None
+
+    catalog_sources = [
+        source for source in evidence
+        if source.kind in {PlaygroundSourceKind.PRODUCT, PlaygroundSourceKind.SERVICE}
+        and (source.score or 0) >= 0.60
+    ][:3]
+    if not catalog_sources:
+        return None
+
+    items = [
+        _catalog_price_line(source)
+        for source in catalog_sources
+    ]
+    items = [item for item in items if item]
+    if not items:
+        return None
+
+    if len(items) == 1:
+        answer = f"Tenho sim. {items[0]}."
+    else:
+        answer = "Tenho sim. " + " ".join(
+            f"{index + 1}. {item}." for index, item in enumerate(items)
+        )
+    return answer, catalog_sources
+
+
+def _catalog_price_line(source: PlaygroundSource) -> str | None:
+    price = _excerpt_field(source.excerpt, "Preço")
+    if not price:
+        return None
+    name = _excerpt_field(source.excerpt, "Nome") or source.title
+    return f"{name}: {price}"
+
+
+def _excerpt_field(excerpt: str, field: str) -> str | None:
+    prefix = f"{field}:"
+    for line in excerpt.splitlines():
+        if line.startswith(prefix):
+            value = line.removeprefix(prefix).strip()
+            return value or None
+    return None

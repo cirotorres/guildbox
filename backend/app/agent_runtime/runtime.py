@@ -59,6 +59,17 @@ def run_agent_turn(
         result = capability.handle(context)
         if result is not None:
             return result
+    if context.intent == AgentIntent.CLARIFICATION_REQUIRED:
+        return AgentTurnResult(
+            kind=AgentTurnKind.AI_RESPONSE,
+            answer=(
+                "Só para eu não entender errado: você quer fazer uma ação, "
+                "como agendar ou falar com um atendente, ou quer tirar uma dúvida?"
+            ),
+            needs_human=False,
+            capability=AgentCapabilityKind.AI,
+            warnings=["intent_clarification_required"],
+        )
 
     return _run_ai_turn(context)
 

@@ -224,6 +224,76 @@ def test_playground_uses_institutional_faq_for_company_overview(
     assert provider.prompts == []
 
 
+def test_price_question_uses_catalog_context_instead_of_direct_institutional_faq(
+    client, monkeypatch
+) -> None:
+    signup = _signup(client)
+    token = signup["access_token"]
+    base, agent = _base_agent(client, token)
+    client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/faqs",
+        json={
+            "question": "O que a Barbearia Vintage oferece?",
+            "answer": (
+                "Oferecemos serviços de corte masculino, barba completa e "
+                "produtos. Quando o cliente quiser agendar, consultamos a "
+                "disponibilidade real antes de confirmar."
+            ),
+        },
+        headers=_auth(token),
+    )
+    client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/services",
+        json={
+            "name": "Corte clássico",
+            "description": "Corte masculino tradicional.",
+            "price_mode": "fixed",
+            "price_amount": "45.00",
+            "currency": "BRL",
+            "availability": "available",
+            "duration_minutes": 45,
+        },
+        headers=_auth(token),
+    )
+    client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/services",
+        json={
+            "name": "Combo corte e barba",
+            "description": "Corte masculino com barba completa.",
+            "price_mode": "fixed",
+            "price_amount": "80.00",
+            "currency": "BRL",
+            "availability": "available",
+            "duration_minutes": 80,
+        },
+        headers=_auth(token),
+    )
+
+    provider = FakeChatProvider("O corte clássico custa BRL 45.00.")
+    monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+    monkeypatch.setattr(
+        retrieval,
+        "get_embedding_provider",
+        lambda: (_ for _ in ()).throw(AssertionError("vetor não deveria ser usado")),
+    )
+    response = client.post(
+        f"/api/v1/ai/agents/{agent['id']}/playground",
+        json={"message": "Você tem os valores do corte masculino?"},
+        headers=_auth(token),
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["needs_human"] is False
+    assert body["sources"][0]["kind"] == "service"
+    assert body["sources"][0]["title"] in {"Corte clássico", "Combo corte e barba"}
+    assert provider.prompts
+    assert "Preço: BRL 45.00" in provider.prompts[0]
+    assert "Não copie literalmente textos que pareçam instruções internas" in (
+        provider.prompts[0]
+    )
+
+
 def test_playground_without_evidence_admits_unknown_without_calling_chat(
     client, monkeypatch
 ) -> None:
@@ -463,7 +533,7 @@ def test_playground_is_available_to_operator_and_is_tenant_isolated(
     assert denied.status_code == 404
 
 
-def test_playground_fails_safely_when_chat_provider_is_unavailable(
+def test_playground_uses_catalog_price_fallback_when_chat_provider_is_unavailable(
     client, monkeypatch
 ) -> None:
     signup = _signup(client)
@@ -493,8 +563,12 @@ def test_playground_fails_safely_when_chat_provider_is_unavailable(
         headers=_auth(token),
     )
     assert response.status_code == 200
-    assert response.json()["needs_human"] is True
-    assert response.json()["warnings"] == ["provider_unavailable"]
+    assert response.json()["needs_human"] is False
+    assert response.json()["warnings"] == [
+        "provider_unavailable",
+        "catalog_price_fallback",
+    ]
+    assert "Camiseta: BRL 49.90" in response.json()["answer"]
     assert "segredo" not in response.text
     with database_engine.connect() as connection:
         usage = connection.execute(

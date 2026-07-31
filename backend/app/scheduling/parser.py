@@ -223,6 +223,8 @@ def is_cancel(normalized: str) -> bool:
         r"\bnão vou agendar\b",
         r"\bnao quero agendar\b",
         r"\bnão quero agendar\b",
+        r"\bnao quero continuar\s+(com\s+)?(o\s+)?agendamento\b",
+        r"\bnão quero continuar\s+(com\s+)?(o\s+)?agendamento\b",
         r"\bdeixa (pra|para) la\b",
         r"\besquece\b",
         r"\bmudando de assunto\b",

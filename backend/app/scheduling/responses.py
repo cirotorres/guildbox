@@ -57,12 +57,25 @@ def off_topic_draft(data: dict) -> str:
 def question_for_missing(
     missing: list[str],
     services: list[tuple[Knowledge, CatalogItem, ServiceDetails]],
+    data: dict | None = None,
 ) -> str:
+    data = data or {}
+    service_candidates = data.get("service_candidates") or []
     names = ", ".join((knowledge.name or "Servico") for knowledge, _, _ in services[:5])
     if missing == ["service"]:
+        if service_candidates:
+            options = "\n".join(
+                f"{index + 1}. {candidate['service_name']}"
+                for index, candidate in enumerate(service_candidates[:5])
+            )
+            return (
+                "Encontrei mais de uma opção parecida. Para eu não marcar o "
+                f"serviço errado, qual delas você prefere?\n{options}"
+            )
         return (
             "Claro, posso te ajudar a começar o agendamento. "
-            f"Qual serviço você quer marcar? \nTenho estas opções: {names}."
+            "Qual serviço você quer marcar? Pode responder pelo número, nome "
+            f"ou uma descrição simples. \nTenho estas opções: {names}."
         )
     if missing == ["date"]:
         return (
@@ -72,7 +85,7 @@ def question_for_missing(
     return (
         "Claro, consigo te ajudar com o agendamento. Para consultar horários reais, "
         f"preciso do serviço e da data. \nServiços disponíveis: {names}. Pode me dizer, "
-        "por exemplo: “corte de cabelo amanhã”."
+        "por exemplo: “o serviço mais simples amanhã” ou “limpeza sexta”."
     )
 
 

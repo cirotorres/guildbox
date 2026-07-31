@@ -1,0 +1,302 @@
+[
+  {
+    "id": "social_001",
+    "group": "social_pure",
+    "message": "Oi, tudo bem?",
+    "expected_intent": "greeting"
+  },
+  {
+    "id": "social_002",
+    "group": "social_pure",
+    "message": "Bom dia",
+    "expected_intent": "greeting"
+  },
+  {
+    "id": "social_003",
+    "group": "social_pure",
+    "message": "Obrigado",
+    "expected_intent": "thanks"
+  },
+  {
+    "id": "social_004",
+    "group": "social_pure",
+    "message": "Tchau, até mais",
+    "expected_intent": "farewell"
+  },
+  {
+    "id": "social_005",
+    "group": "social_pure",
+    "message": "Legal",
+    "expected_intent": "acknowledgement"
+  },
+  {
+    "id": "social_006",
+    "group": "social_pure",
+    "message": "Não entendi",
+    "expected_intent": "clarification_request"
+  },
+  {
+    "id": "mixed_001",
+    "group": "mixed_intent",
+    "message": "Oi, queria fazer um agendamento",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "mixed_002",
+    "group": "mixed_intent",
+    "message": "Obrigado, mas ainda quero cancelar meu horário",
+    "expected_intent": "appointment_status_question"
+  },
+  {
+    "id": "mixed_003",
+    "group": "mixed_intent",
+    "message": "Legal, posso marcar para amanhã?",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "mixed_004",
+    "group": "mixed_intent",
+    "message": "Tá certo, quero falar com atendente",
+    "expected_intent": "human_request"
+  },
+  {
+    "id": "business_001",
+    "group": "business_info",
+    "message": "Boa tarde, qual o horário de funcionamento?",
+    "expected_intent": "business_info_question"
+  },
+  {
+    "id": "business_002",
+    "group": "business_info",
+    "message": "Vocês têm estacionamento?",
+    "expected_intent": "general"
+  },
+  {
+    "id": "business_003",
+    "group": "business_info",
+    "message": "Qual é o endereço de vocês?",
+    "expected_intent": "business_info_question"
+  },
+  {
+    "id": "business_004",
+    "group": "business_info",
+    "message": "Quais formas de pagamento vocês aceitam?",
+    "expected_intent": "business_info_question"
+  },
+  {
+    "id": "business_005",
+    "group": "business_info",
+    "message": "Vocês aceitam pix?",
+    "expected_intent": "business_info_question"
+  },
+  {
+    "id": "business_006",
+    "group": "business_info",
+    "message": "Vocês ficam abertos até que horas?",
+    "expected_intent": "business_info_question"
+  },
+  {
+    "id": "business_007",
+    "group": "business_info",
+    "message": "Onde vocês ficam?",
+    "expected_intent": "business_info_question"
+  },
+  {
+    "id": "appointment_info_001",
+    "group": "appointment_info",
+    "message": "Vocês trabalham com agendamento?",
+    "expected_intent": "appointment_info_question"
+  },
+  {
+    "id": "appointment_info_002",
+    "group": "appointment_info",
+    "message": "É por ordem de chegada?",
+    "expected_intent": "appointment_info_question"
+  },
+  {
+    "id": "appointment_info_003",
+    "group": "appointment_info",
+    "message": "Precisa agendar antes?",
+    "expected_intent": "appointment_info_question"
+  },
+  {
+    "id": "appointment_info_004",
+    "group": "appointment_info",
+    "message": "Como funciona o agendamento?",
+    "expected_intent": "appointment_info_question"
+  },
+  {
+    "id": "appointment_info_005",
+    "group": "appointment_info",
+    "message": "Vocês atendem com hora marcada?",
+    "expected_intent": "appointment_info_question"
+  },
+  {
+    "id": "appointment_info_006",
+    "group": "appointment_info",
+    "message": "Funciona por agendamento?",
+    "expected_intent": "appointment_info_question"
+  },
+  {
+    "id": "appointment_create_001",
+    "group": "appointment_create",
+    "message": "Quero agendar amanhã",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_002",
+    "group": "appointment_create",
+    "message": "Consegue fazer agendamento pra mim?",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_003",
+    "group": "appointment_create",
+    "message": "Gostaria de realizar um agendamento",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_004",
+    "group": "appointment_create",
+    "message": "Quero marcar um horário",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_005",
+    "group": "appointment_create",
+    "message": "Pode reservar para sexta?",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_006",
+    "group": "appointment_create",
+    "message": "Preciso agendar um corte",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_007",
+    "group": "appointment_create",
+    "message": "Quero fazer outro agendamento",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_008",
+    "group": "appointment_create",
+    "message": "Posso fazer uma reserva?",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_009",
+    "group": "appointment_create",
+    "message": "Queria reservar amanhã",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_create_010",
+    "group": "appointment_create",
+    "message": "Quero um horário para corte amanhã",
+    "expected_intent": "appointment_create_request"
+  },
+  {
+    "id": "appointment_status_001",
+    "group": "appointment_status",
+    "message": "Deu certo meu agendamento?",
+    "expected_intent": "appointment_status_question"
+  },
+  {
+    "id": "appointment_status_002",
+    "group": "appointment_status",
+    "message": "Meu horário está confirmado?",
+    "expected_intent": "appointment_status_question"
+  },
+  {
+    "id": "appointment_status_003",
+    "group": "appointment_status",
+    "message": "Confirmou minha reserva?",
+    "expected_intent": "appointment_status_question"
+  },
+  {
+    "id": "appointment_status_004",
+    "group": "appointment_status",
+    "message": "Quero cancelar meu horário",
+    "expected_intent": "appointment_status_question"
+  },
+  {
+    "id": "appointment_status_005",
+    "group": "appointment_status",
+    "message": "Meu agendamento pode ser cancelado?",
+    "expected_intent": "appointment_status_question"
+  },
+  {
+    "id": "ambiguous_001",
+    "group": "ambiguous",
+    "message": "Agenda",
+    "expected_intent": "clarification_required"
+  },
+  {
+    "id": "ambiguous_002",
+    "group": "ambiguous",
+    "message": "Tem horário?",
+    "expected_intent": "clarification_required"
+  },
+  {
+    "id": "ambiguous_003",
+    "group": "ambiguous",
+    "message": "Tem vaga amanhã?",
+    "expected_intent": "clarification_required"
+  },
+  {
+    "id": "ambiguous_004",
+    "group": "ambiguous",
+    "message": "Quais horários disponíveis?",
+    "expected_intent": "clarification_required"
+  },
+  {
+    "id": "ambiguous_005",
+    "group": "ambiguous",
+    "message": "Horário?",
+    "expected_intent": "clarification_required"
+  },
+  {
+    "id": "human_001",
+    "group": "human",
+    "message": "Quero falar com atendente",
+    "expected_intent": "human_request"
+  },
+  {
+    "id": "human_002",
+    "group": "human",
+    "message": "Pode chamar uma pessoa?",
+    "expected_intent": "human_request"
+  },
+  {
+    "id": "human_003",
+    "group": "human",
+    "message": "Preciso de atendimento humano",
+    "expected_intent": "human_request"
+  },
+  {
+    "id": "identity_001",
+    "group": "identity",
+    "message": "Você é uma IA?",
+    "expected_intent": "agent_identity_question"
+  },
+  {
+    "id": "identity_002",
+    "group": "identity",
+    "message": "Estou falando com uma pessoa?",
+    "expected_intent": "agent_identity_question"
+  },
+  {
+    "id": "general_001",
+    "group": "general",
+    "message": "Quais serviços vocês oferecem?",
+    "expected_intent": "general"
+  },
+  {
+    "id": "general_002",
+    "group": "general",
+    "message": "Qual o preço do corte?",
+    "expected_intent": "general"
+  }
+]

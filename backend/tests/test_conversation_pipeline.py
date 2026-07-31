@@ -324,6 +324,54 @@ def test_structured_retrieval_understands_business_hours_as_funcionamento(
     assert result.evidence[0].title == "Qual é o horário de atendimento?"
 
 
+def test_structured_retrieval_prioritizes_scheduling_faq_over_institutional(
+    client, db_session
+) -> None:
+    token, company, _channel, agent = _setup(client, db_session)
+    knowledge_base = db_session.scalar(
+        select(KnowledgeBase).where(KnowledgeBase.name == "Geral")
+    )
+    assert (
+        client.post(
+            f"/api/v1/knowledge/bases/{knowledge_base.id}/faqs",
+            json={
+                "question": "O que a empresa oferece?",
+                "answer": (
+                    "Oferecemos serviços diversos. Quando o cliente quiser "
+                    "agendar, consultamos a disponibilidade real antes de confirmar."
+                ),
+            },
+            headers=_auth(token),
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            f"/api/v1/knowledge/bases/{knowledge_base.id}/faqs",
+            json={
+                "question": "A empresa atende por ordem de chegada?",
+                "answer": (
+                    "Atendemos preferencialmente com horário agendado. Encaixes "
+                    "podem ocorrer, mas dependem da disponibilidade do dia."
+                ),
+            },
+            headers=_auth(token),
+        ).status_code
+        == 201
+    )
+
+    result = retrieval.search_structured_knowledge(
+        db_session,
+        company,
+        uuid.UUID(agent["id"]),
+        "A empresa atende por ordem de chegada ou agendamento?",
+        limit=5,
+    )
+
+    assert result.evidence
+    assert result.evidence[0].title == "A empresa atende por ordem de chegada?"
+
+
 def test_pipeline_creates_appointment_after_explicit_confirmation(
     client, db_session, monkeypatch
 ) -> None:
@@ -948,7 +996,7 @@ def test_pipeline_cancels_appointment_draft_and_returns_to_general_ai(
     second = process_inbound_message(
         db_session,
         company,
-        _inbound(channel["id"], 2, "Não quero mais"),
+        _inbound(channel["id"], 2, "Quero cancelar o agendamento"),
     )
     third = process_inbound_message(
         db_session,
@@ -959,6 +1007,7 @@ def test_pipeline_cancels_appointment_draft_and_returns_to_general_ai(
     assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
     assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
     assert "cancelei essa tentativa" in second.outbound_message.content
+    assert second.outbound_message.warning_codes == []
     draft = db_session.scalar(select(AppointmentDraft))
     assert draft.status == "cancelled"
     assert third.action == ProcessingAction.AI_RESPONSE_PENDING

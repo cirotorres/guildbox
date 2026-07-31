@@ -1,9 +1,10 @@
 LOCAL_COMPOSE := docker compose --env-file docker/.env -f docker/docker-compose.yml
 PROD_COMPOSE := docker compose --env-file docker/.env.prod -f docker/docker-compose-prod.yml
+INTENT_EVAL_ARGS ?= --only-failures
 
 .PHONY: help local-init local-up local-down local-restart local-ps local-logs \
 	local-seed-scheduling-demo local-seed-barbershop-knowledge-demo \
-	local-debug-agent-message \
+	local-debug-agent-message local-eval-intents \
 	prod-init prod-up prod-down prod-restart \
 	prod-ps prod-logs
 
@@ -18,6 +19,8 @@ help:
 	@echo "  make local-seed-scheduling-demo  repõe a agenda demo de ciro@ciro.com"
 	@echo "  make local-seed-barbershop-knowledge-demo  repõe barbearia demo e agenda básica"
 	@echo "  make local-debug-agent-message MESSAGE='texto'  depura intenção e fontes"
+	@echo "  make local-eval-intents  avalia 50 frases versionadas de intenção"
+	@echo "  make local-eval-intents ARGS='--id general_002 --show-candidates'  avalia 1 frase"
 	@echo "  make prod-init   cria modelos de configuração de produção"
 	@echo "  make prod-up     sobe aplicação usando serviços externos"
 	@echo "  make prod-down   para a aplicação de produção sem apagar volumes"
@@ -65,6 +68,10 @@ local-debug-agent-message:
 		python /app/scripts/debug_agent_message.py \
 			--email ciro@ciro.com \
 			--message "$(MESSAGE)"
+
+local-eval-intents:
+	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
+		python /app/scripts/evaluate_intents.py $(INTENT_EVAL_ARGS) $(ARGS)
 
 prod-init:
 	@test -f backend/.env.production || { cp backend/.env.example backend/.env.production; echo "Criado backend/.env.production; configure Neon, Upstash, Ollama Cloud e demais segredos."; }

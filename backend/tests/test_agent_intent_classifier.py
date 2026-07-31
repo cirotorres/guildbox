@@ -128,6 +128,35 @@ def test_detect_intent_separates_info_question_from_create_request() -> None:
     )
 
 
+def test_low_risk_social_intents_do_not_hide_operational_message() -> None:
+    assert (
+        detect_intent("Obrigado, mas ainda quero cancelar meu horário")
+        == AgentIntent.APPOINTMENT_STATUS_QUESTION
+    )
+    assert (
+        detect_intent("Oi, queria fazer um agendamento")
+        == AgentIntent.APPOINTMENT_CREATE_REQUEST
+    )
+    assert (
+        detect_intent("Legal, posso marcar para amanhã?")
+        == AgentIntent.APPOINTMENT_CREATE_REQUEST
+    )
+    assert (
+        detect_intent("Tá certo, quero falar com atendente")
+        == AgentIntent.HUMAN_REQUEST
+    )
+
+
+def test_classifier_only_locks_low_risk_intent_when_message_is_pure() -> None:
+    pure = classify_intent_decision("Obrigado")
+    mixed = classify_intent_decision("Obrigado, mas ainda quero cancelar meu horário")
+
+    assert pure.intent == AgentIntent.THANKS
+    assert pure.source == "deterministic_locked"
+    assert mixed.intent == AgentIntent.APPOINTMENT_STATUS_QUESTION
+    assert mixed.source == "deterministic_strong"
+
+
 def test_classifier_disabled_uses_deterministic_router(monkeypatch) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "intent_classifier_enabled", False)
@@ -162,6 +191,19 @@ def test_classifier_uses_embedding_match_before_llm(monkeypatch) -> None:
     assert not llm_provider.prompts
 
 
+def test_classifier_skips_llm_when_deterministic_is_already_safe(monkeypatch) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "intent_classifier_enabled", True)
+    provider = FakeIntentProvider('{"intent":"general","confidence":0.99}')
+    monkeypatch.setattr(intent_classifier, "build_intent_provider", lambda _settings: provider)
+
+    decision = classify_intent_decision("Quero agendar amanhã")
+
+    assert decision.intent == AgentIntent.APPOINTMENT_CREATE_REQUEST
+    assert decision.source == "deterministic_strong"
+    assert provider.prompts == []
+
+
 def test_classifier_decision_exposes_ranked_candidates(monkeypatch) -> None:
     settings = get_settings()
     monkeypatch.setattr(settings, "intent_embeddings_enabled", True)
@@ -183,8 +225,43 @@ def test_classifier_decision_exposes_ranked_candidates(monkeypatch) -> None:
 
     assert decision.intent == AgentIntent.APPOINTMENT_CREATE_REQUEST
     assert decision.source == "embedding"
-    assert decision.score == 0.93
+    assert decision.score == pytest.approx(0.837)
+    assert decision.candidates[0].raw_score == 0.93
     assert decision.candidates[0].intent == AgentIntent.APPOINTMENT_CREATE_REQUEST
+
+
+def test_uncertain_appointment_ambiguous_requires_clarification(monkeypatch) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "intent_classifier_enabled", False)
+    monkeypatch.setattr(settings, "intent_embeddings_enabled", False)
+
+    decision = classify_intent_decision("agenda")
+
+    assert decision.intent == AgentIntent.CLARIFICATION_REQUIRED
+    assert decision.source == "policy_fallback_uncertain"
+
+
+def test_strong_ambiguous_embedding_still_requires_clarification(monkeypatch) -> None:
+    settings = get_settings()
+    monkeypatch.setattr(settings, "intent_embeddings_enabled", True)
+    monkeypatch.setattr(settings, "intent_embeddings_min_similarity", 0.70)
+    monkeypatch.setattr(
+        intent_classifier,
+        "rank_intents_by_embedding",
+        lambda _message, settings: [
+            IntentEmbeddingMatch(
+                intent=AgentIntent.APPOINTMENT_AMBIGUOUS,
+                similarity=0.98,
+                margin=0.80,
+            )
+        ],
+    )
+
+    decision = classify_intent_decision("Tem horário?")
+
+    assert decision.intent == AgentIntent.CLARIFICATION_REQUIRED
+    assert decision.candidates[0].intent == AgentIntent.APPOINTMENT_AMBIGUOUS
+    assert decision.candidates[0].score == pytest.approx(0.882)
 
 
 def test_embedding_classifier_can_classify_semantic_examples(monkeypatch) -> None:
@@ -247,7 +324,7 @@ def test_classifier_falls_back_on_low_confidence(monkeypatch) -> None:
         ),
     )
 
-    assert classify_intent("agenda") == AgentIntent.APPOINTMENT_AMBIGUOUS
+    assert classify_intent("agenda") == AgentIntent.CLARIFICATION_REQUIRED
 
 
 def test_classifier_falls_back_on_invalid_payload(monkeypatch) -> None:

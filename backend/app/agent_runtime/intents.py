@@ -16,6 +16,7 @@ class AgentIntent(StrEnum):
     FAREWELL = "farewell"
     ACKNOWLEDGEMENT = "acknowledgement"
     CLARIFICATION_REQUEST = "clarification_request"
+    CLARIFICATION_REQUIRED = "clarification_required"
     AGENT_IDENTITY_QUESTION = "agent_identity_question"
     BUSINESS_INFO_QUESTION = "business_info_question"
     APPOINTMENT_INFO_QUESTION = "appointment_info_question"
@@ -92,6 +93,8 @@ FAREWELL_TERMS = (
     "falou",
     "flw",
     "vou nessa",
+    "tchau ate mais",
+    "tchau ate logo",
     "tenha um bom dia",
     "tenha uma boa tarde",
     "tenha uma boa noite",
@@ -141,6 +144,7 @@ APPOINTMENT_CREATE_PATTERNS = (
     r"\bconsegue\s+fazer\s+(um\s+)?agendamento\b",
     r"\bconsigo\s+agendar\b",
     r"\bposso\s+(agendar|marcar|reservar)\b",
+    r"\bposso\s+fazer\s+(uma\s+)?reserva\b",
     r"\bposso\s+fazer\s+(um\s+)?(?:(outro|novo)\s+)?agendamento\b",
     r"\bfaz(er)?\s+(um\s+)?agendamento\s+para\s+mim\b",
     r"\breservar\s+(um\s+)?horario\b",
@@ -152,6 +156,8 @@ APPOINTMENT_STATUS_PATTERNS = (
     r"\btudo\s+certo\s+com\s+(meu|minha)\s+(agendamento|horario|reserva)\b",
     r"\b(deu|esta|ta)\s+certo\s+(meu|minha)\s+(agendamento|horario|reserva)\b",
     r"\b(confirmado|marcado)\s+(meu|minha)\s+(agendamento|horario|reserva)\b",
+    r"\bcancel(ar|a|ei|e)?\s+(meu|minha)\s+(agendamento|horario|reserva)\b",
+    r"\b(meu|minha)\s+(agendamento|horario|reserva)\b.*\bcancel(ar|a|ei|e)?\b",
 )
 APPOINTMENT_INFO_PATTERNS = (
     r"\btrabalham\s+com\s+agendamento\b",
@@ -183,6 +189,7 @@ APPOINTMENT_AMBIGUOUS_TERMS = (
     "agenda",
     "agendamento",
     "horario",
+    "horarios",
     "vaga",
 )
 HUMAN_PATTERNS = (
@@ -203,24 +210,31 @@ AGENT_IDENTITY_PATTERNS = (
     r"\bvoce\s+e\s+humano\b",
     r"\bvc\s+e\s+humano\b",
 )
+SOCIAL_CONTINUATION_PATTERNS = (
+    r"\bmas\b",
+    r"\bporem\b",
+    r"\bso\s+que\b",
+    r"\bainda\b",
+    r"\btambem\b",
+    r"\baproveitando\b",
+    r"\bna\s+verdade\b",
+    r"\be\s+(quero|queria|gostaria|preciso|posso|pode|consegue)\b",
+)
+LOW_RISK_SHORT_CIRCUIT_INTENTS = {
+    AgentIntent.GREETING,
+    AgentIntent.THANKS,
+    AgentIntent.FAREWELL,
+    AgentIntent.ACKNOWLEDGEMENT,
+    AgentIntent.CLARIFICATION_REQUEST,
+}
 
 
 def detect_intent(message: str) -> AgentIntent:
     normalized = normalize_message(message)
-    if _is_greeting(normalized):
-        return AgentIntent.GREETING
-    if _is_thanks(normalized):
-        return AgentIntent.THANKS
-    if normalized in FAREWELL_TERMS:
-        return AgentIntent.FAREWELL
-    if normalized in ACKNOWLEDGEMENT_TERMS:
-        return AgentIntent.ACKNOWLEDGEMENT
-    if _matches_any(normalized, CLARIFICATION_PATTERNS):
-        return AgentIntent.CLARIFICATION_REQUEST
-    if _matches_any(normalized, AGENT_IDENTITY_PATTERNS):
-        return AgentIntent.AGENT_IDENTITY_QUESTION
     if _matches_any(normalized, HUMAN_PATTERNS):
         return AgentIntent.HUMAN_REQUEST
+    if _matches_any(normalized, AGENT_IDENTITY_PATTERNS):
+        return AgentIntent.AGENT_IDENTITY_QUESTION
     if _matches_any(normalized, BUSINESS_INFO_PATTERNS):
         return AgentIntent.BUSINESS_INFO_QUESTION
     if _matches_any(normalized, APPOINTMENT_STATUS_PATTERNS):
@@ -231,7 +245,47 @@ def detect_intent(message: str) -> AgentIntent:
         return AgentIntent.APPOINTMENT_INFO_QUESTION
     if any(re.search(rf"\b{term}\b", normalized) for term in APPOINTMENT_AMBIGUOUS_TERMS):
         return AgentIntent.APPOINTMENT_AMBIGUOUS
+    if _is_greeting(normalized) and can_short_circuit_low_risk_intent(
+        normalized,
+        AgentIntent.GREETING,
+    ):
+        return AgentIntent.GREETING
+    if _is_thanks(normalized) and can_short_circuit_low_risk_intent(
+        normalized,
+        AgentIntent.THANKS,
+    ):
+        return AgentIntent.THANKS
+    if normalized in FAREWELL_TERMS and can_short_circuit_low_risk_intent(
+        normalized,
+        AgentIntent.FAREWELL,
+    ):
+        return AgentIntent.FAREWELL
+    if normalized in ACKNOWLEDGEMENT_TERMS and can_short_circuit_low_risk_intent(
+        normalized,
+        AgentIntent.ACKNOWLEDGEMENT,
+    ):
+        return AgentIntent.ACKNOWLEDGEMENT
+    if _matches_any(normalized, CLARIFICATION_PATTERNS) and can_short_circuit_low_risk_intent(
+        normalized,
+        AgentIntent.CLARIFICATION_REQUEST,
+    ):
+        return AgentIntent.CLARIFICATION_REQUEST
     return AgentIntent.GENERAL
+
+
+def can_short_circuit_low_risk_intent(
+    message_or_normalized: str,
+    intent: AgentIntent,
+) -> bool:
+    """Permite atalho social somente quando ele domina a mensagem inteira."""
+    if intent not in LOW_RISK_SHORT_CIRCUIT_INTENTS:
+        return False
+    normalized = normalize_message(message_or_normalized)
+    if not normalized:
+        return False
+    if _matches_any(normalized, SOCIAL_CONTINUATION_PATTERNS):
+        return False
+    return len(normalized.split()) <= 5
 
 
 def normalize_message(value: str) -> str:

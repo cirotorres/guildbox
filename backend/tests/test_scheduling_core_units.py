@@ -117,6 +117,97 @@ def test_resolver_applies_service_and_offered_slot_selection() -> None:
     assert result.data["selected_slot"] == rafael_slot
 
 
+def test_resolver_matches_service_by_generic_description_when_name_is_not_exact() -> None:
+    selected_id = uuid.uuid4()
+    other_id = uuid.uuid4()
+    services = [
+        (
+            SimpleNamespace(id=selected_id, name="Plano essencial"),
+            SimpleNamespace(
+                description="Atendimento inicial para diagnóstico financeiro.",
+                category="Consultoria",
+                notes="Indicado para primeira reunião.",
+            ),
+            SimpleNamespace(),
+        ),
+        (
+            SimpleNamespace(id=other_id, name="Plano completo"),
+            SimpleNamespace(
+                description="Acompanhamento mensal com reuniões e relatórios.",
+                category="Consultoria",
+                notes="Indicado para empresas em operação.",
+            ),
+            SimpleNamespace(),
+        ),
+    ]
+    normalized = parser.normalize("Quero o atendimento inicial")
+    extraction = parser.extract_appointment_data(
+        "Quero o atendimento inicial",
+        normalized,
+        date(2026, 7, 29),
+    )
+
+    result = resolver.apply_extraction(
+        {},
+        normalized=normalized,
+        extraction=extraction,
+        services=services,
+    )
+
+    assert result.service_matched is True
+    assert result.data["service_id"] == str(selected_id)
+    assert result.data["service_name"] == "Plano essencial"
+
+
+def test_resolver_does_not_guess_service_when_natural_text_is_ambiguous() -> None:
+    first_id = uuid.uuid4()
+    second_id = uuid.uuid4()
+    services = [
+        (
+            SimpleNamespace(id=first_id, name="Plano inicial"),
+            SimpleNamespace(description="Atendimento inicial.", category=None, notes=None),
+            SimpleNamespace(),
+        ),
+        (
+            SimpleNamespace(id=second_id, name="Consulta inicial"),
+            SimpleNamespace(description="Primeiro atendimento.", category=None, notes=None),
+            SimpleNamespace(),
+        ),
+    ]
+    normalized = parser.normalize("Quero atendimento inicial")
+    extraction = parser.extract_appointment_data(
+        "Quero atendimento inicial",
+        normalized,
+        date(2026, 7, 29),
+    )
+
+    result = resolver.apply_extraction(
+        {},
+        normalized=normalized,
+        extraction=extraction,
+        services=services,
+    )
+
+    assert result.service_matched is False
+    assert result.service_mentioned is True
+    assert "service_id" not in result.data
+    assert [item["service_name"] for item in result.data["service_candidates"]] == [
+        "Plano inicial",
+        "Consulta inicial",
+    ]
+
+    selected = resolver.apply_extraction(
+        result.data,
+        normalized=parser.normalize("1"),
+        extraction=parser.extract_appointment_data("1", parser.normalize("1"), date(2026, 7, 29)),
+        services=services,
+    )
+
+    assert selected.service_matched is True
+    assert selected.data["service_id"] == str(first_id)
+    assert selected.data["service_name"] == "Plano inicial"
+
+
 def test_responses_format_scheduling_messages() -> None:
     selected = {
         "professional_name": "Ana",
@@ -125,7 +216,28 @@ def test_responses_format_scheduling_messages() -> None:
     }
 
     assert "cancelei" in responses.cancelled_draft()
-    assert "Qual serviço" in responses.question_for_missing(["service"], [])
+    service_question = responses.question_for_missing(["service"], [])
+    assert "Qual serviço" in service_question
+    assert "número, nome ou uma descrição" in service_question
+    ambiguous_question = responses.question_for_missing(
+        ["service"],
+        [],
+        {
+            "service_candidates": [
+                {"service_name": "Plano inicial"},
+                {"service_name": "Consulta inicial"},
+            ]
+        },
+    )
+    assert "mais de uma opção parecida" in ambiguous_question
+    assert "1. Plano inicial" in ambiguous_question
+
+
+def test_parser_treats_stop_scheduling_phrases_as_cancel() -> None:
+    assert parser.is_cancel(parser.normalize("Quero cancelar o agendamento"))
+    assert parser.is_cancel(
+        parser.normalize("Não quero continuar com o agendamento")
+    )
     assert "Corte masculino" in responses.confirmation(
         {"service_name": "Corte masculino", "selected_slot": selected}
     )

@@ -8,11 +8,41 @@ from app.scheduling import parser
 from app.scheduling import slots as slot_selector
 from app.scheduling.types import AppointmentExtraction
 
+_SERVICE_STOP_WORDS = {
+    "a",
+    "agendar",
+    "agendamento",
+    "ao",
+    "as",
+    "com",
+    "da",
+    "das",
+    "de",
+    "do",
+    "dos",
+    "eu",
+    "fazer",
+    "marcar",
+    "me",
+    "o",
+    "os",
+    "para",
+    "por",
+    "quero",
+    "queria",
+    "servico",
+    "um",
+    "uma",
+}
+_SERVICE_MATCH_MIN_SCORE = 0.50
+_SERVICE_MATCH_MIN_MARGIN = 0.04
+
 
 @dataclass(frozen=True)
 class EntityResolution:
     data: dict
     service_matched: bool = False
+    service_mentioned: bool = False
     professional_matched: bool = False
     option_selected: bool = False
     selection_context_changed: bool = False
@@ -29,7 +59,11 @@ def apply_extraction(
     """Aplica entidades reconhecidas no rascunho sem persistir nada."""
     data = dict(data)
     selection_context_changed = False
-    service_match = match_service(normalized, services)
+    service_match = _service_from_candidate_selection(
+        data,
+        extraction.selected_index,
+        services,
+    ) or match_service(normalized, services)
     if service_match is not None:
         knowledge, _, _ = service_match
         service_id = str(knowledge.id)
@@ -38,6 +72,11 @@ def apply_extraction(
             data.pop("offered_slots", None)
         data["service_id"] = service_id
         data["service_name"] = knowledge.name or "Servico"
+        data.pop("service_candidates", None)
+    else:
+        service_candidates = _service_candidates(normalized, services)
+        if service_candidates:
+            data["service_candidates"] = service_candidates
 
     target_date = extraction.target_date
     if target_date is not None:
@@ -94,6 +133,7 @@ def apply_extraction(
     return EntityResolution(
         data=data,
         service_matched=service_match is not None,
+        service_mentioned=bool(data.get("service_candidates")),
         professional_matched=professional_name is not None,
         option_selected=selected_index is not None or selected_by_offer is not None,
         selection_context_changed=selection_context_changed,
@@ -121,7 +161,114 @@ def match_service(
         }
         if service_words and service_words & words:
             token_matches.append(row)
-    return token_matches[0] if len(token_matches) == 1 else None
+    if len(token_matches) == 1:
+        return token_matches[0]
+
+    ranked = _rank_services_by_natural_text(normalized, services)
+    if not ranked:
+        return None
+    best_score, best = ranked[0]
+    second_score = ranked[1][0] if len(ranked) > 1 else 0.0
+    if (
+        best_score >= _SERVICE_MATCH_MIN_SCORE
+        and best_score - second_score >= _SERVICE_MATCH_MIN_MARGIN
+    ):
+        return best
+    return None
+
+
+def _rank_services_by_natural_text(
+    normalized: str,
+    services: list[tuple[Knowledge, CatalogItem, ServiceDetails]],
+) -> list[tuple[float, tuple[Knowledge, CatalogItem, ServiceDetails]]]:
+    query_tokens = _meaningful_tokens(normalized)
+    if not query_tokens:
+        return []
+
+    ranked = [
+        (_service_score(query_tokens, row), row)
+        for row in services
+    ]
+    return [
+        (score, row)
+        for score, row in sorted(ranked, key=lambda item: item[0], reverse=True)
+        if score > 0
+    ]
+
+
+def _service_candidates(
+    normalized: str,
+    services: list[tuple[Knowledge, CatalogItem, ServiceDetails]],
+) -> list[dict]:
+    ranked = _rank_services_by_natural_text(normalized, services)
+    if not ranked or ranked[0][0] < _SERVICE_MATCH_MIN_SCORE:
+        return []
+    best_score = ranked[0][0]
+    close_matches = [
+        row
+        for score, row in ranked[:5]
+        if best_score - score <= max(_SERVICE_MATCH_MIN_MARGIN, 0.08)
+    ]
+    if len(close_matches) <= 1:
+        return []
+    return [
+        {
+            "service_id": str(knowledge.id),
+            "service_name": knowledge.name or "Servico",
+        }
+        for knowledge, _, _ in close_matches
+    ]
+
+
+def _service_from_candidate_selection(
+    data: dict,
+    selected_index: int | None,
+    services: list[tuple[Knowledge, CatalogItem, ServiceDetails]],
+) -> tuple[Knowledge, CatalogItem, ServiceDetails] | None:
+    if selected_index is None:
+        return None
+    candidates = data.get("service_candidates") or []
+    if not isinstance(candidates, list) or not (0 <= selected_index < len(candidates)):
+        return None
+    raw_id = candidates[selected_index].get("service_id")
+    for row in services:
+        if str(row[0].id) == raw_id:
+            return row
+    return None
+
+
+def _service_score(
+    query_tokens: set[str],
+    row: tuple[Knowledge, CatalogItem, ServiceDetails],
+) -> float:
+    knowledge, item, _ = row
+    field_scores = [
+        _field_score(query_tokens, knowledge.name, weight=1.00),
+        _field_score(query_tokens, getattr(item, "category", None), weight=0.85),
+        _field_score(query_tokens, getattr(item, "description", None), weight=0.78),
+        _field_score(query_tokens, getattr(item, "notes", None), weight=0.60),
+    ]
+    return min(1.0, max(field_scores, default=0.0))
+
+
+def _field_score(query_tokens: set[str], value: str | None, *, weight: float) -> float:
+    field_tokens = _meaningful_tokens(parser.normalize(value or ""))
+    if not field_tokens:
+        return 0.0
+    overlap = query_tokens & field_tokens
+    if not overlap:
+        return 0.0
+    query_coverage = len(overlap) / len(query_tokens)
+    field_compactness = len(overlap) / len(field_tokens)
+    return (query_coverage * weight) + (field_compactness * 0.12)
+
+
+def _meaningful_tokens(normalized: str) -> set[str]:
+    return {
+        word
+        for word in parser.normalize_words(normalized).split()
+        if len(word) >= 3 and word not in _SERVICE_STOP_WORDS
+    }
 
 
 def select_offered_slot(

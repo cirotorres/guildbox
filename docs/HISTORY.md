@@ -459,6 +459,92 @@ Este arquivo registra marcos, não instruções. Estado vigente:
 - adicionado `make local-debug-agent-message MESSAGE="..."` para depurar
   intenção, ranking, captura de agenda e fontes sem enviar mensagem.
 
+## 2026-07-30 — Short-circuit social com dominância
+
+- cumprimentos, agradecimentos, despedidas, confirmações curtas e pedidos de
+  explicação só travam a decisão quando dominam a mensagem inteira;
+- frases mistas como “obrigado, mas quero cancelar meu horário” deixam de cair
+  em `thanks` e seguem para intenção operacional;
+- `deterministic_locked` no debug passou a representar apenas atalhos realmente
+  puros para intenções sociais;
+- testes cobrem mistura entre ato social e agendamento/humano.
+
+## 2026-07-30 — Intent Decision Policy calibrada
+
+- rerank de intenção passou a calibrar score por origem: determinístico forte,
+  determinístico fraco, embeddings e LLM pequeno;
+- Qwen/classificador pequeno só é chamado quando determinístico e embeddings
+  não bastam para uma decisão segura;
+- políticas por intenção passaram a exigir mais score/margem para ações de
+  maior efeito, como criação/consulta de agenda e pedido humano;
+- criada intenção `clarification_required` para empates ou baixa confiança em
+  intenções de risco;
+- debug de mensagem passou a exibir score bruto e score calibrado por candidato.
+
+## 2026-07-30 — Avaliação versionada de 50 intenções
+
+- criado `backend/evaluations/intent_cases_50.json` com 50 mensagens esperadas;
+- adicionado runner `backend/scripts/evaluate_intents.py` sem chamada de LLM;
+- `make local-eval-intents` mostra taxa de sucesso, falhas, fonte da decisão e
+  frequência em que o LLM seria necessário;
+- avaliação inicial passou 50/50 com LLM estimado em 8/50 casos;
+- criado teste pytest espelhando a bateria para quando o ambiente tiver pytest.
+
+## 2026-07-30 — Debug pontual da avaliação de intenção
+
+- `evaluate_intents.py` ganhou filtros `--id` e `--group`;
+- opção `--show-candidates` mostra ranking, score calibrado, score bruto e
+  margem de origem;
+- documentação registra como depurar uma frase real e como avaliar um único
+  caso dos 50 testes versionados.
+
+## 2026-07-30 — Contexto melhor para perguntas de preço
+
+- perguntas sobre preço/valor/custo passaram a priorizar fontes de catálogo com
+  preço cadastrado antes de FAQs institucionais;
+- FAQ direta não pula mais o LLM em perguntas de preço, deixando o modelo montar
+  resposta natural com as fontes já filtradas;
+- prompt do AI Engine orienta o modelo a priorizar catálogo em perguntas
+  comerciais e não copiar textos internos literalmente;
+- quando o provider de IA cai, perguntas de preço com catálogo forte recebem
+  fallback curto com nome e valor cadastrados, sem chamar humano à toa;
+- debug das frases “Você tem os valores do corte masculino?” e “Quanto tá o
+  corte masculino?” passou a listar serviços antes das FAQs genéricas.
+
+## 2026-07-30 — Compatibilidade de chat com Ollama Cloud
+
+- chamada ao Ollama deixou de enviar o contexto inteiro como única mensagem
+  `system`;
+- adapter agora envia um `system` curto de segurança e o contexto completo como
+  `user`, formato aceito pelo `gpt-oss:120b`;
+- teste real com `OLLAMA_API_KEY`/`OLLAMA_CHAT_MODEL` respondeu `ok guildbox`;
+- pipeline real respondeu “Quanto tá o corte masculino?” com preço do catálogo,
+  sem handoff e sem warning.
+
+## 2026-07-30 — Serviço de agenda por linguagem natural
+
+- resolvedor de agenda passou a comparar texto do cliente com nome, descrição,
+  categoria e observações dos serviços agendáveis;
+- solução é genérica para qualquer nicho e não usa termos fixos de barbearia;
+- quando há vencedor claro, o rascunho seleciona o serviço sem exigir nome
+  exato;
+- quando há empate, o Agent apresenta opções parecidas numeradas e aceita o
+  número como escolha do serviço;
+- validação local com “Quero o corte masculino” gerou opções “Combo corte e
+  barba” e “Corte clássico”, e responder “2” selecionou “Corte clássico”.
+
+## 2026-07-30 — Cancelamento de rascunho e FAQ de agenda
+
+- capabilities determinísticas passaram a rodar antes do fallback
+  `clarification_required`, preservando cancelamento de `AppointmentDraft`
+  ativo;
+- frases como “quero cancelar o agendamento” e “não quero continuar com o
+  agendamento” encerram a tentativa em aberto;
+- perguntas informativas de agenda/ordem de chegada passaram a priorizar FAQs
+  específicas em vez de FAQs institucionais;
+- debug de “ordem de chegada ou agendamento” passou a listar a FAQ específica
+  em primeiro lugar com score 1.000.
+
 ## Próximo marco
 
 S4.2: agrupar a Operação por conversa/canal e validar a agenda pelo

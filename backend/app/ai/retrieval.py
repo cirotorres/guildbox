@@ -79,6 +79,34 @@ _INSTITUTIONAL_QUESTION_TERMS = {
     "sobre",
     "empresa",
 }
+_PRICE_QUERY_TERMS = {
+    "custa",
+    "custam",
+    "custo",
+    "preco",
+    "precos",
+    "quanto",
+    "tabela",
+    "valor",
+    "valores",
+}
+_SCHEDULING_INFO_QUERY_TERMS = {
+    "agenda",
+    "agendamento",
+    "agendamentos",
+    "agendar",
+    "chegada",
+    "disponibilidade",
+    "encaixe",
+    "encaixes",
+    "hora",
+    "horario",
+    "marcada",
+    "marcado",
+    "ordem",
+    "reserva",
+    "reservar",
+}
 
 
 def _tokens(value: str) -> set[str]:
@@ -132,12 +160,59 @@ def _looks_institutional_query(query: str, query_tokens: set[str]) -> bool:
     return bool(query_tokens & _INSTITUTIONAL_QUERY_TERMS)
 
 
+def looks_like_price_query(query: str) -> bool:
+    """Indica pergunta comercial sobre preço sem decidir a resposta final."""
+    return bool(_tokens(query) & _PRICE_QUERY_TERMS)
+
+
+def looks_like_scheduling_info_query(query: str) -> bool:
+    """Indica pergunta informativa sobre agenda/ordem de chegada."""
+    return bool(_tokens(query) & _SCHEDULING_INFO_QUERY_TERMS)
+
+
 def _institutional_boost(query: str, query_tokens: set[str], question: str) -> float:
     if not _looks_institutional_query(query, query_tokens):
         return 0.0
     question_tokens = _tokens(question)
     if question_tokens & _INSTITUTIONAL_QUESTION_TERMS:
         return 0.45
+    return 0.0
+
+
+def _scheduling_faq_boost(query_tokens: set[str], question: str) -> float:
+    if not query_tokens & _SCHEDULING_INFO_QUERY_TERMS:
+        return 0.0
+    question_tokens = _tokens(question)
+    if question_tokens & _SCHEDULING_INFO_QUERY_TERMS:
+        return 0.28
+    return 0.0
+
+
+def _institutional_scheduling_penalty(query_tokens: set[str], question: str) -> float:
+    if not query_tokens & _SCHEDULING_INFO_QUERY_TERMS:
+        return 0.0
+    question_tokens = _tokens(question)
+    if question_tokens & _INSTITUTIONAL_QUESTION_TERMS:
+        return 0.22
+    return 0.0
+
+
+def _price_catalog_boost(query_tokens: set[str], item: CatalogItem) -> float:
+    if not query_tokens & _PRICE_QUERY_TERMS:
+        return 0.0
+    if item.price_amount is not None:
+        return 0.12
+    if str(item.price_mode) == "on_request":
+        return 0.04
+    return 0.0
+
+
+def _institutional_price_penalty(query_tokens: set[str], question: str) -> float:
+    if not query_tokens & _PRICE_QUERY_TERMS:
+        return 0.0
+    question_tokens = _tokens(question)
+    if question_tokens & _INSTITUTIONAL_QUESTION_TERMS:
+        return 0.18
     return 0.0
 
 
@@ -208,6 +283,12 @@ def search_structured_knowledge(
             1.0,
             score + _institutional_boost(query, query_tokens, faq.question),
         )
+        score = max(0.0, score - _institutional_price_penalty(query_tokens, faq.question))
+        score = min(1.0, score + _scheduling_faq_boost(query_tokens, faq.question))
+        score = max(
+            0.0,
+            score - _institutional_scheduling_penalty(query_tokens, faq.question),
+        )
         if score:
             candidates.append(PlaygroundSource(
                 kind=PlaygroundSourceKind.FAQ,
@@ -235,6 +316,7 @@ def search_structured_knowledge(
             score = _relevance(
                 query_tokens, knowledge.name, item.description, item.category, item.notes
             )
+            score = min(1.0, score + _price_catalog_boost(query_tokens, item))
             if score:
                 fields = [
                     f"Nome: {knowledge.name}",
@@ -255,7 +337,13 @@ def search_structured_knowledge(
                     score=score,
                 ))
 
-    candidates.sort(key=lambda item: (-(item.score or 0), item.title.casefold()))
+    candidates.sort(
+        key=lambda item: (
+            -(item.score or 0),
+            item.kind not in {PlaygroundSourceKind.SERVICE, PlaygroundSourceKind.PRODUCT},
+            item.title.casefold(),
+        )
+    )
     return StructuredKnowledge(rules=rules, evidence=candidates[:limit])
 
 

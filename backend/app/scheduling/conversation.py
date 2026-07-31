@@ -108,6 +108,7 @@ def try_handle_scheduling_message(
         (
             extraction.looks_like_operation,
             resolved.service_matched,
+            resolved.service_mentioned,
             extraction.target_date is not None,
             extraction.preferred_time is not None,
             extraction.preferred_period is not None,
@@ -146,7 +147,7 @@ def try_handle_scheduling_message(
             data=data,
         )
         return SchedulingConversationResult(
-            responses.question_for_missing(missing, services)
+            responses.question_for_missing(missing, services, data)
         )
 
     if data.get("selected_slot"):

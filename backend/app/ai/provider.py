@@ -60,6 +60,12 @@ class EmbeddingProvider(Protocol):
 class OllamaProvider:
     """Cliente pequeno para chat e embeddings pela API nativa do Ollama."""
 
+    _CHAT_SYSTEM_MESSAGE = (
+        "Você é o modelo de resposta do GuildBox. Siga estritamente as regras "
+        "do contexto enviado pelo usuário, use apenas os fatos fornecidos ali "
+        "e devolva somente a resposta final ao cliente."
+    )
+
     def __init__(
         self,
         *,
@@ -95,10 +101,14 @@ class OllamaProvider:
             "/api/chat",
             {
                 "model": self.chat_model,
-                # O engine entrega um contexto completo já separado por níveis
-                # de confiança. Enviá-lo como system reduz a autoridade de
-                # instruções maliciosas presentes em documentos/mensagens.
-                "messages": [{"role": "system", "content": context}],
+                # Alguns modelos do Ollama Cloud retornam conteúdo vazio quando
+                # recebem somente uma mensagem system. Mantemos um system curto
+                # com a fronteira de segurança e enviamos o contexto completo
+                # como user, preservando compatibilidade com esses modelos.
+                "messages": [
+                    {"role": "system", "content": self._CHAT_SYSTEM_MESSAGE},
+                    {"role": "user", "content": context},
+                ],
                 "stream": False,
             },
         )

@@ -85,7 +85,9 @@ mais claras:
   Company/Agent.
 - `backend/app/scheduling/resolver.py`: resolução de entidades da conversa.
   Aplica serviço, data, período, horário, profissional e opção ofertada ao
-  rascunho sem persistir.
+  rascunho sem persistir. A resolução de serviço é genérica: compara o texto do
+  cliente com nome, descrição, categoria e observações dos serviços agendáveis,
+  sem regras específicas por nicho.
 - `backend/app/scheduling/confirmation.py`: confirmação transacional. Converte
   o rascunho selecionado em `AppointmentCreateCommand`, trata conflito e conclui
   o `AppointmentDraft`.
@@ -120,7 +122,8 @@ executada.
 1. detectar a intenção `appointment.create` ou cheiro forte de operação de
    agenda;
 2. abrir ou recuperar um `AppointmentDraft` da Conversation;
-3. resolver o serviço somente nas bases associadas ao Agent;
+3. resolver o serviço somente nas bases associadas ao Agent, aceitando número,
+   nome ou descrição natural quando houver confiança suficiente;
 4. coletar serviço, data ou período e preferência de profissional;
 5. consultar slots no motor determinístico;
 6. oferecer opções ao cliente;
@@ -133,6 +136,18 @@ executada.
 Se o horário for ocupado durante a conversa, a criação falha sem duplicação e o
 Agent oferece novas opções. Informação ambígua deve gerar pergunta; ausência de
 serviço ou impossibilidade operacional pode gerar handoff.
+
+Quando a descrição do cliente combina com mais de um serviço, o Agent não
+escolhe por impulso. Ele apresenta uma lista numerada das opções parecidas e
+continua o rascunho após o cliente responder pelo número, nome ou descrição mais
+específica. Exemplo genérico:
+
+```text
+Cliente: "quero o atendimento inicial"
+Agent: "Encontrei mais de uma opção parecida..."
+1. Plano inicial
+2. Consulta inicial
+```
 
 ## Guardrail anti-simulação
 
@@ -256,6 +271,9 @@ O parser inicial entende:
 - períodos simples: manhã, tarde e noite;
 - escolha por número da opção; termos como primeira, segunda e terceira também
   são aceitos;
+- escolha de serviço por número quando o Agent apresentou opções parecidas;
+- descrição natural de serviço quando houver correspondência clara em nome,
+  categoria, descrição ou observações;
 - preferência por profissional, preservada no rascunho da conversa;
 - confirmação por termos como sim, confirmo, pode confirmar e fechado;
 - desistência por termos como “não quero mais”, “desistir”, “cancelar”,
@@ -300,6 +318,11 @@ mensagem, a Conversation volta ao atendimento geral.
 Se o cliente desistir, o rascunho é marcado como `cancelled`. A próxima mensagem
 da mesma Conversation volta ao fluxo normal de atendimento, incluindo respostas
 por conhecimento/LLM quando não houver nova intenção de agenda.
+
+Cancelamentos explícitos durante um rascunho ativo têm prioridade sobre o
+fallback genérico de clarificação. Frases como “quero cancelar o agendamento” ou
+“não quero continuar com o agendamento” devem encerrar a tentativa em aberto, não
+perguntar se o cliente quer agendar, falar com humano ou tirar dúvida.
 
 Linguagem atual:
 

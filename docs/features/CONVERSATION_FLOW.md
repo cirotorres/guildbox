@@ -31,8 +31,8 @@ função é somente decidir a rota provável da mensagem.
 
 A função usada pelo runtime é `classify_intent()` em
 `backend/app/agent_runtime/intent_classifier.py`. Internamente ela chama
-`classify_intent_decision()`, que monta candidatos com score e escolhe a
-intenção vencedora por margem.
+`classify_intent_decision()`, que monta candidatos, calibra scores por origem e
+aplica políticas por intenção antes de escolher a intenção final.
 
 A ordem atual é:
 
@@ -51,9 +51,11 @@ A ordem atual é:
    - “quero marcar um horário” → `appointment_create_request`;
    - “vocês trabalham com agendamento?” → `appointment_info_question`.
 
-   Cumprimento, agradecimento, despedida, pergunta sobre identidade virtual,
-   pedido humano, confirmações curtas e pedidos de explicação são intenções
-   bloqueantes: quando detectadas, não chamam embeddings nem LLM pequeno.
+   Cumprimento, agradecimento, despedida, confirmações curtas e pedidos simples
+   de explicação só bloqueiam quando dominam a mensagem inteira. Ex.:
+   “obrigado” bloqueia como `thanks`; “obrigado, mas quero cancelar meu
+   horário” segue para a intenção operacional. Pergunta sobre identidade virtual
+   e pedido humano explícito continuam bloqueantes.
 
    As demais intenções determinísticas entram como candidatas no rerank final.
    Hoje elas recebem score interno alto quando são fortes e score menor quando
@@ -109,12 +111,15 @@ A ordem atual é:
    {"intent":"...", "confidence":0.0}
    ```
 
-   Se a confiança vier abaixo de `INTENT_CLASSIFIER_CONFIDENCE_THRESHOLD`, o
-   resultado é ignorado. Se passar, vira candidato no rerank final.
+   O Qwen/classificador pequeno só é chamado quando determinístico e embeddings
+   não foram suficientes para uma decisão segura. Se a confiança vier abaixo de
+   `INTENT_CLASSIFIER_CONFIDENCE_THRESHOLD`, o resultado é ignorado. Se passar,
+   vira candidato calibrado no rerank final.
 
-4. **Rerank final**
+4. **Rerank final calibrado**
 
-   Os candidatos são comparados por score:
+   Os candidatos carregam score bruto e score calibrado. O bruto vem de origens
+   diferentes e não é comparável diretamente:
 
    ```text
    deterministic           → score interno
@@ -122,7 +127,22 @@ A ordem atual é:
    LLM pequeno             → confidence retornada no JSON
    ```
 
-   Para vencer, o melhor candidato precisa passar por:
+   Por isso o classificador aplica `SOURCE_CALIBRATION` por origem. Exemplos:
+
+   ```text
+   deterministic_strong → peso 1.00, piso 0.85
+   embedding            → peso 0.90, piso 0.72
+   llm_classifier       → peso 0.82, piso 0.70
+   ```
+
+   Depois disso, aplica `INTENT_POLICIES`: intenções com maior efeito exigem
+   score e margem maiores. Ex.: `appointment_create_request` exige mais
+   evidência que `business_info_question`.
+
+   `appointment_ambiguous` é tratado como sinal intermediário: mesmo com score
+   alto, ele não vira ação final. O fallback seguro é `clarification_required`.
+
+   As variáveis globais continuam como base para intenções sem policy própria:
 
    ```env
    INTENT_DECISION_MIN_SCORE=0.70
@@ -130,9 +150,10 @@ A ordem atual é:
    ```
 
    Se o melhor candidato não tiver score suficiente ou ficar quase empatado com
-   o segundo, o sistema volta para o fallback determinístico. A ideia é errar
-   menos por impulso: quando a intenção está pouco clara, é melhor continuar
-   conservador do que abrir uma capability errada.
+   o segundo, a decisão passa pelo fallback da policy. Para intents de maior
+   risco, como agenda transacional, o fallback é `clarification_required`, não
+   uma ação. A ideia é errar menos por impulso: quando a intenção está pouco
+   clara, é melhor pedir confirmação do que abrir uma capability errada.
 
 ## Como adicionar exemplos de intenção
 
@@ -162,6 +183,174 @@ Regra prática: adicione poucas frases boas por intenção. Frases muito parecid
 ou ambíguas em intenções diferentes podem reduzir a margem e fazer a camada
 vetorial recusar a decisão.
 
+## Avaliação versionada de intenções
+
+O arquivo `backend/evaluations/intent_cases_50.json` contém a bateria mínima de
+50 frases que precisam continuar classificando corretamente. Ele cobre
+cumprimentos, mensagens mistas, informações de negócio, agenda informativa,
+agenda transacional, ambiguidade, humano, identidade e geral.
+
+### Debug de uma frase real
+
+Quando uma mensagem veio de uma conversa real e você quer entender como ela foi
+interpretada, use:
+
+```bash
+make local-debug-agent-message MESSAGE="Legal, pode me falar qual o valor do corte?"
+```
+
+Esse comando não envia mensagem, não cria resposta e não mexe no atendimento.
+Ele apenas mostra:
+
+- intenção determinística;
+- decisão final;
+- ranking de candidatos de intenção;
+- score bruto e score calibrado;
+- se agenda informativa ou operacional foi detectada;
+- se haveria resposta instantânea;
+- fontes estruturadas encontradas em Regras, FAQ, Produtos ou Serviços.
+
+Use esse caminho para investigar prints e conversas do dia a dia.
+
+### Rodar a bateria completa
+
+Rode:
+
+```bash
+make local-eval-intents
+```
+
+Esse comando não chama LLM. Quando a decisão barata não fecha, ele marca
+`llm_seria_usado=sim`, permitindo acompanhar a frequência de dependência do
+classificador pequeno sem gastar tokens.
+
+Para ver todos os detalhes, inclusive casos que passaram:
+
+```bash
+make local-eval-intents INTENT_EVAL_ARGS=""
+```
+
+### Rodar apenas uma pergunta dos testes
+
+Cada caso do arquivo de avaliação possui um `id`. Para rodar só um caso:
+
+```bash
+make local-eval-intents ARGS="--id general_002 --show-candidates" INTENT_EVAL_ARGS=""
+```
+
+`--show-candidates` imprime o ranking completo:
+
+```text
+- appointment_create_request via deterministic_strong raw=0.880 calibrated=0.880
+- general via embedding raw=0.803 calibrated=0.722
+```
+
+Isso ajuda a responder: “por que essa intenção ganhou?” ou “por que ficou
+ambíguo?”.
+
+### Rodar um grupo de perguntas
+
+Para validar só uma área:
+
+```bash
+make local-eval-intents ARGS="--group appointment_create --show-candidates" INTENT_EVAL_ARGS=""
+```
+
+Grupos atuais:
+
+- `social_pure`;
+- `mixed_intent`;
+- `business_info`;
+- `appointment_info`;
+- `appointment_create`;
+- `appointment_status`;
+- `ambiguous`;
+- `human`;
+- `identity`;
+- `general`.
+
+### Testar com intent embeddings
+
+Por padrão, a avaliação fica barata: não chama LLM e não usa embeddings. Para
+ligar embeddings de intenção no teste:
+
+```bash
+make local-eval-intents ARGS="--use-embeddings"
+```
+
+Esse modo pode chamar o modelo de embedding configurado no ambiente.
+
+### Como adicionar uma nova frase de regressão
+
+Quando uma conversa real revelar erro de classificação, adicione um novo caso em
+`backend/evaluations/intent_cases_50.json`:
+
+```json
+{
+  "id": "general_003",
+  "group": "general",
+  "message": "Legal, pode me falar qual o valor do corte?",
+  "expected_intent": "general"
+}
+```
+
+Se duas intenções forem aceitáveis para a mesma frase, use `expected_intents`:
+
+```json
+{
+  "id": "ambiguous_006",
+  "group": "ambiguous",
+  "message": "Tem horário amanhã?",
+  "expected_intents": ["clarification_required", "appointment_ambiguous"]
+}
+```
+
+Regra prática: toda frase real que causou bug precisa virar caso versionado. É
+assim que o roteador melhora sem a gente ficar “apagando incêndio com copinho”.
+
+## Preparação das fontes antes do LLM
+
+Depois que a intenção cai em `general` ou `business_info_question`, o AI Engine
+busca fontes estruturadas e, se necessário, documentos vetoriais. A intenção é
+entregar ao modelo um contexto já filtrado, para ele escrever melhor sem ter que
+“adivinhar” no meio de um monte de informação solta.
+
+Perguntas de preço, valor ou custo têm tratamento especial de ranking:
+
+- serviços e produtos com preço cadastrado ganham prioridade;
+- FAQs institucionais, como “o que a empresa oferece?”, perdem prioridade nesse
+  tipo de pergunta;
+- FAQ direta não pula o modelo quando a mensagem parece pergunta de preço.
+- se o provider de IA estiver indisponível, mas houver catálogo forte com preço,
+  o backend usa um fallback curto de emergência com nome e valor cadastrados, em
+  vez de chamar humano sem necessidade.
+
+Exemplo:
+
+```text
+Cliente: "Você tem os valores do corte masculino?"
+```
+
+Nesse caso, fontes `service`/`product` com campos como `Nome`, `Descrição` e
+`Preço` devem chegar antes de FAQs genéricas. O LLM continua responsável por
+montar a fala final, mas recebe uma orientação mais limpa: responder com nomes e
+valores cadastrados, sem copiar textos que pareçam instruções internas.
+
+Se o modelo estiver fora do ar nesse exato momento, a resposta de emergência
+pode ser determinística:
+
+```text
+Tenho sim. 1. Corte clássico: BRL 45.00. 2. Combo corte e barba: BRL 80.00.
+```
+
+Esse fallback só vale quando a pergunta parece preço e as fontes estruturadas já
+trazem preço suficiente. Em perguntas abertas, o comportamento continua sendo
+falhar com segurança.
+
+FAQ direta continua existindo para perguntas muito claras, como estacionamento
+ou horário de atendimento, quando a FAQ aparece como melhor fonte. Isso economiza
+tokens e evita que o modelo erre em respostas simples.
+
 ## O que acontece depois da intenção
 
 Depois da intenção, o `Agent Runtime` tenta capabilities determinísticas.
@@ -177,6 +366,18 @@ Antes da agenda, alguns casos operacionais podem ser resolvidos imediatamente:
 - `acknowledgement`: encerra uma resposta curta sem buscar conhecimento;
 - `clarification_request`: pede ao cliente qual ponto ficou confuso, sem
   inventar um assunto a partir das fontes anteriores.
+- `clarification_required`: o roteador não teve evidência suficiente para uma
+  intenção de efeito maior e pergunta ao cliente qual caminho seguir.
+
+Intenções sociais são atalhos, não prioridade absoluta. Se vierem misturadas com
+operação, como “oi, quero agendar” ou “legal, posso marcar para amanhã?”, a
+operação segue para o rerank/capability.
+
+Capabilities determinísticas rodam antes do fallback genérico
+`clarification_required`. Isso evita que uma frase operacional pouco clara para
+o roteador, mas clara para uma capability com estado ativo, seja bloqueada antes
+da hora. Exemplo: com `AppointmentDraft` aberto, “quero cancelar o agendamento”
+deve ser tratado pela agenda e cancelar o rascunho.
 
 Hoje a principal é agenda:
 

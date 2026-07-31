@@ -36,7 +36,18 @@ def test_ollama_complete_disables_streaming() -> None:
         assert request.url.path == "/api/chat"
         payload = json.loads(request.content)
         assert payload["stream"] is False
-        assert payload["messages"] == [{"role": "system", "content": "teste"}]
+        assert payload["messages"] == [
+            {
+                "role": "system",
+                "content": (
+                    "Você é o modelo de resposta do GuildBox. Siga estritamente "
+                    "as regras do contexto enviado pelo usuário, use apenas os "
+                    "fatos fornecidos ali e devolva somente a resposta final ao "
+                    "cliente."
+                ),
+            },
+            {"role": "user", "content": "teste"},
+        ]
         return httpx.Response(
             200,
             json={

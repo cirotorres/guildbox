@@ -53,9 +53,14 @@ def debug(email: str, message: str, agent_name: str | None) -> None:
         )
         for candidate in decision.candidates:
             margin = "" if candidate.margin is None else f", margin={candidate.margin:.3f}"
+            raw = (
+                ""
+                if candidate.raw_score is None
+                else f" raw={candidate.raw_score:.3f}, calibrated="
+            )
             print(
                 f"  - {candidate.intent} via {candidate.source}: "
-                f"{candidate.score:.3f}{margin}"
+                f"{raw}{candidate.score:.3f}{margin}"
             )
         print()
         print("Agenda")
