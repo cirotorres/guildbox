@@ -8,6 +8,7 @@ import { ApiError } from "../api/client";
 import type { Agent, PlaygroundResponse } from "../api/types";
 import { Alert } from "../components/Feedback";
 import { PageHeader, PageSkeleton } from "../components/PageElements";
+import { AgentAvatar } from "../features/agents/agentAvatars";
 
 interface Exchange {
   question: string;
@@ -89,9 +90,11 @@ export function AgentPlaygroundPage() {
           </Alert>
           <section className="playground-shell">
             <div className="playground-context">
-              <span className="agent-avatar agent-avatar--large">
-                <Bot />
-              </span>
+              <AgentAvatar
+                avatarId={agent.avatar_id}
+                className="agent-avatar--large"
+                name={agent.name}
+              />
               <div>
                 <strong>{agent.name}</strong>
                 <p>{agent.objective}</p>

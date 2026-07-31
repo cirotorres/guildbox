@@ -24,6 +24,15 @@ from app.agents.models import (
 RuleText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
 ]
+AvatarId = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=64,
+        pattern=r"^icon-[a-z0-9-]+$",
+    ),
+]
 
 
 class Weekday(StrEnum):
@@ -72,6 +81,7 @@ def _validate_schedule(schedule: WeeklySchedule) -> WeeklySchedule:
 class AgentCreate(BaseModel):
     channel_id: uuid.UUID
     name: str = Field(min_length=1, max_length=255)
+    avatar_id: AvatarId = "icon-f-1"
     objective: str = Field(min_length=1, max_length=5000)
     personality: str = Field(min_length=1, max_length=5000)
     communication_tone: str = Field(min_length=1, max_length=255)
@@ -107,6 +117,7 @@ class AgentUpdate(BaseModel):
 
     channel_id: uuid.UUID | None = None
     name: str | None = Field(default=None, min_length=1, max_length=255)
+    avatar_id: AvatarId | None = None
     objective: str | None = Field(default=None, min_length=1, max_length=5000)
     personality: str | None = Field(default=None, min_length=1, max_length=5000)
     communication_tone: str | None = Field(default=None, min_length=1, max_length=255)
@@ -153,6 +164,7 @@ class AgentOut(BaseModel):
     company_id: uuid.UUID
     channel_id: uuid.UUID
     name: str
+    avatar_id: str
     objective: str
     personality: str
     communication_tone: str

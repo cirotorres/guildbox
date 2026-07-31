@@ -15,6 +15,7 @@ def _agent() -> Agent:
         company_id=uuid.uuid4(),
         channel_id=uuid.uuid4(),
         name="Valentino",
+        avatar_id="icon-f-1",
         objective="Recepcionar clientes.",
         personality="Gentil.",
         communication_tone="Profissional",

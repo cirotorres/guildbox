@@ -14,6 +14,7 @@ import {
   PageSkeleton,
   StatusBadge,
 } from "../components/PageElements";
+import { AgentAvatar } from "../features/agents/agentAvatars";
 
 export function AgentsPage() {
   const { user } = useAuth();
@@ -111,9 +112,11 @@ export function AgentsPage() {
             return (
               <article className="agent-management-card" key={agent.id}>
                 <div className="agent-management-card__header">
-                  <span className="agent-avatar agent-avatar--large">
-                    <Bot />
-                  </span>
+                  <AgentAvatar
+                    avatarId={agent.avatar_id}
+                    className="agent-avatar--large"
+                    name={agent.name}
+                  />
                   <div>
                     <h2>{agent.name}</h2>
                     <p>

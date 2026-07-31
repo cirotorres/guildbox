@@ -57,6 +57,7 @@ export interface Agent {
   company_id: string;
   channel_id: string;
   name: string;
+  avatar_id: string;
   objective: string;
   personality: string;
   communication_tone: string;
@@ -96,6 +97,7 @@ export type OutsideHoursBehavior =
 export interface AgentConfiguration {
   channel_id?: string;
   name: string;
+  avatar_id: string;
   objective: string;
   personality: string;
   communication_tone: string;

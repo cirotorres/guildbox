@@ -1,4 +1,4 @@
-import { ArrowRight, Instagram, Plus, RadioTower } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
@@ -7,12 +7,98 @@ import { channelsApi } from "../api/channels";
 import type { Channel } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Alert } from "../components/Feedback";
-import {
-  EmptyPanel,
-  PageHeader,
-  PageSkeleton,
-  StatusBadge,
-} from "../components/PageElements";
+import { PageHeader, PageSkeleton } from "../components/PageElements";
+import instagramIcon from "../assets/icons/icon-insta.png";
+import telegramIcon from "../assets/icons/icon-telegram.png";
+import whatsappIcon from "../assets/icons/icon-whatsapp.png";
+
+interface PlatformCardSpec {
+  key: string;
+  name: string;
+  status: string;
+  description: string;
+  icon: "instagram" | "whatsapp" | "telegram";
+  href?: string;
+  buttonLabel: string;
+  connected?: boolean;
+  disabled?: boolean;
+  username?: string | null;
+}
+
+function platformDescription(channel: Channel) {
+  if (channel.connection_status === "needs_reconnect") {
+    return "A conta precisa ser reconectada para manter o atendimento funcionando.";
+  }
+  if (channel.is_linked) {
+    return "Conta do Instagram conectada para receber e responder mensagens.";
+  }
+  return "Conecte sua conta do Instagram para começar a receber e responder mensagens.";
+}
+
+function platformStatus(channel: Channel) {
+  if (channel.connection_status === "needs_reconnect") return "Reconectar";
+  if (channel.is_linked && channel.is_active) return "Conectado";
+  if (channel.is_linked) return "Pausado";
+  return "Não conectado";
+}
+
+function PlatformIcon({ type }: { type: PlatformCardSpec["icon"] }) {
+  if (type === "instagram") {
+    return <img src={instagramIcon} alt="" aria-hidden="true" />;
+  }
+  if (type === "whatsapp") {
+    return <img src={whatsappIcon} alt="" aria-hidden="true" />;
+  }
+  return <img src={telegramIcon} alt="" aria-hidden="true" />;
+}
+
+function ChannelPlatformCard({ spec }: { spec: PlatformCardSpec }) {
+  const content = (
+    <>
+      <div className="channel-platform-card__header">
+        <span className={`channel-platform-icon channel-platform-icon--${spec.icon}`}>
+          <PlatformIcon type={spec.icon} />
+        </span>
+        <div>
+          <h2>{spec.name}</h2>
+          <span
+            className={`channel-platform-status${
+              spec.connected ? " channel-platform-status--connected" : ""
+            }`}
+          >
+            {spec.status}
+          </span>
+          {spec.username && <small>@{spec.username.replace(/^@/, "")}</small>}
+        </div>
+      </div>
+      <p>{spec.description}</p>
+      <span className="channel-platform-card__button">{spec.buttonLabel}</span>
+    </>
+  );
+
+  if (spec.href && !spec.disabled) {
+    return (
+      <Link
+        className={`channel-platform-card${
+          spec.connected ? " channel-platform-card--connected" : ""
+        }`}
+        to={spec.href}
+      >
+        {content}
+      </Link>
+    );
+  }
+
+  return (
+    <article
+      className={`channel-platform-card channel-platform-card--disabled${
+        spec.connected ? " channel-platform-card--connected" : ""
+      }`}
+    >
+      {content}
+    </article>
+  );
+}
 
 export function ChannelsPage() {
   const { user } = useAuth();
@@ -39,12 +125,62 @@ export function ChannelsPage() {
     void load();
   }, [load]);
 
+  const instagramCards: PlatformCardSpec[] =
+    channels.length > 0
+      ? channels.map((channel) => ({
+          key: channel.id,
+          name: channel.name || "Instagram",
+          status: platformStatus(channel),
+          description: platformDescription(channel),
+          icon: "instagram",
+          href: `/app/canais/${channel.id}`,
+          buttonLabel: channel.is_linked ? "Gerenciar" : "Conectar",
+          connected: channel.is_linked && channel.is_active,
+          username: channel.external_username,
+        }))
+      : [
+          {
+            key: "instagram-placeholder",
+            name: "Instagram",
+            status: "Não conectado",
+            description:
+              "Conecte sua conta do Instagram para começar a receber e responder mensagens.",
+            icon: "instagram",
+            href: isOwner ? "/app/canais/novo" : undefined,
+            buttonLabel: isOwner ? "Conectar" : "Aguardando proprietário",
+          },
+        ];
+
+  const platformCards: PlatformCardSpec[] = [
+    ...instagramCards,
+    {
+      key: "whatsapp-placeholder",
+      name: "WhatsApp",
+      status: "Não conectado",
+      description:
+        "Conecte sua conta do WhatsApp para gerenciar conversas e automatizar atendimentos.",
+      icon: "whatsapp",
+      buttonLabel: "Em breve",
+      disabled: true,
+    },
+    {
+      key: "telegram-placeholder",
+      name: "Telegram",
+      status: "Não conectado",
+      description:
+        "Conecte seu Telegram para receber mensagens e organizar atendimentos.",
+      icon: "telegram",
+      buttonLabel: "Em breve",
+      disabled: true,
+    },
+  ];
+
   return (
     <div className="workspace-page">
       <PageHeader
         eyebrow="Canais"
         title="Canais de atendimento"
-        description="Gerencie os registros internos usados para organizar seus atendimentos."
+        description="Gerencie os canais conectados e organize seus atendimentos."
         actions={
           isOwner ? (
             <Link className="button button--primary" to="/app/canais/novo">
@@ -54,11 +190,6 @@ export function ChannelsPage() {
           ) : undefined
         }
       />
-      <Alert tone="info">
-        Cadastrar um canal aqui não conecta uma conta ao Instagram. A vinculação
-        externa continua administrada separadamente enquanto o Connect flow da
-        Zernio não está disponível.
-      </Alert>
       {success && <Alert tone="success">{success}</Alert>}
       {error && (
         <Alert>
@@ -70,66 +201,20 @@ export function ChannelsPage() {
       )}
       {loading ? (
         <PageSkeleton rows={4} />
-      ) : channels.length === 0 ? (
-        <section className="panel">
-          <EmptyPanel
-            icon={<RadioTower />}
-            title="Nenhum canal cadastrado"
-            description={
-              isOwner
-                ? "Crie um registro lógico para começar a organizar o Instagram."
-                : "O proprietário ainda não cadastrou canais para esta empresa."
-            }
-            action={
-              isOwner ? (
-                <Link className="button button--primary" to="/app/canais/novo">
-                  Cadastrar Instagram
-                </Link>
-              ) : undefined
-            }
-          />
-        </section>
       ) : (
-        <section className="channel-list-grid">
-          {channels.map((channel) => (
-            <article className="management-card" key={channel.id}>
-              <div className="management-card__top">
-                <span className="platform-icon platform-icon--large">
-                  <Instagram />
-                </span>
-                <div>
-                  <small>Instagram</small>
-                  <h2>{channel.name}</h2>
-                </div>
-                <StatusBadge tone={channel.is_active ? "success" : "neutral"}>
-                  {channel.is_active ? "Habilitado" : "Desabilitado"}
-                </StatusBadge>
-              </div>
-              <div className="connection-state">
-                <span
-                  className={`connection-dot${
-                    channel.is_linked ? " connection-dot--linked" : ""
-                  }`}
-                />
-                <div>
-                  <strong>
-                    {channel.is_linked
-                      ? "Conta externa vinculada"
-                      : "Sem conta externa vinculada"}
-                  </strong>
-                  <p>
-                    {channel.is_linked
-                      ? "O backend possui o vínculo externo deste canal."
-                      : "Este é apenas um registro interno por enquanto."}
-                  </p>
-                </div>
-              </div>
-              <Link className="management-card__link" to={`/app/canais/${channel.id}`}>
-                {isOwner ? "Gerenciar canal" : "Ver canal"}
-                <ArrowRight size={17} />
-              </Link>
-            </article>
+        <section className="channel-platform-grid" aria-label="Canais disponíveis">
+          {platformCards.map((spec) => (
+            <ChannelPlatformCard key={spec.key} spec={spec} />
           ))}
+          {isOwner && (
+            <Link className="channel-platform-add-card" to="/app/canais/novo">
+              <span>
+                <Plus size={34} />
+              </span>
+              <strong>Conectar novo canal</strong>
+              <small>Instagram, WhatsApp, Telegram e mais.</small>
+            </Link>
+          )}
         </section>
       )}
     </div>

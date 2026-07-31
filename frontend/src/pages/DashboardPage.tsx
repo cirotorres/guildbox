@@ -24,6 +24,7 @@ import type {
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, InlineLoader } from "../components/Feedback";
+import { AgentAvatar } from "../features/agents/agentAvatars";
 
 interface DashboardData {
   company: Company;
@@ -170,9 +171,13 @@ export function DashboardPage() {
                       </span>
 
                       <div className="channel-assignee">
-                        <span>
-                          <Bot size={18} />
-                        </span>
+                        {agent ? (
+                          <AgentAvatar avatarId={agent.avatar_id} name={agent.name} />
+                        ) : (
+                          <span>
+                            <Bot size={18} />
+                          </span>
+                        )}
                         <div>
                           <strong>{agent?.name ?? "Nenhum funcionário"}</strong>
                           <small>
@@ -280,9 +285,7 @@ export function DashboardPage() {
                   const channel = data.channels.find((item) => item.id === agent.channel_id);
                   return (
                     <article className="agent-row" key={agent.id}>
-                      <span className="agent-avatar">
-                        <Bot />
-                      </span>
+                      <AgentAvatar avatarId={agent.avatar_id} name={agent.name} />
                       <div className="agent-main">
                         <strong>{agent.name}</strong>
                         <small>{agent.objective}</small>

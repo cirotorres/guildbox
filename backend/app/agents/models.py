@@ -57,6 +57,9 @@ class Agent(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
         index=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    avatar_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="icon-f-1", server_default="icon-f-1"
+    )
     objective: Mapped[str] = mapped_column(Text, nullable=False)
     personality: Mapped[str] = mapped_column(Text, nullable=False)
     communication_tone: Mapped[str] = mapped_column(String(255), nullable=False)

@@ -14,6 +14,7 @@ const agent: Agent = {
   company_id: "company-1",
   channel_id: "channel-1",
   name: "Recepcionista",
+  avatar_id: "icon-f-1",
   objective: "Recepcionar clientes.",
   personality: "Atenciosa.",
   communication_tone: "Profissional",
@@ -43,6 +44,7 @@ describe("formulário de Funcionário Virtual", () => {
     const payload = draftToCreatePayload(draft);
 
     expect(payload.channel_id).toBe("channel-1");
+    expect(payload.avatar_id).toBe("icon-f-1");
     expect(payload.weekly_schedule.monday).toEqual([
       { start: "08:00", end: "18:00" },
     ]);
@@ -65,6 +67,13 @@ describe("formulário de Funcionário Virtual", () => {
     draft.name = "Consultora";
 
     expect(changedConfiguration(agent, draft)).toEqual({ name: "Consultora" });
+  });
+
+  it("envia alteração de avatar como configuração publicada", () => {
+    const draft = agentToDraft(agent);
+    draft.avatarId = "icon-m-2";
+
+    expect(changedConfiguration(agent, draft)).toEqual({ avatar_id: "icon-m-2" });
   });
 
   it("envia troca de canal como alteração operacional", () => {

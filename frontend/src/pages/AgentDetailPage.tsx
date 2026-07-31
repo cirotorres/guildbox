@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   Beaker,
   BookOpen,
-  Bot,
   ClipboardCheck,
   Pause,
   Play,
@@ -27,6 +26,7 @@ import { useAuth } from "../auth/AuthContext";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Alert } from "../components/Feedback";
 import { PageHeader, PageSkeleton, StatusBadge } from "../components/PageElements";
+import { AgentAvatar } from "../features/agents/agentAvatars";
 import { AgentForm } from "../features/agents/AgentForm";
 import {
   agentToDraft,
@@ -230,9 +230,11 @@ export function AgentDetailPage() {
 
           <section className="agent-control-bar">
             <div>
-              <span className="agent-avatar agent-avatar--large">
-                <Bot />
-              </span>
+              <AgentAvatar
+                avatarId={agent.avatar_id}
+                className="agent-avatar--large"
+                name={agent.name}
+              />
               <div>
                 <strong>{agent.name}</strong>
                 <p>

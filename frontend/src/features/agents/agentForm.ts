@@ -13,6 +13,7 @@ export type ScheduleMode = "always" | "custom";
 export interface AgentDraft {
   channelId: string;
   name: string;
+  avatarId: string;
   objective: string;
   personality: string;
   communicationTone: string;
@@ -52,6 +53,7 @@ export function emptyAgentDraft(channelId = ""): AgentDraft {
   return {
     channelId,
     name: "",
+    avatarId: "icon-f-1",
     objective: "",
     personality: "",
     communicationTone: "Profissional e acolhedor",
@@ -82,6 +84,7 @@ export function agentToDraft(agent: Agent): AgentDraft {
   return {
     channelId: agent.channel_id,
     name: agent.name,
+    avatarId: agent.avatar_id,
     objective: agent.objective,
     personality: agent.personality,
     communicationTone: agent.communication_tone,
@@ -98,6 +101,7 @@ export function agentToDraft(agent: Agent): AgentDraft {
 export function draftToConfiguration(draft: AgentDraft): AgentConfiguration {
   return {
     name: draft.name.trim(),
+    avatar_id: draft.avatarId,
     objective: draft.objective.trim(),
     personality: draft.personality.trim(),
     communication_tone: draft.communicationTone.trim(),

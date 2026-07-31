@@ -545,6 +545,27 @@ Este arquivo registra marcos, não instruções. Estado vigente:
 - debug de “ordem de chegada ou agendamento” passou a listar a FAQ específica
   em primeiro lugar com score 1.000.
 
+## 2026-07-31 — Avatares dos Funcionários Virtuais
+
+- criado campo `avatar_id` no Agent, com migration e default seguro para
+  registros existentes;
+- criação e edição de Funcionários Virtuais agora permitem escolher entre os
+  avatares PNG versionados em `frontend/src/assets/icons`;
+- Home, lista de Funcionários, detalhe e Playground renderizam o avatar
+  escolhido quando o objeto do Agent está disponível;
+- validação: `npm run build`, teste do formulário de Agent e `compileall` dos
+  arquivos Python alterados passaram.
+
+## 2026-07-31 — Página de Canais em formato de cards por plataforma
+
+- a tab de Canais passou a exibir cards visuais inspirados na referência, com
+  Instagram real vindo do backend e WhatsApp/Messenger como plataformas
+  representativas ainda indisponíveis;
+- cards do Instagram mostram estado real de conexão, usuário externo quando
+  disponível e levam para o detalhe do canal;
+- mantido card tracejado de “Conectar novo canal” para orientar expansão futura;
+- validação: `npm run build` do frontend passou.
+
 ## Próximo marco
 
 S4.2: agrupar a Operação por conversa/canal e validar a agenda pelo

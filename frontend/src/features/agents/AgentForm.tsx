@@ -1,5 +1,6 @@
 import type { Channel } from "../../api/types";
 import { FormField } from "../../components/FormField";
+import { AgentAvatar, agentAvatarOptions } from "./agentAvatars";
 import type { AgentDraft } from "./agentForm";
 import { ScheduleEditor } from "./ScheduleEditor";
 
@@ -39,6 +40,35 @@ export function AgentForm({
           </div>
         </div>
         <div className="form-grid">
+          <fieldset className="avatar-picker form-field--wide" disabled={disabled}>
+            <legend>Avatar do funcionário</legend>
+            <p>Escolha a imagem que representa este Funcionário Virtual na área interna.</p>
+            <div className="avatar-picker__grid">
+              {agentAvatarOptions.map((avatar) => (
+                <label
+                  className={`avatar-picker__option${
+                    draft.avatarId === avatar.id ? " avatar-picker__option--selected" : ""
+                  }`}
+                  key={avatar.id}
+                >
+                  <input
+                    type="radio"
+                    name="agent_avatar"
+                    value={avatar.id}
+                    checked={draft.avatarId === avatar.id}
+                    disabled={disabled}
+                    onChange={() => change("avatarId", avatar.id)}
+                  />
+                  <AgentAvatar
+                    avatarId={avatar.id}
+                    className="avatar-picker__preview"
+                    name={avatar.label}
+                  />
+                  <span>{avatar.label.replace("Avatar ", "")}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
           {showChannel && (
             <label className="form-field">
               <span>Canal</span>
