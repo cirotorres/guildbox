@@ -16,6 +16,13 @@ from app.knowledge.schemas import (
     KnowledgeBaseCreate,
     KnowledgeBaseOut,
     KnowledgeBaseUpdate,
+    KnowledgeOnboardingPreviewOut,
+    KnowledgeOnboardingPublishOut,
+    KnowledgeOnboardingRunCreate,
+    KnowledgeOnboardingRunOut,
+    KnowledgeOnboardingRunUpdate,
+    KnowledgeOnboardingTemplateDefinitionOut,
+    KnowledgeStructuredIndexOut,
     ProductCreate,
     ProductOut,
     ProductUpdate,
@@ -25,6 +32,27 @@ from app.knowledge.schemas import (
 )
 
 router = APIRouter()
+
+
+@router.get(
+    "/onboarding-templates",
+    response_model=list[KnowledgeOnboardingTemplateDefinitionOut],
+)
+def list_knowledge_onboarding_templates(
+    _user: CurrentUser,
+) -> list[KnowledgeOnboardingTemplateDefinitionOut]:
+    return service.list_templates()
+
+
+@router.get(
+    "/onboarding-templates/{template_code}",
+    response_model=KnowledgeOnboardingTemplateDefinitionOut,
+)
+def get_knowledge_onboarding_template(
+    template_code: str,
+    _user: CurrentUser,
+) -> KnowledgeOnboardingTemplateDefinitionOut:
+    return service.get_template(template_code)
 
 
 @router.post(
@@ -73,6 +101,110 @@ def update_knowledge_base(
     return KnowledgeBaseOut.model_validate(
         service.update(db, company, knowledge_base_id, data)
     )
+
+
+@router.post(
+    "/bases/{knowledge_base_id}/onboarding-runs",
+    response_model=KnowledgeOnboardingRunOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_knowledge_onboarding_run(
+    knowledge_base_id: uuid.UUID,
+    data: KnowledgeOnboardingRunCreate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeOnboardingRunOut:
+    return service.create_onboarding_run(db, company, knowledge_base_id, data)
+
+
+@router.get(
+    "/bases/{knowledge_base_id}/onboarding-runs",
+    response_model=list[KnowledgeOnboardingRunOut],
+)
+def list_knowledge_onboarding_runs(
+    knowledge_base_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+) -> list[KnowledgeOnboardingRunOut]:
+    return service.list_onboarding_runs(db, company, knowledge_base_id)
+
+
+@router.get(
+    "/bases/{knowledge_base_id}/onboarding-runs/{run_id}",
+    response_model=KnowledgeOnboardingRunOut,
+)
+def get_knowledge_onboarding_run(
+    knowledge_base_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+) -> KnowledgeOnboardingRunOut:
+    return service.get_onboarding_run(db, company, knowledge_base_id, run_id)
+
+
+@router.patch(
+    "/bases/{knowledge_base_id}/onboarding-runs/{run_id}",
+    response_model=KnowledgeOnboardingRunOut,
+)
+def update_knowledge_onboarding_run(
+    knowledge_base_id: uuid.UUID,
+    run_id: uuid.UUID,
+    data: KnowledgeOnboardingRunUpdate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeOnboardingRunOut:
+    return service.update_onboarding_run(
+        db,
+        company,
+        knowledge_base_id,
+        run_id,
+        data,
+    )
+
+
+@router.post(
+    "/bases/{knowledge_base_id}/onboarding-runs/{run_id}/preview",
+    response_model=KnowledgeOnboardingPreviewOut,
+)
+def preview_knowledge_onboarding_run(
+    knowledge_base_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeOnboardingPreviewOut:
+    return service.preview_onboarding_run(db, company, knowledge_base_id, run_id)
+
+
+@router.post(
+    "/bases/{knowledge_base_id}/onboarding-runs/{run_id}/publish",
+    response_model=KnowledgeOnboardingPublishOut,
+)
+def publish_knowledge_onboarding_run(
+    knowledge_base_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeOnboardingPublishOut:
+    return service.publish_onboarding_run(db, company, knowledge_base_id, run_id)
+
+
+@router.post(
+    "/bases/{knowledge_base_id}/structured-index",
+    response_model=KnowledgeStructuredIndexOut,
+)
+def index_structured_knowledge_base(
+    knowledge_base_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeStructuredIndexOut:
+    return service.index_structured_knowledge(db, company, knowledge_base_id)
 
 
 @router.post(

@@ -3,6 +3,20 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-08-04 — Knowledge estruturado semântico
+
+- adicionada tabela `structured_knowledge_embeddings` com pgvector/HNSW para
+  FAQ, Regras, Produtos e Serviços;
+- `KnowledgeBase` ganhou `structured_index_status`,
+  `structured_index_version` e `structured_indexed_at`;
+- criado endpoint `POST /api/v1/knowledge/bases/{id}/structured-index`;
+- criado `make local-index-structured-knowledge-demo` para indexação local;
+- `search_structured_knowledge()` passou a mesclar recuperação semântica e
+  lexical, mantendo fallback lexical quando embeddings não existirem/falharem;
+- edições/publicações de conteúdo estruturado marcam a Base como `pending`;
+- a tela de Base mostra aviso e botão `Reindexar agora` para Owner;
+- documentação de fluxo de conversa atualizada com o novo caminho de busca.
+
 ## 2026-07-08 — Fundação
 
 - FastAPI modular, PostgreSQL e Alembic;
@@ -559,17 +573,368 @@ Este arquivo registra marcos, não instruções. Estado vigente:
 ## 2026-07-31 — Página de Canais em formato de cards por plataforma
 
 - a tab de Canais passou a exibir cards visuais inspirados na referência, com
-  Instagram real vindo do backend e WhatsApp/Messenger como plataformas
+  Instagram real vindo do backend e WhatsApp/Telegram como plataformas
   representativas ainda indisponíveis;
 - cards do Instagram mostram estado real de conexão, usuário externo quando
   disponível e levam para o detalhe do canal;
 - mantido card tracejado de “Conectar novo canal” para orientar expansão futura;
 - validação: `npm run build` do frontend passou.
 
+## 2026-07-31 — Home com status real do Agent e lista visual de equipe
+
+- cards de “Seus canais” passaram a considerar também o status do Funcionário
+  Virtual: canal conectado com Agent pausado aparece como “Pausado”;
+- atividade do canal agora diferencia pronto para atender, atendimento pausado e
+  aguardando conexão;
+- seção “Funcionários Virtuais” foi aproximada da referência com linhas-card,
+  avatar, badge, status, canal, atividade e atalho para configurar;
+- adicionado card tracejado para criar novo Funcionário Virtual;
+- validação: `npm run build` do frontend passou.
+
+## 2026-08-01 — Scheduling Agent V2: fundação paralela
+
+- criada a documentação `docs/features/SCHEDULING_AGENT_V2.md` para registrar a
+  estratégia de um agente especialista de agenda, sem avatar público, capaz de
+  assumir temporariamente a conversa e devolver o controle ao Funcionário
+  Virtual principal;
+- criado o pacote inicial `backend/app/scheduling/agent_v2/` com tipos,
+  system prompt próprio e fachada `start_or_continue`;
+- adicionadas variáveis `SCHEDULING_ENGINE_VERSION` e `SCHEDULING_AGENT_V2_*`
+  em `Settings` e no `backend/.env.example`;
+- a V1 não foi removida nem alterada: `SCHEDULING_ENGINE_VERSION=v1` permanece
+  como padrão e a V2 ainda não está conectada ao runtime.
+
+## 2026-08-01 — Scheduling Agent V2: sessão persistida
+
+- criada a tabela `scheduling_agent_sessions` para representar o switch
+  temporário de controle entre o Funcionário Virtual principal e o especialista
+  de agenda;
+- adicionado índice único parcial para impedir mais de uma sessão V2 ativa na
+  mesma conversa;
+- criado `backend/app/scheduling/agent_v2/sessions.py` com abertura, atualização
+  e fechamento terminal da sessão;
+- adicionada variável `SCHEDULING_AGENT_V2_SESSION_TTL_MINUTES`;
+- a V2 segue desligada do runtime; próximo passo é criar o adapter GuildBox de
+  disponibilidade/criação antes de ligar a flag.
+
+## 2026-08-01 — Scheduling Agent V2: adapter GuildBox
+
+- criado `backend/app/scheduling/agent_v2/adapters.py` com contratos neutros
+  para itens reserváveis, slots e criação de reserva;
+- criado `GuildBoxSchedulingAdapter`, reaproveitando a agenda interna atual para
+  listar serviços agendáveis, consultar slots reais e criar agendamentos
+  confirmados;
+- criação pelo adapter preserva as proteções de `AppointmentCreateCommand`:
+  origem `agent`, conversa, cliente, agente principal e mensagem inbound de
+  confirmação;
+- adicionados testes unitários para mapear serviços, slots e comando de criação;
+- a V2 segue desligada do runtime; próximo passo é ligar o switch controlado por
+  `SCHEDULING_ENGINE_VERSION=v2`.
+
+## 2026-08-01 — Scheduling Agent V2: switch no runtime
+
+- runtime passou a escolher entre `AppointmentCapability` V1 e
+  `AppointmentCapabilityV2` pela variável `SCHEDULING_ENGINE_VERSION`;
+- a V2 abre ou continua `scheduling_agent_sessions` quando há intenção forte de
+  agendamento e mantém perguntas informativas fora da agenda quando não existe
+  sessão ativa;
+- `appointments_enabled=false` continua bloqueando pedidos operacionais e
+  encaminhando para humano;
+- adicionados testes unitários para seleção V1/V2, abertura de sessão e
+  preservação de perguntas de negócio fora do especialista;
+- a resposta da V2 ainda é determinística; próximo passo é conectar o modelo do
+  Scheduling Agent V2 para produzir decisões estruturadas.
+
+## 2026-08-01 — Scheduling Agent V2: decisão estruturada por modelo
+
+- adicionado provider dedicado `build_scheduling_agent_v2_provider`, reutilizando
+  `OLLAMA_API_KEY/OLLAMA_BASE_URL` quando as variáveis específicas da V2 ficarem
+  vazias;
+- `start_or_continue` agora tenta obter uma decisão JSON do modelo especialista
+  e valida `state`/`action` antes de aceitar a resposta;
+- respostas inválidas, falhas do provider ou ausência de credencial caem em
+  fallback determinístico seguro com warning `scheduling_v2_model_fallback`;
+- adicionados testes para decisão válida do modelo e fallback com JSON inválido;
+- a V2 ainda não executa ações do modelo para consultar slots/criar reservas; o
+  próximo passo é transformar `action` estruturada em chamadas ao adapter.
+
+## 2026-08-01 — Scheduling Agent V2: execução segura de offer_slots
+
+- `AppointmentCapabilityV2` passou a executar `action=offer_slots` quando o
+  payload validado contém `service_id` e `target_date`;
+- a disponibilidade é consultada pelo `GuildBoxSchedulingAdapter`, então o
+  modelo não inventa horários: ele apenas solicita a ação;
+- payload inválido pede novamente serviço/data; falha na consulta encaminha para
+  humano com warning `scheduling_v2_slot_lookup_failed`;
+- quando há slots, a sessão vai para `offering_slots` e a resposta lista opções
+  reais para o cliente escolher;
+- adicionado teste de runtime para garantir que o adapter é chamado e a sessão
+  é atualizada corretamente;
+- criação/confirmação de reserva ainda não foi ligada na V2.
+
+## 2026-08-01 — Scheduling Agent V2: memória de slots e escolha do cliente
+
+- `scheduling_agent_sessions` passou a reconstruir `SchedulingAgentMemory` a
+  partir do JSONB persistido;
+- `offered_slots` e `selected_slot` agora fazem parte da memória V2;
+- o runtime persiste os slots reais ofertados após `offer_slots`;
+- quando a sessão está em `offering_slots`, uma resposta direta como número da
+  opção, horário ou profissional é resolvida sem chamar o modelo;
+- ao escolher um slot, a sessão muda para `awaiting_confirmation` e o cliente
+  recebe pedido explícito de confirmação;
+- adicionado teste garantindo que o modelo não é chamado na escolha direta e que
+  `selected_slot` fica persistido;
+- a criação efetiva da reserva ainda segue pendente.
+
+## 2026-08-01 — Scheduling Agent V2: seleção natural de horário
+
+- adicionada a ação `select_slot` ao contrato do Scheduling Agent V2;
+- o prompt agora orienta o modelo a usar `select_slot` para interpretar respostas
+  naturais de escolha, sem criar reserva;
+- o runtime valida `select_slot` somente contra `offered_slots` já persistidos;
+- atalhos determinísticos continuam existindo para respostas óbvias, mas frases
+  como “pode ser esse mesmo” podem passar pelo modelo especialista;
+- adicionado teste garantindo que `select_slot` vindo do modelo muda a sessão
+  para `awaiting_confirmation` e persiste `selected_slot`;
+- criação da reserva segue bloqueada até confirmação explícita.
+
+## 2026-08-01 — Scheduling Agent V2: criação após confirmação
+
+- `AppointmentCapabilityV2` agora cria a reserva real quando o cliente confirma
+  explicitamente um `selected_slot`;
+- slots ofertados passaram a carregar `service_id`, permitindo criar a reserva
+  sem depender de inferência posterior;
+- confirmações diretas como “sim, pode confirmar” são resolvidas sem chamar o
+  modelo, e confirmações naturais podem usar `action=create_appointment` desde
+  que já exista slot validado na memória;
+- a criação usa `GuildBoxSchedulingAdapter` e `idempotency_key` baseada no ID da
+  mensagem inbound para reduzir risco de duplicidade por retry de webhook;
+- falhas de validação/criação movem a sessão para `needs_human` em vez de
+  simular sucesso;
+- validação: `ruff check` nos arquivos alterados e `pytest` focado no Scheduling
+  Agent V2 com 17 testes passando;
+- próximo passo: testar o fluxo V2 ponta a ponta em ambiente local com
+  `SCHEDULING_ENGINE_VERSION=v2` e depois ampliar cenários de cancelamento,
+  remarcação e mudança de assunto.
+
+## 2026-08-01 — Scheduling Agent V2: normalização operacional
+
+- a memória V2 passou a guardar `service_id` além de `service_name`;
+- o runtime agora normaliza sinais claros da fala do cliente antes do modelo:
+  serviço/reservável, datas como “dia 05”, “quarta-feira” ou `05/08/2026`,
+  período e horário;
+- o prompt do especialista recebe `timezone` e data local atual para reduzir
+  ambiguidade em datas relativas;
+- quando a memória já tem serviço e data, o backend força `offer_slots` mesmo que
+  o modelo responda com uma pergunta genérica;
+- slots podem ser filtrados por período, como “pela tarde”, antes de serem
+  apresentados ao cliente;
+- validação: `ruff check` nos arquivos alterados e `pytest` focado no Scheduling
+  Agent V2 com 19 testes passando;
+- próximo passo: testar novamente no Instagram/Zernio com
+  `SCHEDULING_ENGINE_VERSION=v2` e observar principalmente serviço ambíguo,
+  mudança de período e confirmação final.
+
+## 2026-08-01 — Reset de memória encerra sessão Scheduling V2
+
+- identificado que o botão “Resetar memória” limpava o histórico usado pelo
+  agente geral, mas não encerrava uma `scheduling_agent_session` ativa;
+- `reset_memory` agora fecha a sessão V2 ativa como `abandoned`, devolvendo o
+  controle ao fluxo normal na próxima mensagem;
+- adicionado teste de integração cobrindo reset de memória com sessão V2 ativa;
+- validação local: `ruff check` passou e testes sem banco do Scheduling V2
+  passaram com 19 testes; o teste de integração não pôde ser executado nesta
+  sessão porque o Postgres de teste em `localhost:5434` não estava acessível.
+
+## 2026-08-01 — Scheduling V2 responde catálogo mínimo
+
+- o Scheduling Agent V2 passou a receber catálogo enriquecido dos serviços
+  agendáveis: descrição, preço, moeda e duração;
+- perguntas de pré-agendamento, como valor ou duração do serviço, agora podem ser
+  respondidas dentro do V2 sem devolver automaticamente ao agente principal;
+- quando o período solicitado não tem horário, mas o dia tem disponibilidade em
+  outro período, a V2 oferece essas alternativas reais em vez de repetir apenas
+  “não encontrei horários”;
+- adicionado gancho para responder “quais dias disponíveis?” consultando os
+  próximos dias quando já houver serviço escolhido;
+- validação: `ruff check` passou e testes focados do Scheduling V2 passaram com
+  21 testes.
+
+## 2026-08-01 — Scheduling V2: horário exato e seleção exibida
+
+- corrigido o caso em que a V2 exibia mais opções ao cliente do que persistia em
+  `offered_slots`, impedindo escolhas por opções posteriores da lista;
+- a listagem e a memória agora usam a mesma amostra de até 8 slots;
+- quando o cliente pede um horário específico, como “17h”, a V2 consulta uma
+  janela maior, tenta encontrar o horário exato e, se não houver, informa isso e
+  oferece alternativas reais;
+- a extração de horário ficou mais conservadora para não confundir expressões
+  como “dia 05” com “05:00”;
+- a seleção por linguagem natural agora prioriza `profissional + horário`, como
+  “Rafael às 13:45”, antes de aceitar apenas o horário;
+- os slots ofertados agora carregam `service_name`, e as mensagens de seleção e
+  confirmação recapitulam também o serviço, não apenas data, hora e profissional;
+- validação: `ruff check` passou e testes focados do Scheduling V2 passaram com
+  22 testes.
+
+## 2026-08-01 — Scheduling V2: cancelamento real confirmado
+
+- adicionada memória separada para cancelamento de agendamentos confirmados:
+  `offered_appointments` e `selected_appointment`;
+- o adapter GuildBox agora lista agendamentos confirmados futuros do cliente da
+  conversa e cancela a reserva mudando o status para `cancelled`;
+- a V2 diferencia “cancelar tentativa de agendamento” de “cancelar meu
+  agendamento já feito”;
+- quando encontra um agendamento, a V2 recapitula serviço, data, hora e
+  profissional e só cancela após confirmação explícita, como “sim, cancelar”;
+- se não encontrar agendamento confirmado do cliente, encaminha para atendimento
+  humano em vez de fingir sucesso;
+- validação: `ruff check` passou e testes focados do Scheduling V2 passaram com
+  24 testes.
+
+## 2026-08-01 — Scheduling V2: consulta de agendamentos do cliente
+
+- o classificador agora reconhece perguntas como “quais agendamentos eu tenho?”,
+  “tenho algum horário marcado?” e “ver meus agendamentos” como consulta de
+  agenda;
+- a V2 consulta agendamentos confirmados futuros do próprio cliente da conversa e
+  recapitula serviço, data, hora e profissional;
+- se não encontrar reserva futura, informa com segurança e oferece chamar humano,
+  sem fazer handoff automático;
+- testes unitários do classificador foram marcados como `no_db`, pois não
+  precisam abrir conexão com Postgres;
+- validação: `ruff check` passou e testes focados de intenção/Scheduling V2
+  passaram com 39 testes.
+
+## 2026-08-01 — Scheduling V2: execução real de listagem pelo modelo
+
+- corrigido o caminho em que o modelo retornava `action=list_appointments`, mas o
+  runtime ainda não executava a consulta real;
+- frases contextuais como “quais os que eu tenho já agendado?” agora entram como
+  consulta de agenda;
+- quando uma sessão V2 ativa recebe resposta curta como “quais são?” e o modelo
+  pede listagem, o backend troca a resposta genérica pela lista real de
+  agendamentos confirmados futuros do cliente;
+- validação: `ruff check` passou e testes focados de intenção/Scheduling V2
+  passaram com 40 testes.
+
+## 2026-08-04 — Knowledge Onboarding e RAG natural
+
+- criada a arquitetura `docs/features/KNOWLEDGE_ONBOARDING_AND_RAG.md` para
+  orientar como uma empresa deve alimentar o Funcionário Virtual por onboarding
+  guiado, sem depender de PDFs ou FAQ perfeito;
+- registrada a separação entre conhecimento geral e agendamento: agenda continua
+  como skill/transação própria, fora do corte de conhecimento inicial;
+- definido que Perfil, FAQ, Regras, Produtos e Serviços devem continuar
+  estruturados, mas podem gerar fontes semânticas para respostas mais naturais
+  com modelo;
+- `KNOWLEDGE.md`, `CONVERSATION_FLOW.md` e `ROADMAP.md` agora apontam para essa
+  evolução;
+- validação: documentação revisada localmente; sem alteração de código runtime.
+
+## 2026-08-04 — K2: schema do onboarding de conhecimento
+
+- detalhado o schema proposto para onboarding com templates globais versionados,
+  runs por Company/Base e publications auditáveis;
+- cada pergunta do formulário passa a ter `code` estável, tipo, validação e
+  destino de publicação;
+- definidos destinos: perfil institucional, FAQ, Regras, Produtos, Serviços e
+  fontes semânticas futuras;
+- definidos blocos mínimos do template `default_business_v1`: identidade,
+  informações essenciais, comportamento do Agent, serviços, produtos e FAQ
+  guiado;
+- documentados preview antes de publicar, completude mínima, idempotência de
+  republicação e relação futura com embeddings;
+- validação: documentação revisada localmente; sem alteração de código runtime.
+
+## 2026-08-04 — K3: publicação do onboarding em Knowledge
+
+- criadas tabelas/modelos para templates, runs e publications do onboarding de
+  conhecimento;
+- adicionado builder de preview para transformar respostas guiadas em Regras,
+  FAQ, Produtos e Serviços;
+- adicionados endpoints para criar/listar/consultar/atualizar runs, recalcular
+  preview e publicar em uma Knowledge Base existente;
+- publicação cria ou atualiza itens estruturados, evita duplicidade simples em
+  Produtos/Serviços por nome e rastreia FAQ/Regras por `source_code`;
+- Google Forms foi descartado como caminho do produto; o onboarding passa a ser
+  planejado como fluxo interno do GuildBox;
+- validação: `pytest -q tests/test_knowledge_onboarding.py` com 2 testes
+  aprovados e `ruff check` aprovado nos arquivos alterados.
+
+## 2026-08-04 — K4.0: perguntas de onboarding editáveis por arquivo
+
+- criado `backend/app/knowledge/onboarding_templates/default_business_v1.json`
+  como fonte da verdade para seções, perguntas, ajuda, tipo de campo,
+  obrigatoriedade, opções e destinos de publicação;
+- adicionado loader validado para impedir JSON inválido e códigos duplicados;
+- adicionados endpoints `GET /knowledge/onboarding-templates` e
+  `GET /knowledge/onboarding-templates/{template_code}`;
+- criação de onboarding run passa a validar se o template e sua versão existem;
+- frontend ganhou tipos e cliente HTTP para consultar o template, sem duplicar
+  perguntas no React;
+- validação prevista: testes de onboarding devem validar o template antes de
+  qualquer tela consumir essas perguntas.
+
+## 2026-08-04 — K4.1: primeira tela interna de onboarding
+
+- adicionada aba `Onboarding` no detalhe da Base de Conhecimento;
+- frontend carrega perguntas do template via API, renderiza por seção e salva
+  respostas em `onboarding-runs`;
+- tela permite gerar preview e publicar o conteúdo em Regras, FAQ, Produtos e
+  Serviços;
+- após publicar, a Base é recarregada para refletir o conteúdo gerado;
+- campos complexos `services`, `products` e `faqs` usam JSON orientado neste
+  corte inicial para validar o fluxo ponta a ponta antes dos campos repetíveis;
+- validação: backend `pytest -q tests/test_knowledge_onboarding.py`, Ruff
+  focado, frontend `npm test -- --run src/test/specs/api/knowledge.test.ts` e
+  `npm run build` aprovados.
+
+## 2026-08-04 — K4.2: campos repetíveis no onboarding
+
+- substituídos os campos JSON crus de `services`, `products` e `faqs` por
+  componentes repetíveis na aba `Onboarding`;
+- FAQ agora possui cartões com pergunta e resposta;
+- Serviços agora possuem campos de nome, categoria, descrição, preço, duração e
+  marcação de exigência de agendamento;
+- Produtos agora possuem campos de nome, categoria, descrição, preço, SKU/código
+  e unidade;
+- o frontend continua serializando internamente para o mesmo formato de
+  `answers`, preservando o contrato dos endpoints já implementados;
+- validação: `npm test -- --run src/test/specs/api/knowledge.test.ts` e
+  `npm run build` aprovados.
+
+## 2026-08-04 — K4.3: revisão após publicação
+
+- a aba `Onboarding` agora mostra a execução publicada mais recente quando não
+  existe rascunho aberto;
+- execuções publicadas ficam somente leitura e exibem o botão `Criar nova
+  revisão`;
+- a nova revisão reaproveita as respostas da publicação anterior, mantendo o
+  histórico intacto e voltando ao fluxo normal de rascunho, preview e publicação;
+- preview de Produtos e Serviços passou a exibir detalhes úteis para revisão,
+  como categoria, preço, duração, disponibilidade e exigência de agendamento;
+- validação: `npm test -- --run src/test/specs/api/knowledge.test.ts` e
+  `npm run build` aprovados.
+
+## 2026-08-04 — K4.4: validação visual de obrigatórios
+
+- a aba `Onboarding` passou a calcular campos obrigatórios pendentes pelo
+  template carregado;
+- salvar rascunho, gerar preview e publicar agora são bloqueados na UI quando
+  faltam campos essenciais;
+- campos pendentes recebem destaque visual e um alerta lista quais respostas
+  precisam ser preenchidas;
+- publicação agora salva as respostas atuais antes de publicar, evitando publicar
+  dados antigos caso o usuário edite e clique direto em `Publicar na Base`;
+- adicionado tom `warning` ao componente `Alert`;
+- validação: `npm test -- --run src/test/specs/api/knowledge.test.ts` e
+  `npm run build` aprovados.
+
 ## Próximo marco
 
-S4.2: agrupar a Operação por conversa/canal e validar a agenda pelo
-Instagram/Zernio.
+K4.5: preparar o preview para edição item a item antes de publicar e/ou mostrar
+diff contra o conteúdo já existente na Base.
 
 ## Regra para novos registros
 

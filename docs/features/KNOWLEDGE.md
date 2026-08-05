@@ -33,6 +33,12 @@ O fluxo completo de intenção, ordem de parada e quando a busca estruturada ced
 lugar aos documentos vetoriais está descrito em
 `docs/features/CONVERSATION_FLOW.md`.
 
+A evolução planejada para tornar o Agent mais natural e menos dependente de
+cadastro manual perfeito está registrada em
+`docs/features/KNOWLEDGE_ONBOARDING_AND_RAG.md`. Ela propõe um onboarding guiado
+que preenche Perfil, FAQ, Regras, Produtos, Serviços e fontes semânticas antes
+do atendimento real.
+
 ## Kit mínimo de entrada da empresa
 
 Toda Company que quiser um Agent com boa comunicação deve cadastrar uma Base com
@@ -205,6 +211,8 @@ Concluído:
 - chunks, embeddings e indexação;
 - busca semântica isolada por Company/Base/Agent;
 - fontes e fallback seguro no Playground e pipeline.
+- schema backend inicial de onboarding guiado;
+- preview e publicação de onboarding em Regras, FAQ, Produtos e Serviços.
 
 Pendente:
 
@@ -212,4 +220,7 @@ Pendente:
 - limites comerciais;
 - retenção e restauração;
 - simplificação visual do processo;
+- interface do onboarding guiado de conhecimento;
+- indexação semântica de FAQ, Regras, Produtos e Serviços;
+- respostas mais naturais usando fontes estruturadas como contexto do modelo;
 - novos formatos somente após necessidade validada.

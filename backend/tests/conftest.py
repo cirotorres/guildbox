@@ -32,8 +32,10 @@ from app.main import app  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def clean_database() -> None:
+def clean_database(request) -> None:
     """Zera as tabelas de domínio antes de cada teste."""
+    if request.node.get_closest_marker("no_db"):
+        return
     with engine.begin() as conn:
         conn.execute(text("TRUNCATE companies CASCADE"))
 

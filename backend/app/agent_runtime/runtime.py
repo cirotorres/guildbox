@@ -10,7 +10,7 @@ from app.agent_runtime.capabilities import (
 )
 from app.agent_runtime.intent_classifier import classify_intent
 from app.agent_runtime.intents import AgentIntent
-from app.agent_runtime.scheduling import AppointmentCapability
+from app.agent_runtime.scheduling import appointment_capability_for_settings
 from app.agents.models import Agent
 from app.ai import engine as ai_engine
 from app.ai.models import AIUsageOrigin
@@ -74,8 +74,8 @@ def run_agent_turn(
     return _run_ai_turn(context)
 
 
-def _deterministic_capabilities() -> tuple[AppointmentCapability, ...]:
-    return (AppointmentCapability(),)
+def _deterministic_capabilities():
+    return (appointment_capability_for_settings(),)
 
 
 def _run_ai_turn(context: AgentTurnContext) -> AgentTurnResult:

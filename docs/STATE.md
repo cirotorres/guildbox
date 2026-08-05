@@ -1,7 +1,7 @@
 # GuildBox — Estado atual
 
-**Atualização:** 2026-07-28
-**Backend:** testes focados de conversa/agents/agenda aprovados; Ruff aprovado; Alembic `c4a9d2f6e8b1`.
+**Atualização:** 2026-08-04
+**Backend:** testes focados de Knowledge/retrieval aprovados; Ruff aprovado; Alembic `f9b1c3d4e5a6`.
 **Frontend:** 38 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
@@ -56,6 +56,10 @@ produto ainda não é um SaaS de produção autônomo.
 
 - Bases associadas explicitamente a Agents;
 - regras, FAQ, produtos e serviços;
+- onboarding guiado interno com preview/publicação em Knowledge estruturado;
+- embeddings semânticos próprios para FAQ, regras, produtos e serviços;
+- status de reindexação por Base e botão manual de reindexação para Owner;
+- busca estruturada híbrida: semântica quando indexada, lexical como fallback;
 - CSV/XLSX com processamento e preview;
 - chunks, embeddings, pgvector e retrieval;
 - storage local substituível por S3/R2.
@@ -146,3 +150,7 @@ produto ainda não é um SaaS de produção autônomo.
 
 Ao concluir S4, registrar aqui apenas o novo estado e a próxima lacuna. Detalhes
 do contrato ficam em [features/SCHEDULING.md](features/SCHEDULING.md).
+
+A estratégia paralela do especialista interno de agenda está registrada em
+[features/SCHEDULING_AGENT_V2.md](features/SCHEDULING_AGENT_V2.md). Ela ainda
+não substitui a V1 no runtime.

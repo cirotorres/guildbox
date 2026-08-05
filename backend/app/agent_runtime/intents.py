@@ -153,6 +153,12 @@ APPOINTMENT_CREATE_PATTERNS = (
 )
 APPOINTMENT_STATUS_PATTERNS = (
     r"\b(meu|minha)\s+(agendamento|horario|reserva)\b",
+    r"\b(meus|minhas)\s+(agendamentos|horarios|reservas)\b",
+    r"\bquais\s+(agendamentos|horarios|reservas)\s+(eu\s+)?tenho\b",
+    r"\bquais\s+(os\s+)?que\s+eu\s+tenho\s+(ja\s+)?agendad[oa]s?\b",
+    r"\btenho\s+(algum\s+)?(agendamento|horario|reserva)\b",
+    r"\bver\s+(meus|minhas)\s+(agendamentos|horarios|reservas)\b",
+    r"\blistar\s+(meus|minhas)\s+(agendamentos|horarios|reservas)\b",
     r"\btudo\s+certo\s+com\s+(meu|minha)\s+(agendamento|horario|reserva)\b",
     r"\b(deu|esta|ta)\s+certo\s+(meu|minha)\s+(agendamento|horario|reserva)\b",
     r"\b(confirmado|marcado)\s+(meu|minha)\s+(agendamento|horario|reserva)\b",

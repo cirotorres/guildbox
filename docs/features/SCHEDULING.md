@@ -18,6 +18,11 @@ Owner deve ligar “Habilitar agendamentos por conversa” no cadastro/edição 
 Funcionário Virtual ou enviar `appointments_enabled=true` em `POST/PATCH
 /agents`.
 
+> Evolução planejada: a V1 descrita neste documento continua ativa. A nova
+> estratégia do especialista dedicado está registrada em
+> [SCHEDULING_AGENT_V2.md](SCHEDULING_AGENT_V2.md) e será ligada por flag em um
+> ciclo posterior.
+
 Perguntas informativas sobre agenda não são tratadas como pedido de marcação.
 Ex.: “Vocês trabalham com agendamento ou ordem de chegada?” deve ser respondida
 pela Base de Conhecimento. Pedido operacional exige intenção mais clara, como

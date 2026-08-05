@@ -4,7 +4,7 @@ INTENT_EVAL_ARGS ?= --only-failures
 
 .PHONY: help local-init local-up local-down local-restart local-ps local-logs \
 	local-seed-scheduling-demo local-seed-barbershop-knowledge-demo \
-	local-debug-agent-message local-eval-intents \
+	local-index-structured-knowledge-demo local-debug-agent-message local-eval-intents \
 	prod-init prod-up prod-down prod-restart \
 	prod-ps prod-logs
 
@@ -18,6 +18,7 @@ help:
 	@echo "  make local-logs  acompanha API e worker locais"
 	@echo "  make local-seed-scheduling-demo  repõe a agenda demo de ciro@ciro.com"
 	@echo "  make local-seed-barbershop-knowledge-demo  repõe barbearia demo e agenda básica"
+	@echo "  make local-index-structured-knowledge-demo  indexa FAQ/regras/produtos/serviços"
 	@echo "  make local-debug-agent-message MESSAGE='texto'  depura intenção e fontes"
 	@echo "  make local-eval-intents  avalia 50 frases versionadas de intenção"
 	@echo "  make local-eval-intents ARGS='--id general_002 --show-candidates'  avalia 1 frase"
@@ -59,6 +60,10 @@ local-seed-scheduling-demo:
 local-seed-barbershop-knowledge-demo:
 	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
 		python /app/scripts/seed_barbershop_knowledge_demo.py --email ciro@ciro.com
+
+local-index-structured-knowledge-demo:
+	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
+		python /app/scripts/index_structured_knowledge.py --email ciro@ciro.com $(ARGS)
 
 local-debug-agent-message:
 	@test -n "$(MESSAGE)" || { \

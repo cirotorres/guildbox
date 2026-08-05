@@ -74,6 +74,14 @@ class Settings(BaseSettings):
     appointment_extractor_confidence_threshold: float = Field(
         default=0.70, ge=0.0, le=1.0
     )
+    scheduling_engine_version: Literal["v1", "v2"] = "v1"
+    scheduling_agent_v2_provider: str = "ollama"
+    scheduling_agent_v2_model: str = "qwen3.5:4b"
+    scheduling_agent_v2_base_url: str = ""
+    scheduling_agent_v2_api_key: str = ""
+    scheduling_agent_v2_timeout_seconds: float = Field(default=10.0, ge=1.0, le=60.0)
+    scheduling_agent_v2_max_turns: int = Field(default=12, ge=1, le=50)
+    scheduling_agent_v2_session_ttl_minutes: int = Field(default=30, ge=5, le=1_440)
 
     # Armazenamento de objetos (S3-compatível)
     s3_endpoint_url: str = ""

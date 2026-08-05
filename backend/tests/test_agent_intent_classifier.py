@@ -12,6 +12,8 @@ from app.agent_runtime.intents import AgentIntent, detect_intent
 from app.ai.provider import AICompletion, AICompletionUsage
 from app.core.config import get_settings
 
+pytestmark = pytest.mark.no_db
+
 
 class FakeIntentProvider:
     def __init__(self, content: str) -> None:
@@ -111,6 +113,14 @@ def test_detect_intent_separates_info_question_from_create_request() -> None:
         == AgentIntent.APPOINTMENT_STATUS_QUESTION
     )
     assert (
+        detect_intent("Queria saber quais agendamentos eu tenho?")
+        == AgentIntent.APPOINTMENT_STATUS_QUESTION
+    )
+    assert (
+        detect_intent("Quais os que eu tenho já agendado?")
+        == AgentIntent.APPOINTMENT_STATUS_QUESTION
+    )
+    assert (
         detect_intent("Quero saber o horário de funcionamento de vocês")
         == AgentIntent.BUSINESS_INFO_QUESTION
     )
@@ -185,7 +195,7 @@ def test_classifier_uses_embedding_match_before_llm(monkeypatch) -> None:
     monkeypatch.setattr(intent_classifier, "build_intent_provider", lambda _settings: llm_provider)
 
     assert (
-        classify_intent("Vocês atendem por agendamento?")
+        classify_intent("Vocês funcionam com reserva prévia?")
         == AgentIntent.APPOINTMENT_INFO_QUESTION
     )
     assert not llm_provider.prompts

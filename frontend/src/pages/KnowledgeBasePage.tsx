@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   BookOpen,
   Box,
+  ClipboardList,
   FileQuestion,
   FileSpreadsheet,
   Pencil,
@@ -37,10 +38,12 @@ import {
   type KnowledgeItemKind,
   type KnowledgeItemPayload,
 } from "../features/knowledge/KnowledgeItemDialog";
+import { KnowledgeOnboardingPanel } from "../features/knowledge/KnowledgeOnboardingPanel";
 
-type Tab = "rules" | "faqs" | "products" | "services" | "documents";
+type Tab = "onboarding" | "rules" | "faqs" | "products" | "services" | "documents";
 
 const tabs: Array<{ key: Tab; label: string; icon: typeof ScrollText }> = [
+  { key: "onboarding", label: "Onboarding", icon: ClipboardList },
   { key: "rules", label: "Regras", icon: ScrollText },
   { key: "faqs", label: "FAQ", icon: FileQuestion },
   { key: "products", label: "Produtos", icon: Box },
@@ -165,6 +168,29 @@ export function KnowledgeBasePage() {
         caught instanceof ApiError
           ? caught.message
           : "Não foi possível alterar o estado da Base.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function indexStructuredKnowledge() {
+    if (!base) return;
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      const result = await knowledgeApi.indexStructuredKnowledge(base.id);
+      setBase(await knowledgeApi.getBase(base.id));
+      setSuccess(
+        `Índice semântico atualizado: ${result.indexed} itens indexados.`,
+      );
+    } catch (caught) {
+      setBase(await knowledgeApi.getBase(base.id));
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : "Falha ao indexar conhecimento estruturado.",
       );
     } finally {
       setSaving(false);
@@ -331,6 +357,50 @@ export function KnowledgeBasePage() {
               processamento e uso por Agents ficam bloqueados até a restauração.
             </Alert>
           )}
+          {baseActive && base.structured_index_status !== "ready" && (
+            <Alert tone={base.structured_index_status === "failed" ? "error" : "warning"}>
+              <div className="knowledge-index-alert">
+                <span>
+                  {base.structured_index_status === "failed"
+                    ? "A última indexação semântica falhou. As respostas continuam usando o fallback lexical até reindexar."
+                    : "Esta Base mudou e precisa reindexar FAQ, regras, produtos e serviços para melhorar a busca semântica."}
+                </span>
+                {isOwner && (
+                  <button
+                    className="button button--secondary button--fit"
+                    disabled={saving}
+                    type="button"
+                    onClick={() => void indexStructuredKnowledge()}
+                  >
+                    <RotateCcw size={16} /> Reindexar agora
+                  </button>
+                )}
+              </div>
+            </Alert>
+          )}
+          {baseActive &&
+            base.structured_index_status === "ready" &&
+            base.structured_index_version !== base.content_version && (
+              <Alert tone="warning">
+                <div className="knowledge-index-alert">
+                  <span>
+                    O índice semântico está na versão {base.structured_index_version},
+                    mas o conteúdo está na versão {base.content_version}. Reindexe
+                    para usar as informações mais recentes.
+                  </span>
+                  {isOwner && (
+                    <button
+                      className="button button--secondary button--fit"
+                      disabled={saving}
+                      type="button"
+                      onClick={() => void indexStructuredKnowledge()}
+                    >
+                      <RotateCcw size={16} /> Reindexar agora
+                    </button>
+                  )}
+                </div>
+              </Alert>
+            )}
 
           <nav className="knowledge-tabs" aria-label="Conteúdo da Base">
             {tabs.map(({ key, label, icon: Icon }) => (
@@ -345,7 +415,16 @@ export function KnowledgeBasePage() {
             ))}
           </nav>
 
-          {tab === "documents" ? (
+          {tab === "onboarding" ? (
+            <section className="panel knowledge-content-panel">
+              <KnowledgeOnboardingPanel
+                baseId={base.id}
+                isOwner={isOwner}
+                baseActive={baseActive}
+                onPublished={() => void load()}
+              />
+            </section>
+          ) : tab === "documents" ? (
             <section className="panel knowledge-content-panel">
               <DocumentsPanel
                 baseId={base.id}
@@ -412,7 +491,7 @@ function KnowledgeItems({
   onEdit,
   onToggle,
 }: {
-  tab: Exclude<Tab, "documents">;
+  tab: Exclude<Tab, "documents" | "onboarding">;
   items: Array<CompanyRule | FAQ | Product | Service>;
   isOwner: boolean;
   baseActive: boolean;

@@ -5,13 +5,16 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from app.ai import retrieval
+from app.companies.models import User
 from app.core.config import Settings
 from app.core.database import engine
 from app.documents import indexing, processing, service
 from app.documents.storage import LocalDocumentStorage
+from app.knowledge import structured_indexing
+from app.knowledge.models import KnowledgeBase, StructuredKnowledgeIndexStatus
 
 
 class FakeEmbeddingProvider:
@@ -25,6 +28,21 @@ class FakeEmbeddingProvider:
         for value in values:
             vector = [0.0] * dimensions
             if "caneca" in value.casefold():
+                vector[0] = 1.0
+            else:
+                vector[1] = 1.0
+            vectors.append(vector)
+        return vectors
+
+
+class SemanticParkingEmbeddingProvider:
+    def embed(self, inputs):
+        values = [inputs] if isinstance(inputs, str) else list(inputs)
+        vectors = []
+        for value in values:
+            folded = value.casefold()
+            vector = [0.0] * 768
+            if any(term in folded for term in ("automóvel", "automovel", "vagas", "rotativas")):
                 vector[0] = 1.0
             else:
                 vector[1] = 1.0
@@ -278,3 +296,49 @@ def test_reprocessing_invalidates_existing_vector_index(client: TestClient) -> N
             text("SELECT count(*) FROM document_chunks WHERE document_id = :id"),
             {"id": document["id"]},
         ).scalar_one() == 0
+
+
+def test_structured_knowledge_semantic_index_expands_faq_retrieval(
+    client: TestClient,
+    db_session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    signup = _signup(client, "owner@example.com", "Loja A")
+    token = signup["access_token"]
+    base, agent = _base_and_agent(client, token)
+    response = client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/faqs",
+        json={
+            "question": "Como funciona o acesso ao local?",
+            "answer": "Temos duas vagas rotativas na frente da loja.",
+        },
+        headers=_auth(token),
+    )
+    assert response.status_code == 201
+    user = db_session.scalar(select(User).where(User.email == "owner@example.com"))
+    assert user is not None
+    provider = SemanticParkingEmbeddingProvider()
+    monkeypatch.setattr(structured_indexing, "get_embedding_provider", lambda: provider)
+    monkeypatch.setattr(retrieval, "get_embedding_provider", lambda: provider)
+
+    indexed = structured_indexing.index_structured_knowledge_base(
+        db_session, user.company, uuid.UUID(base["id"])
+    )
+    assert indexed.indexed == 1
+    db_session.expire_all()
+    indexed_base = db_session.get(KnowledgeBase, uuid.UUID(base["id"]))
+    assert indexed_base is not None
+    assert indexed_base.structured_index_status == StructuredKnowledgeIndexStatus.READY
+    assert indexed_base.structured_index_version == indexed_base.content_version
+    assert indexed_base.structured_indexed_at is not None
+
+    result = retrieval.search_structured_knowledge(
+        db_session,
+        user.company,
+        uuid.UUID(agent["id"]),
+        "Vou de automóvel, consigo parar perto?",
+        limit=5,
+    )
+
+    assert result.evidence
+    assert result.evidence[0].title == "Como funciona o acesso ao local?"

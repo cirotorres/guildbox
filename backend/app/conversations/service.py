@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.agents import repository as agent_repository
+from app.ai.validator import HUMAN_OFFER_WARNING
 from app.channels import repository as channel_repository
 from app.companies.models import Company, User, UserRole
 from app.conversations import repository
@@ -20,9 +21,10 @@ from app.conversations.models import (
     MessageDirection,
     MessageSenderType,
 )
-from app.ai.validator import HUMAN_OFFER_WARNING
 from app.core.config import get_settings
 from app.core.exceptions import DomainError, NotFoundError, PermissionDeniedError
+from app.scheduling.agent_v2 import sessions as scheduling_agent_sessions
+from app.scheduling.agent_v2.types import SchedulingAgentSessionState
 
 
 class ConversationConflictError(DomainError):
@@ -627,7 +629,19 @@ def reset_memory(db: Session, company: Company, conversation_id: uuid.UUID) -> C
     if conversation is None:
         raise NotFoundError("Conversa não encontrada.")
     conversation.memory_reset_at = datetime.now(UTC)
-    db.commit()
+    active_scheduling_session = scheduling_agent_sessions.get_active(
+        db,
+        company,
+        conversation,
+    )
+    if active_scheduling_session is not None:
+        scheduling_agent_sessions.close(
+            db,
+            active_scheduling_session,
+            state=SchedulingAgentSessionState.ABANDONED,
+        )
+    else:
+        db.commit()
     db.refresh(conversation)
     return conversation
 

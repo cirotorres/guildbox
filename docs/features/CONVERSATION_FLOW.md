@@ -14,8 +14,8 @@ mensagem recebida
 → capabilities determinísticas, como agenda
 → AI Engine, se nenhuma capability resolver
 → resposta instantânea, se aplicável
-→ busca estruturada lexical
-→ busca vetorial em documentos, se a estruturada não encontrou evidência
+→ busca estruturada semântica + lexical
+→ busca vetorial em documentos, se a estruturada não encontrou evidência suficiente
 → montagem do prompt
 → modelo principal
 → validação segura
@@ -154,6 +154,62 @@ A ordem atual é:
    risco, como agenda transacional, o fallback é `clarification_required`, não
    uma ação. A ideia é errar menos por impulso: quando a intenção está pouco
    clara, é melhor pedir confirmação do que abrir uma capability errada.
+
+## Busca de conhecimento estruturado
+
+Quando a mensagem chega ao AI Engine, o backend monta contexto a partir de duas
+famílias de fontes.
+
+1. **Conhecimento estruturado**
+
+   Vem das abas/tabelas de Regras, FAQ, Produtos e Serviços. Essa camada fica em
+   `backend/app/ai/retrieval.py`, função `search_structured_knowledge()`.
+
+   O caminho atual é híbrido:
+
+   - se a base estruturada já foi indexada, o backend consulta
+     `structured_knowledge_embeddings` usando pgvector;
+   - em paralelo, mantém a busca lexical antiga com tokens, boosts e penalidades;
+   - os resultados são mesclados por fonte e vence o maior score;
+   - se o provider de embedding falhar ou a base ainda não tiver índice, o fluxo
+     continua só com o lexical.
+
+   Isso é diferente dos documentos: FAQ/regras/produtos/serviços não viram
+   `DocumentChunk`. Eles possuem um índice semântico próprio para não misturar
+   arquivo bruto com dados estruturados.
+
+   Para gerar ou recriar o índice estruturado no ambiente local:
+
+   ```bash
+   make local-index-structured-knowledge-demo
+   ```
+
+   Para apontar uma base específica:
+
+   ```bash
+   make local-index-structured-knowledge-demo ARGS="--base Geral"
+   ```
+
+   O endpoint equivalente é:
+
+   ```http
+   POST /api/v1/knowledge/bases/{knowledge_base_id}/structured-index
+   ```
+
+   Esse endpoint recria os embeddings da base informada. Ele não altera as
+   respostas diretamente; apenas prepara as fontes para recuperação semântica.
+
+2. **Documentos**
+
+   Vêm de arquivos processados/indexados em `document_chunks`. Essa busca é
+   vetorial desde a fase anterior e continua sendo usada quando a base
+   estruturada não trouxer evidência suficiente.
+
+Na prática, para perguntas como “vou de automóvel, consigo parar perto?”, o FAQ
+pode ser encontrado mesmo que a pergunta cadastrada diga “estacionamento”,
+“garagem” ou “vagas rotativas”. A resposta final ainda é montada pelo modelo
+principal a partir das fontes filtradas, então a fonte não precisa ser uma frase
+perfeita para enviar ao cliente.
 
 ## Como adicionar exemplos de intenção
 
@@ -350,6 +406,14 @@ falhar com segurança.
 FAQ direta continua existindo para perguntas muito claras, como estacionamento
 ou horário de atendimento, quando a FAQ aparece como melhor fonte. Isso economiza
 tokens e evita que o modelo erre em respostas simples.
+
+A direção de produto para a próxima evolução está em
+`docs/features/KNOWLEDGE_ONBOARDING_AND_RAG.md`: FAQ, Regras, Produtos e
+Serviços devem continuar estruturados, mas também podem virar fontes semânticas.
+Nessa abordagem, a resposta direta de FAQ deixa de ser o caminho padrão e passa a
+ser um fallback econômico/controlado. O padrão desejado é recuperar as fontes
+certas e deixar o modelo principal escrever uma resposta mais natural, sem
+inventar além da evidência.
 
 ## O que acontece depois da intenção
 

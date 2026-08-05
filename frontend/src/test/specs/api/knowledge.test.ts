@@ -33,6 +33,51 @@ describe("APIs da F4", () => {
     );
   });
 
+  it("consulta o template de onboarding pelo backend", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      response({
+        code: "default_business_v1",
+        version: 1,
+        title: "Onboarding padrão",
+        sections: [],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await knowledgeApi.getOnboardingTemplate();
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(
+      /\/knowledge\/onboarding-templates\/default_business_v1$/,
+    );
+  });
+
+  it("salva e publica um rascunho de onboarding", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response({ id: "run-1" }, 201))
+      .mockResolvedValueOnce(response({ completion_score: 80 }))
+      .mockResolvedValueOnce(response({ created: 2, updated: 0, skipped: 0 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await knowledgeApi.createOnboardingRun("base-1", {
+      template_code: "default_business_v1",
+      template_version: 1,
+      answers: { "business.public_name": "Empresa Teste" },
+    });
+    await knowledgeApi.previewOnboardingRun("base-1", "run-1");
+    await knowledgeApi.publishOnboardingRun("base-1", "run-1");
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(
+      /\/knowledge\/bases\/base-1\/onboarding-runs$/,
+    );
+    expect(fetchMock.mock.calls[1][0]).toMatch(
+      /\/knowledge\/bases\/base-1\/onboarding-runs\/run-1\/preview$/,
+    );
+    expect(fetchMock.mock.calls[2][0]).toMatch(
+      /\/knowledge\/bases\/base-1\/onboarding-runs\/run-1\/publish$/,
+    );
+  });
+
   it("envia produto sob consulta sem valor numérico", async () => {
     const fetchMock = vi.fn().mockResolvedValue(response({ id: "product-1" }, 201));
     vi.stubGlobal("fetch", fetchMock);

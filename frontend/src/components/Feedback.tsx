@@ -5,7 +5,7 @@ export function Alert({
   tone = "error",
 }: {
   children: React.ReactNode;
-  tone?: "error" | "success" | "info";
+  tone?: "error" | "success" | "info" | "warning";
 }) {
   return (
     <div className={`alert alert--${tone}`} role={tone === "error" ? "alert" : "status"}>

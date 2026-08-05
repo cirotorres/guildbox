@@ -1,6 +1,7 @@
 """Histórico operacional, deduplicação e handoff humano."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, text
@@ -17,6 +18,7 @@ from app.conversations.models import (
 )
 from app.core.database import engine
 from app.core.exceptions import DomainError
+from app.scheduling.models import SchedulingAgentSession, SchedulingAgentSessionStatus
 
 
 def _auth(token: str) -> dict[str, str]:
@@ -323,6 +325,34 @@ def test_handoff_claim_release_close_reopen_and_memory_reset(client, db_session)
     )
     assert reset.status_code == 200
     assert reset.json()["memory_reset_at"] is not None
+
+
+def test_memory_reset_abandons_active_scheduling_agent_session(client, db_session) -> None:
+    signup = _signup(client)
+    token = signup["access_token"]
+    company, customer, conversation, _channel, agent = _seed_conversation(
+        client, db_session, token
+    )
+    session = SchedulingAgentSession(
+        company_id=company.id,
+        conversation_id=conversation.id,
+        customer_id=customer.id,
+        owner_agent_id=agent["id"],
+        status=SchedulingAgentSessionStatus.COLLECTING,
+        memory={"service_name": "Combo corte e barba"},
+        expires_at=datetime.now(UTC) + timedelta(minutes=30),
+    )
+    db_session.add(session)
+    db_session.commit()
+
+    reset = client.post(
+        f"/api/v1/conversations/{conversation.id}/reset-memory",
+        headers=_auth(token),
+    )
+
+    assert reset.status_code == 200
+    db_session.refresh(session)
+    assert session.status == SchedulingAgentSessionStatus.ABANDONED
 
 
 def test_assigned_user_creates_idempotent_human_reply_and_outbox_job(client, db_session) -> None:

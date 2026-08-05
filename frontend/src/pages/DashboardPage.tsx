@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Instagram,
   MessageCircle,
+  MoreHorizontal,
   Plus,
   RefreshCw,
 } from "lucide-react";
@@ -54,6 +55,7 @@ function formatDate(value: string) {
 
 export function DashboardPage() {
   const { user } = useAuth();
+  const isOwner = user?.role === "owner";
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -137,13 +139,15 @@ export function DashboardPage() {
                   const agent = data.agents.find(
                     (candidate) => candidate.channel_id === channel.id,
                   );
-                  const isReady = channel.is_linked && channel.is_active;
+                  const channelReady = channel.is_linked && channel.is_active;
+                  const agentReady = agent?.status === "active";
+                  const isReady = channelReady && agentReady;
                   const status =
                     channel.connection_status === "needs_reconnect"
                       ? { label: "Reconectar", tone: "warning" }
                       : isReady
                         ? { label: "Ativo", tone: "success" }
-                        : channel.is_linked
+                        : channel.is_linked || agent
                           ? { label: "Pausado", tone: "warning" }
                           : { label: "Não conectado", tone: "neutral" };
 
@@ -191,11 +195,15 @@ export function DashboardPage() {
                           <span
                             className={`channel-activity__dot${
                               isReady ? " channel-activity__dot--online" : ""
+                            }${
+                              channelReady && agent && !agentReady
+                                ? " channel-activity__dot--paused"
+                                : ""
                             }`}
                           />
                           {isReady
                             ? "Pronto para atender"
-                            : channel.is_linked
+                            : channel.is_linked || agent
                               ? "Atendimento pausado"
                               : "Aguardando conexão"}
                         </p>
@@ -266,10 +274,10 @@ export function DashboardPage() {
             <div className="section-heading">
               <div>
                 <h2>Funcionários Virtuais</h2>
-                <p>Configurações existentes e estado publicado pelo backend.</p>
+                <p>Sua equipe trabalhando para atender seus clientes 24/7.</p>
               </div>
               <Link className="phase-label" to="/app/funcionarios">
-                Gerenciar equipe virtual
+                Ver todos os funcionários
               </Link>
             </div>
             {data.agents.length === 0 ? (
@@ -280,26 +288,61 @@ export function DashboardPage() {
               />
             ) : (
               <div className="agent-list">
-                {data.agents.slice(0, 5).map((agent) => {
+                {data.agents.slice(0, 5).map((agent, index) => {
                   const status = agentStatus[agent.status];
                   const channel = data.channels.find((item) => item.id === agent.channel_id);
                   return (
                     <article className="agent-row" key={agent.id}>
-                      <AgentAvatar avatarId={agent.avatar_id} name={agent.name} />
+                      <span className="agent-row-avatar">
+                        <AgentAvatar avatarId={agent.avatar_id} name={agent.name} />
+                        <span
+                          className={`agent-row-avatar__dot agent-row-avatar__dot--${status.className}`}
+                        />
+                      </span>
                       <div className="agent-main">
-                        <strong>{agent.name}</strong>
+                        <div className="agent-main__title">
+                          <strong>{agent.name}</strong>
+                          <span>{index === 0 ? "Padrão" : "Especialista"}</span>
+                        </div>
                         <small>{agent.objective}</small>
                       </div>
-                      <span className={`status status--${status.className}`}>
-                        {status.label}
+                      <span className="agent-row-status">
+                        <span className={`status status--${status.className}`}>
+                          {status.label}
+                        </span>
+                        <small>{channel?.name ?? "Canal indisponível"}</small>
                       </span>
-                      <span className="agent-channel">
-                        {channel?.name ?? "Canal indisponível"}
+                      <span className="agent-row-activity">
+                        <strong>
+                          {agent.status === "active" ? "Atendendo agora" : "Última atividade"}
+                        </strong>
+                        <small>
+                          {agent.status === "active"
+                            ? "Monitorando conversas"
+                            : `Atualizado ${formatDate(agent.updated_at)}`}
+                        </small>
                       </span>
-                      <span className="agent-date">Atualizado {formatDate(agent.updated_at)}</span>
+                      <Link
+                        aria-label={`Abrir ${agent.name}`}
+                        className="agent-row-menu"
+                        to={`/app/funcionarios/${agent.id}`}
+                      >
+                        <MoreHorizontal size={18} />
+                      </Link>
                     </article>
                   );
                 })}
+                {isOwner && (
+                  <Link className="agent-add-row" to="/app/funcionarios/novo">
+                    <span>
+                      <Plus size={26} />
+                    </span>
+                    <div>
+                      <strong>Adicionar novo funcionário</strong>
+                      <small>Crie um novo funcionário virtual para sua equipe.</small>
+                    </div>
+                  </Link>
+                )}
               </div>
             )}
           </section>

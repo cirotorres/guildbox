@@ -55,6 +55,16 @@ class AppointmentDraftStatus(StrEnum):
     HANDOFF = "handoff"
 
 
+class SchedulingAgentSessionStatus(StrEnum):
+    COLLECTING = "collecting"
+    OFFERING_SLOTS = "offering_slots"
+    AWAITING_CONFIRMATION = "awaiting_confirmation"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    ABANDONED = "abandoned"
+    NEEDS_HUMAN = "needs_human"
+
+
 class Professional(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     """Profissional humano que pode executar serviços de uma Company."""
 
@@ -369,6 +379,62 @@ class AppointmentDraft(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
         ForeignKey("messages.id", ondelete="SET NULL"),
         nullable=True,
     )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_appointment_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("appointments.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+
+class SchedulingAgentSession(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
+    """Sessão da V2 que marca o controle temporário pelo agente especialista."""
+
+    __tablename__ = "scheduling_agent_sessions"
+    __table_args__ = (
+        Index(
+            "uq_scheduling_agent_sessions_active_conversation",
+            "conversation_id",
+            unique=True,
+            postgresql_where=text(
+                "status IN ('collecting', 'offering_slots', 'awaiting_confirmation')"
+            ),
+        ),
+        Index("ix_scheduling_agent_sessions_company_status", "company_id", "status"),
+        Index("ix_scheduling_agent_sessions_owner_agent", "owner_agent_id"),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("customers.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    owner_agent_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("agents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    status: Mapped[SchedulingAgentSessionStatus] = mapped_column(
+        String(32),
+        nullable=False,
+        default=SchedulingAgentSessionStatus.COLLECTING,
+        server_default=SchedulingAgentSessionStatus.COLLECTING.value,
+    )
+    memory: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    last_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("messages.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    turn_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_appointment_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),

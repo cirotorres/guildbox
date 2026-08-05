@@ -3,6 +3,12 @@ import type {
   CompanyRule,
   FAQ,
   KnowledgeBase,
+  KnowledgeOnboardingAnswers,
+  KnowledgeOnboardingPreview,
+  KnowledgeOnboardingPublishResult,
+  KnowledgeOnboardingRun,
+  KnowledgeOnboardingTemplateDefinition,
+  KnowledgeStructuredIndexResult,
   Product,
   ProductPayload,
   Service,
@@ -10,6 +16,18 @@ import type {
 } from "./types";
 
 export const knowledgeApi = {
+  listOnboardingTemplates() {
+    return apiRequest<KnowledgeOnboardingTemplateDefinition[]>(
+      "/knowledge/onboarding-templates",
+    );
+  },
+
+  getOnboardingTemplate(templateCode = "default_business_v1") {
+    return apiRequest<KnowledgeOnboardingTemplateDefinition>(
+      `/knowledge/onboarding-templates/${templateCode}`,
+    );
+  },
+
   listBases(includeArchived = false) {
     return apiRequest<KnowledgeBase[]>(
       `/knowledge/bases?include_archived=${includeArchived}`,
@@ -35,6 +53,64 @@ export const knowledgeApi = {
       method: "PATCH",
       body: JSON.stringify(changes),
     });
+  },
+
+  listOnboardingRuns(baseId: string) {
+    return apiRequest<KnowledgeOnboardingRun[]>(
+      `/knowledge/bases/${baseId}/onboarding-runs`,
+    );
+  },
+
+  createOnboardingRun(
+    baseId: string,
+    data: {
+      template_code: string;
+      template_version: number;
+      answers: KnowledgeOnboardingAnswers;
+    },
+  ) {
+    return apiRequest<KnowledgeOnboardingRun>(
+      `/knowledge/bases/${baseId}/onboarding-runs`,
+      {
+        method: "POST",
+        body: JSON.stringify(data),
+      },
+    );
+  },
+
+  updateOnboardingRun(
+    baseId: string,
+    runId: string,
+    answers: KnowledgeOnboardingAnswers,
+  ) {
+    return apiRequest<KnowledgeOnboardingRun>(
+      `/knowledge/bases/${baseId}/onboarding-runs/${runId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ answers }),
+      },
+    );
+  },
+
+  previewOnboardingRun(baseId: string, runId: string) {
+    return apiRequest<KnowledgeOnboardingPreview>(
+      `/knowledge/bases/${baseId}/onboarding-runs/${runId}/preview`,
+      { method: "POST" },
+    );
+  },
+
+  publishOnboardingRun(baseId: string, runId: string) {
+    return apiRequest<KnowledgeOnboardingPublishResult>(
+      `/knowledge/bases/${baseId}/onboarding-runs/${runId}/publish`,
+      { method: "POST" },
+    );
+  },
+
+  indexStructuredKnowledge(baseId: string) {
+    return apiRequest<KnowledgeStructuredIndexResult>(
+      `/knowledge/bases/${baseId}/structured-index`,
+      { method: "POST" },
+    );
   },
 
   listRules(baseId: string, includeArchived = true) {

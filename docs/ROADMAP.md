@@ -22,6 +22,50 @@ Prioridade:
 
 ## Agora
 
+### K1 — Knowledge Onboarding e RAG natural
+
+1. documentar a arquitetura de onboarding de conhecimento; **concluído**
+2. definir quais respostas viram Perfil, FAQ, Regras, Produtos, Serviços e
+   fontes semânticas; **concluído no schema K2**
+3. planejar a evolução do AI Engine para usar fontes estruturadas como contexto
+   do modelo, reduzindo respostas secas de FAQ;
+4. manter agendamento fora deste corte, como skill/transação separada.
+
+Critério: existir um contrato claro para uma empresa alimentar o Agent por
+onboarding guiado, sem exigir PDFs ou conhecimento técnico sobre RAG.
+
+### K3 — Publicação do onboarding em conhecimento estruturado
+
+1. criar tabelas ou modelos para runs/templates/publications; **concluído**
+2. gerar preview a partir das respostas; **concluído**
+3. publicar em Knowledge Base existente; **concluído**
+4. criar/atualizar FAQ, Regras, Produtos e Serviços com origem rastreável;
+   **concluído no backend inicial**
+5. preservar edição manual e evitar duplicidade em republicações. **parcial:
+   produtos/serviços atualizam por nome e FAQ/regras por `source_code`; proteção
+   campo a campo fica para evolução**
+
+Critério: um onboarding respondido em rascunho consegue gerar conhecimento
+estruturado editável sem indexação semântica ainda.
+
+### K4 — Tela interna de onboarding de conhecimento
+
+0. manter perguntas/categorias em arquivo editável e expor template por API;
+   **concluído em K4.0**
+1. criar tela guiada dentro de Conhecimento; **concluído em K4.1 inicial**
+2. salvar rascunho em `onboarding-runs`; **concluído**
+3. exibir preview antes de publicar; **concluído**
+4. publicar conteúdo gerado na Base; **concluído**
+5. transformar listas JSON em campos repetíveis; **concluído em K4.2**
+6. criar nova revisão após uma publicação; **concluído em K4.3**
+7. destacar campos obrigatórios não preenchidos; **concluído em K4.4**
+8. permitir editar/remover itens gerados depois da publicação; **pendente**
+9. mostrar completude e lacunas da base com validação visual; **parcial**
+10. preparar preview para edição item a item antes de publicar; **pendente**
+
+Critério: uma empresa consegue alimentar o Funcionário Virtual pelo GuildBox sem
+precisar subir PDF ou preencher formulário externo.
+
 ### S4.1 — Refinos e validação real da agenda
 
 1. teste E2E Instagram/Zernio;

@@ -3,15 +3,17 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.knowledge.models import (
     AvailabilityStatus,
     KnowledgeBaseStatus,
+    KnowledgeOnboardingRunStatus,
     KnowledgeStatus,
     PriceMode,
+    StructuredKnowledgeIndexStatus,
 )
 
 
@@ -68,6 +70,9 @@ class KnowledgeBaseOut(BaseModel):
     name: str
     description: str | None
     content_version: int
+    structured_index_status: StructuredKnowledgeIndexStatus
+    structured_index_version: int | None
+    structured_indexed_at: datetime | None
     status: KnowledgeBaseStatus
     created_at: datetime
     updated_at: datetime
@@ -348,3 +353,124 @@ class ProductOut(CatalogOutBase):
 class ServiceOut(CatalogOutBase):
     duration_minutes: int | None
     requires_scheduling: bool
+
+
+class KnowledgeOnboardingRunCreate(BaseModel):
+    template_code: str = Field(default="default_business_v1", min_length=1, max_length=100)
+    template_version: int = Field(default=1, ge=1)
+    answers: dict[str, Any] = Field(default_factory=dict)
+
+
+class KnowledgeOnboardingRunUpdate(BaseModel):
+    answers: dict[str, Any]
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> Self:
+        if not self.answers:
+            raise ValueError("Informe ao menos uma resposta.")
+        return self
+
+
+class KnowledgeOnboardingPreviewRule(BaseModel):
+    source_code: str
+    title: str
+    instruction: str
+    priority: int = 100
+
+
+class KnowledgeOnboardingPreviewFAQ(BaseModel):
+    source_code: str
+    question: str
+    answer: str
+
+
+class KnowledgeOnboardingPreviewCatalogItem(BaseModel):
+    source_code: str
+    kind: Literal["product", "service"]
+    name: str
+    description: str | None = None
+    category: str | None = None
+    price_mode: PriceMode = PriceMode.ON_REQUEST
+    price_amount: Decimal | None = None
+    currency: str = "BRL"
+    availability: AvailabilityStatus = AvailabilityStatus.AVAILABLE
+    notes: str | None = None
+    sku: str | None = None
+    unit: str | None = None
+    duration_minutes: int | None = None
+    requires_scheduling: bool = False
+
+
+class KnowledgeOnboardingPreviewOut(BaseModel):
+    template_code: str
+    template_version: int
+    completion_score: int
+    rules: list[KnowledgeOnboardingPreviewRule]
+    faqs: list[KnowledgeOnboardingPreviewFAQ]
+    products: list[KnowledgeOnboardingPreviewCatalogItem]
+    services: list[KnowledgeOnboardingPreviewCatalogItem]
+    skipped: list[str] = Field(default_factory=list)
+
+
+class KnowledgeOnboardingRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    company_id: uuid.UUID
+    knowledge_base_id: uuid.UUID
+    template_code: str
+    template_version: int
+    status: KnowledgeOnboardingRunStatus
+    answers: dict[str, Any]
+    generated_preview: dict[str, Any] | None
+    completion_score: int
+    published_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class KnowledgeOnboardingPublishOut(BaseModel):
+    run: KnowledgeOnboardingRunOut
+    created: int
+    updated: int
+    skipped: int
+    target_ids: list[uuid.UUID]
+
+
+class KnowledgeStructuredIndexOut(BaseModel):
+    indexed: int
+    deleted: int
+    skipped: int = 0
+
+
+class KnowledgeOnboardingQuestionOptionOut(BaseModel):
+    value: str
+    label: str
+
+
+class KnowledgeOnboardingQuestionDefinitionOut(BaseModel):
+    code: str
+    label: str
+    help_text: str | None
+    type: str
+    required: bool
+    max_length: int | None
+    max_items: int | None
+    placeholder: str | None
+    options: list[KnowledgeOnboardingQuestionOptionOut]
+    destinations: list[str]
+
+
+class KnowledgeOnboardingSectionDefinitionOut(BaseModel):
+    code: str
+    title: str
+    description: str | None
+    questions: list[KnowledgeOnboardingQuestionDefinitionOut]
+
+
+class KnowledgeOnboardingTemplateDefinitionOut(BaseModel):
+    code: str
+    version: int
+    title: str
+    description: str | None
+    sections: list[KnowledgeOnboardingSectionDefinitionOut]

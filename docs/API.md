@@ -264,6 +264,16 @@ Owner edita diretamente. Operator deve usar change request; a UI não deve chama
 | `POST /knowledge/bases` | Owner | cria com `name` e `description` opcional |
 | `GET /knowledge/bases/{base_id}` | autenticado | detalhe |
 | `PATCH /knowledge/bases/{base_id}` | Owner | edita ou arquiva pelo `status` |
+| `POST /knowledge/bases/{base_id}/structured-index` | Owner | recria embeddings de FAQ, regras, produtos e serviços |
+
+`KnowledgeBase` também retorna o estado do índice semântico estruturado:
+
+- `structured_index_status`: `pending`, `ready` ou `failed`;
+- `structured_index_version`: versão de `content_version` que foi indexada;
+- `structured_indexed_at`: data/hora da última indexação bem-sucedida.
+
+Quando Regras, FAQ, Produtos ou Serviços são criados/editados/arquivados, a
+base volta para `structured_index_status=pending`.
 
 ### Regras, FAQ, produtos e serviços
 
@@ -301,6 +311,97 @@ Corpos mínimos:
 
 Use `price_mode`, `availability` e `status` retornados pelo OpenAPI; não crie
 enums paralelos no frontend.
+
+### Onboarding interno de conhecimento
+
+O onboarding cria um rascunho guiado para preencher uma Base de Conhecimento sem
+depender de Google Forms ou upload de PDF. A UI deve sempre mostrar o preview
+antes da publicação.
+
+| Método e endpoint | Permissão | Uso |
+|---|---|---|
+| `GET /knowledge/onboarding-templates` | autenticado | lista templates editáveis disponíveis |
+| `GET /knowledge/onboarding-templates/{template_code}` | autenticado | retorna seções, perguntas, tipos e destinos do template |
+| `POST /knowledge/bases/{base_id}/onboarding-runs` | Owner | cria rascunho com `template_code`, `template_version` e `answers` |
+| `GET /knowledge/bases/{base_id}/onboarding-runs` | autenticado | lista execuções de onboarding da base |
+| `GET /knowledge/bases/{base_id}/onboarding-runs/{run_id}` | autenticado | consulta rascunho, preview e estado |
+| `PATCH /knowledge/bases/{base_id}/onboarding-runs/{run_id}` | Owner | substitui respostas e recalcula preview |
+| `POST /knowledge/bases/{base_id}/onboarding-runs/{run_id}/preview` | Owner | recalcula preview sem publicar |
+| `POST /knowledge/bases/{base_id}/onboarding-runs/{run_id}/publish` | Owner | cria/atualiza Regras, FAQ, Produtos e Serviços |
+
+Publicar onboarding também altera o conteúdo estruturado da Base e deixa
+`structured_index_status=pending` até uma nova indexação.
+
+As perguntas são mantidas no backend em:
+
+```text
+backend/app/knowledge/onboarding_templates/default_business_v1.json
+```
+
+Edite esse arquivo para adicionar, remover, reordenar ou ajustar perguntas e
+categorias. Preserve o `code` de perguntas já usadas, pois ele identifica
+respostas e publicações.
+
+Exemplo mínimo:
+
+```json
+{
+  "template_code": "default_business_v1",
+  "template_version": 1,
+  "answers": {
+    "business.public_name": "Empresa Exemplo",
+    "business.segment": "serviços locais",
+    "business.service_hours": "Segunda a sexta, das 08h às 18h.",
+    "agent.tone": "cordial, simples e objetivo",
+    "services": [
+      {
+        "name": "Consulta inicial",
+        "description": "Avaliação inicial do cliente.",
+        "preco": "120.00",
+        "duracao_minutos": 60,
+        "exige_agendamento": true
+      }
+    ],
+    "faqs": [
+      {
+        "pergunta": "Atendem online?",
+        "resposta": "Sim, quando o serviço permitir atendimento remoto."
+      }
+    ]
+  }
+}
+```
+
+O retorno do preview separa:
+
+- `rules`;
+- `faqs`;
+- `products`;
+- `services`;
+- `completion_score`;
+- `skipped`.
+
+Na publicação:
+
+- produtos e serviços com mesmo nome na mesma base são atualizados;
+- FAQ e Regras geradas pelo onboarding são rastreadas por `source_code`;
+- uma execução publicada não pode ser republicada; crie nova execução para
+  revisar conteúdo.
+
+Estado da UI atual:
+
+- existe aba `Onboarding` dentro do detalhe da Base de Conhecimento;
+- a tela lê o template por API, salva rascunho, gera preview e publica;
+- campos `services`, `products` e `faqs` usam componentes repetíveis na UI,
+  embora sejam enviados como listas no mesmo payload da API;
+- a UI bloqueia salvar, gerar preview e publicar enquanto existirem campos
+  obrigatórios do template sem resposta;
+- quando uma execução está publicada, a UI permite criar uma nova revisão a
+  partir das respostas publicadas;
+- o preview de catálogo mostra descrição, categoria, preço, duração,
+  disponibilidade e exigência de agendamento quando aplicável;
+- o frontend deve recarregar a Base após publicação para atualizar Regras, FAQ,
+  Produtos e Serviços.
 
 ## 8. Agendamentos
 

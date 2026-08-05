@@ -14,7 +14,7 @@ from app.agent_runtime.intents import AgentIntent
 from app.agents.models import Agent
 from app.companies.models import Company
 from app.conversations.models import Conversation, Customer, Message
-from app.scheduling import conversation, policy
+from app.scheduling import conversation, policy, repository
 from app.scheduling import drafts as draft_session
 from app.scheduling.types import SchedulingConversationResult
 
@@ -31,6 +31,16 @@ def has_active_draft(
 ) -> bool:
     """Informa se existe sessão de agenda aberta para esta conversa."""
     return draft_session.get_active(db, company, conversation) is not None
+
+
+def list_schedulable_services_for_agent(
+    db: Session,
+    company: Company,
+    agent: Agent,
+) -> list:
+    """Lista serviços agendáveis visíveis para o Agent."""
+    services = repository.list_schedulable_services_for_agent(db, company.id, agent.id)
+    return repository.deduplicate_schedulable_services_by_name(db, company.id, services)
 
 
 def handle_conversation_message(

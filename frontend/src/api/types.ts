@@ -384,9 +384,18 @@ export interface KnowledgeBase {
   name: string;
   description: string | null;
   content_version: number;
+  structured_index_status: "pending" | "ready" | "failed";
+  structured_index_version: number | null;
+  structured_indexed_at: string | null;
   status: "active" | "archived";
   created_at: string;
   updated_at: string;
+}
+
+export interface KnowledgeStructuredIndexResult {
+  indexed: number;
+  deleted: number;
+  skipped: number;
 }
 
 export type KnowledgeStatus = "active" | "archived";
@@ -462,6 +471,111 @@ export interface ProductPayload extends CatalogPayload {
 export interface ServicePayload extends CatalogPayload {
   duration_minutes: number | null;
   requires_scheduling: boolean;
+}
+
+export interface KnowledgeOnboardingQuestionOption {
+  value: string;
+  label: string;
+}
+
+export interface KnowledgeOnboardingQuestionDefinition {
+  code: string;
+  label: string;
+  help_text: string | null;
+  type: string;
+  required: boolean;
+  max_length: number | null;
+  max_items: number | null;
+  placeholder: string | null;
+  options: KnowledgeOnboardingQuestionOption[];
+  destinations: string[];
+}
+
+export interface KnowledgeOnboardingSectionDefinition {
+  code: string;
+  title: string;
+  description: string | null;
+  questions: KnowledgeOnboardingQuestionDefinition[];
+}
+
+export interface KnowledgeOnboardingTemplateDefinition {
+  code: string;
+  version: number;
+  title: string;
+  description: string | null;
+  sections: KnowledgeOnboardingSectionDefinition[];
+}
+
+export type KnowledgeOnboardingRunStatus =
+  | "draft"
+  | "ready_to_publish"
+  | "published"
+  | "archived";
+
+export type KnowledgeOnboardingAnswers = Record<string, unknown>;
+
+export interface KnowledgeOnboardingPreviewRule {
+  source_code: string;
+  title: string;
+  instruction: string;
+  priority: number;
+}
+
+export interface KnowledgeOnboardingPreviewFAQ {
+  source_code: string;
+  question: string;
+  answer: string;
+}
+
+export interface KnowledgeOnboardingPreviewCatalogItem {
+  source_code: string;
+  kind: "product" | "service";
+  name: string;
+  description: string | null;
+  category: string | null;
+  price_mode: PriceMode;
+  price_amount: string | null;
+  currency: string;
+  availability: AvailabilityStatus;
+  notes: string | null;
+  sku: string | null;
+  unit: string | null;
+  duration_minutes: number | null;
+  requires_scheduling: boolean;
+}
+
+export interface KnowledgeOnboardingPreview {
+  template_code: string;
+  template_version: number;
+  completion_score: number;
+  rules: KnowledgeOnboardingPreviewRule[];
+  faqs: KnowledgeOnboardingPreviewFAQ[];
+  products: KnowledgeOnboardingPreviewCatalogItem[];
+  services: KnowledgeOnboardingPreviewCatalogItem[];
+  skipped: string[];
+}
+
+export interface KnowledgeOnboardingRun {
+  id: string;
+  company_id: string;
+  knowledge_base_id: string;
+  template_code: string;
+  template_version: number;
+  status: KnowledgeOnboardingRunStatus;
+  answers: KnowledgeOnboardingAnswers;
+  generated_preview: KnowledgeOnboardingPreview | null;
+  completion_score: number;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeOnboardingPublishResult {
+  run: KnowledgeOnboardingRun;
+  created: number;
+  updated: number;
+  skipped: number;
+  target_ids: string[];
 }
 
 export type DocumentStatus =

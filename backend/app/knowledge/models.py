@@ -1,9 +1,11 @@
 """Bases de Conhecimento compartilháveis da Company (BR-025..029/045..048)."""
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -19,6 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -54,6 +57,38 @@ class AvailabilityStatus(StrEnum):
     ON_REQUEST = "on_request"
 
 
+class KnowledgeOnboardingTemplateStatus(StrEnum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+class KnowledgeOnboardingRunStatus(StrEnum):
+    DRAFT = "draft"
+    READY_TO_PUBLISH = "ready_to_publish"
+    PUBLISHED = "published"
+    ARCHIVED = "archived"
+
+
+class KnowledgeOnboardingPublicationTargetKind(StrEnum):
+    COMPANY_RULE = "company_rule"
+    FAQ = "faq"
+    PRODUCT = "product"
+    SERVICE = "service"
+
+
+class KnowledgeOnboardingPublicationAction(StrEnum):
+    CREATED = "created"
+    UPDATED = "updated"
+    SKIPPED = "skipped"
+
+
+class StructuredKnowledgeIndexStatus(StrEnum):
+    PENDING = "pending"
+    READY = "ready"
+    FAILED = "failed"
+
+
 class KnowledgeBase(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     """Coleção de conhecimento que poderá ser usada por vários Agents."""
 
@@ -62,6 +97,16 @@ class KnowledgeBase(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     content_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default=text("1")
+    )
+    structured_index_status: Mapped[StructuredKnowledgeIndexStatus] = mapped_column(
+        String(20),
+        nullable=False,
+        default=StructuredKnowledgeIndexStatus.PENDING,
+        server_default=text("'pending'"),
+    )
+    structured_index_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    structured_indexed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     status: Mapped[KnowledgeBaseStatus] = mapped_column(
         String(20), nullable=False, default=KnowledgeBaseStatus.ACTIVE
@@ -200,6 +245,172 @@ class ServiceDetails(Base):
     duration_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     requires_scheduling: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
+    )
+
+
+class StructuredKnowledgeEmbedding(Base, TenantMixin, TimestampMixin):
+    """Embedding semântico de uma fonte estruturada de Knowledge.
+
+    Diferente de `DocumentChunk`, este índice representa itens já normalizados
+    em tabelas próprias: Regras, FAQ, Produtos e Serviços.
+    """
+
+    __tablename__ = "structured_knowledge_embeddings"
+    __table_args__ = (
+        Index(
+            "ix_structured_knowledge_embeddings_company_base",
+            "company_id",
+            "knowledge_base_id",
+        ),
+        Index(
+            "ix_structured_knowledge_embeddings_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
+
+    knowledge_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    kind: Mapped[KnowledgeKind] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    embedding: Mapped[list[float]] = mapped_column(Vector(768), nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(255), nullable=False)
+    embedding_dimensions: Mapped[int] = mapped_column(Integer, nullable=False)
+    indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class KnowledgeOnboardingTemplate(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Questionário versionado usado para preencher uma base pelo onboarding."""
+
+    __tablename__ = "knowledge_onboarding_templates"
+    __table_args__ = (
+        Index(
+            "uq_knowledge_onboarding_templates_code_version",
+            "code",
+            "version",
+            unique=True,
+        ),
+    )
+
+    code: Mapped[str] = mapped_column(String(100), nullable=False)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    schema: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    status: Mapped[KnowledgeOnboardingTemplateStatus] = mapped_column(
+        String(20),
+        nullable=False,
+        default=KnowledgeOnboardingTemplateStatus.ACTIVE,
+    )
+
+
+class KnowledgeOnboardingRun(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
+    """Execução do onboarding de uma Company antes de publicar em Knowledge."""
+
+    __tablename__ = "knowledge_onboarding_runs"
+    __table_args__ = (
+        Index(
+            "ix_knowledge_onboarding_runs_company_base_status",
+            "company_id",
+            "knowledge_base_id",
+            "status",
+        ),
+        Index(
+            "ix_knowledge_onboarding_runs_template",
+            "template_code",
+            "template_version",
+        ),
+    )
+
+    knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge_onboarding_templates.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    template_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    template_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[KnowledgeOnboardingRunStatus] = mapped_column(
+        String(32),
+        nullable=False,
+        default=KnowledgeOnboardingRunStatus.DRAFT,
+    )
+    answers: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    generated_preview: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    completion_score: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class KnowledgeOnboardingPublication(
+    Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin
+):
+    """Rastro do que uma execução de onboarding criou ou atualizou."""
+
+    __tablename__ = "knowledge_onboarding_publications"
+    __table_args__ = (
+        Index(
+            "ix_knowledge_onboarding_publications_run",
+            "company_id",
+            "run_id",
+        ),
+        Index(
+            "ix_knowledge_onboarding_publications_source",
+            "company_id",
+            "knowledge_base_id",
+            "source_code",
+            "target_kind",
+        ),
+    )
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge_onboarding_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_code: Mapped[str] = mapped_column(String(160), nullable=False)
+    target_kind: Mapped[KnowledgeOnboardingPublicationTargetKind] = mapped_column(
+        String(32), nullable=False
+    )
+    target_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    action: Mapped[KnowledgeOnboardingPublicationAction] = mapped_column(
+        String(20), nullable=False
     )
 
 

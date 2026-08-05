@@ -1,0 +1,252 @@
+{
+  "code": "default_business_v1",
+  "version": 1,
+  "title": "Onboarding padrão de empresa",
+  "description": "Perguntas iniciais para criar uma Base de Conhecimento útil para Funcionários Virtuais.",
+  "sections": [
+    {
+      "code": "business_identity",
+      "title": "Identidade da empresa",
+      "description": "Define como o assistente deve apresentar o negócio e o que ele pode oferecer.",
+      "questions": [
+        {
+          "code": "business.public_name",
+          "label": "Qual é o nome público da empresa?",
+          "help_text": "Use o nome que o cliente reconhece, não necessariamente a razão social.",
+          "type": "short_text",
+          "required": true,
+          "max_length": 120,
+          "placeholder": "Ex.: Barbearia Vintage",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.segment",
+          "label": "Em qual segmento a empresa atua?",
+          "help_text": "Ajuda o assistente a contextualizar respostas gerais.",
+          "type": "short_text",
+          "required": true,
+          "max_length": 120,
+          "placeholder": "Ex.: barbearia, clínica estética, assistência técnica",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.short_description",
+          "label": "Descreva a empresa em poucas linhas",
+          "help_text": "Essa resposta será usada para perguntas como “me fala sobre vocês”.",
+          "type": "long_text",
+          "required": true,
+          "max_length": 800,
+          "placeholder": "Ex.: Somos uma barbearia especializada em atendimento com horário marcado...",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.main_offers",
+          "label": "Quais são as principais ofertas da empresa?",
+          "help_text": "Liste serviços, produtos ou soluções principais. Uma por linha.",
+          "type": "list",
+          "required": true,
+          "max_items": 20,
+          "placeholder": "Ex.: Corte masculino\nBarba completa\nTratamento capilar",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.differentiators",
+          "label": "Quais são os diferenciais da empresa?",
+          "help_text": "Exemplos: rapidez, atendimento premium, garantia, especialistas, localização.",
+          "type": "list",
+          "required": false,
+          "max_items": 20,
+          "placeholder": "Ex.: Atendimento pontual\nProfissionais especializados",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.not_served",
+          "label": "O que a empresa não atende ou não deve prometer?",
+          "help_text": "Use para evitar respostas indevidas e promessas erradas.",
+          "type": "list",
+          "required": false,
+          "max_items": 30,
+          "placeholder": "Ex.: Não fazemos atendimento domiciliar\nNão prometemos resultado médico",
+          "destinations": ["company_rule"]
+        }
+      ]
+    },
+    {
+      "code": "essential_info",
+      "title": "Informações essenciais",
+      "description": "Perguntas objetivas que clientes costumam fazer no atendimento.",
+      "questions": [
+        {
+          "code": "business.address",
+          "label": "Qual é o endereço ou local de atendimento?",
+          "help_text": "Se a empresa atende online, explique como funciona.",
+          "type": "long_text",
+          "required": false,
+          "max_length": 600,
+          "placeholder": "Ex.: Rua das Acácias, 128, Aldeota, Fortaleza-CE",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.reference_point",
+          "label": "Existe algum ponto de referência?",
+          "type": "short_text",
+          "required": false,
+          "max_length": 200,
+          "placeholder": "Ex.: Em frente à Praça do Relógio",
+          "destinations": ["faq"]
+        },
+        {
+          "code": "business.service_hours",
+          "label": "Qual é o horário de atendimento?",
+          "help_text": "Escreva em linguagem natural. Ex.: segunda a sexta, 08h às 18h.",
+          "type": "long_text",
+          "required": true,
+          "max_length": 600,
+          "placeholder": "Ex.: Segunda a sexta, das 08h às 19h. Sábado, 08h às 14h.",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.holidays",
+          "label": "Como funciona em feriados ou datas especiais?",
+          "type": "long_text",
+          "required": false,
+          "max_length": 600,
+          "placeholder": "Ex.: Em feriados, atendemos somente com aviso prévio.",
+          "destinations": ["faq"]
+        },
+        {
+          "code": "business.payment_methods",
+          "label": "Quais formas de pagamento são aceitas?",
+          "type": "list",
+          "required": false,
+          "max_items": 20,
+          "placeholder": "Ex.: PIX\nCartão de crédito\nDinheiro",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.parking_or_access",
+          "label": "Existe estacionamento, garagem ou orientação de acesso?",
+          "type": "long_text",
+          "required": false,
+          "max_length": 800,
+          "placeholder": "Ex.: Temos duas vagas rotativas e convênio com estacionamento próximo.",
+          "destinations": ["faq", "semantic_source"]
+        },
+        {
+          "code": "business.official_contacts",
+          "label": "Quais contatos oficiais podem ser informados?",
+          "type": "list",
+          "required": false,
+          "max_items": 20,
+          "placeholder": "Ex.: WhatsApp: (85) 99999-9999\nE-mail: contato@empresa.com",
+          "destinations": ["faq", "semantic_source"]
+        }
+      ]
+    },
+    {
+      "code": "agent_behavior",
+      "title": "Comportamento do Funcionário Virtual",
+      "description": "Define tom, limites e quando transferir para humano.",
+      "questions": [
+        {
+          "code": "agent.tone",
+          "label": "Qual tom o assistente deve usar?",
+          "type": "single_select",
+          "required": true,
+          "options": [
+            { "value": "cordial, simples e objetivo", "label": "Cordial e objetivo" },
+            { "value": "acolhedor e consultivo", "label": "Acolhedor e consultivo" },
+            { "value": "descontraído, claro e profissional", "label": "Descontraído profissional" }
+          ],
+          "destinations": ["company_rule"]
+        },
+        {
+          "code": "agent.emoji_usage",
+          "label": "Como o assistente deve usar emojis?",
+          "type": "single_select",
+          "required": false,
+          "options": [
+            { "value": "não usar emojis", "label": "Não usar" },
+            { "value": "usar poucos emojis quando fizer sentido", "label": "Usar poucos" },
+            { "value": "usar emojis com frequência moderada", "label": "Uso moderado" }
+          ],
+          "destinations": ["company_rule"]
+        },
+        {
+          "code": "agent.disclosure",
+          "label": "Como o assistente deve se identificar?",
+          "type": "long_text",
+          "required": false,
+          "max_length": 600,
+          "placeholder": "Ex.: Sou um assistente virtual da empresa e posso tirar dúvidas iniciais.",
+          "destinations": ["company_rule"]
+        },
+        {
+          "code": "agent.handoff_rules",
+          "label": "Quando o assistente deve chamar um atendente humano?",
+          "type": "list",
+          "required": false,
+          "max_items": 30,
+          "placeholder": "Ex.: Cliente irritado\nPedido de desconto fora da política\nInformação não confirmada",
+          "destinations": ["company_rule"]
+        },
+        {
+          "code": "agent.forbidden_topics",
+          "label": "Quais assuntos o assistente não deve responder?",
+          "type": "list",
+          "required": false,
+          "max_items": 30,
+          "placeholder": "Ex.: Diagnóstico médico\nOrientação jurídica\nPromessas financeiras",
+          "destinations": ["company_rule"]
+        },
+        {
+          "code": "agent.never_promise",
+          "label": "Quais promessas o assistente nunca deve fazer?",
+          "type": "list",
+          "required": false,
+          "max_items": 30,
+          "placeholder": "Ex.: Não garantir prazo sem confirmação\nNão prometer resultado",
+          "destinations": ["company_rule"]
+        }
+      ]
+    },
+    {
+      "code": "catalog",
+      "title": "Catálogo inicial",
+      "description": "Produtos e serviços podem ser cadastrados manualmente depois, mas o onboarding já pode criar os primeiros itens.",
+      "questions": [
+        {
+          "code": "services",
+          "label": "Quais serviços principais devem entrar no catálogo?",
+          "help_text": "Use lista estruturada na UI. No JSON, informe objetos com name, description, preço e duração quando houver.",
+          "type": "catalog_list",
+          "required": false,
+          "destinations": ["service", "semantic_source"]
+        },
+        {
+          "code": "products",
+          "label": "Quais produtos principais devem entrar no catálogo?",
+          "help_text": "Use lista estruturada na UI. No JSON, informe objetos com name, description, preço, SKU e unidade quando houver.",
+          "type": "catalog_list",
+          "required": false,
+          "destinations": ["product", "semantic_source"]
+        }
+      ]
+    },
+    {
+      "code": "guided_faq",
+      "title": "Perguntas frequentes extras",
+      "description": "Inclua dúvidas comuns que não apareceram nas seções anteriores.",
+      "questions": [
+        {
+          "code": "faqs",
+          "label": "Quais perguntas e respostas extras devem ser adicionadas?",
+          "help_text": "Use lista estruturada na UI. No JSON, informe objetos com pergunta/question e resposta/answer.",
+          "type": "faq_list",
+          "required": false,
+          "destinations": ["faq", "semantic_source"]
+        }
+      ]
+    }
+  ]
+}

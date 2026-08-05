@@ -36,6 +36,7 @@ from app.knowledge.models import (
     KnowledgeStatus,
     ProductDetails,
     ServiceDetails,
+    StructuredKnowledgeEmbedding,
     agent_knowledge_bases,
 )
 
@@ -223,6 +224,92 @@ def _price(mode: str, amount: Decimal | None, currency: str) -> str:
     return f"{prefix}{currency} {amount:.2f}"
 
 
+def _structured_source_kind(kind: KnowledgeKind | str) -> PlaygroundSourceKind:
+    typed_kind = KnowledgeKind(kind)
+    if typed_kind == KnowledgeKind.FAQ:
+        return PlaygroundSourceKind.FAQ
+    if typed_kind == KnowledgeKind.PRODUCT:
+        return PlaygroundSourceKind.PRODUCT
+    if typed_kind == KnowledgeKind.SERVICE:
+        return PlaygroundSourceKind.SERVICE
+    return PlaygroundSourceKind.COMPANY_RULE
+
+
+def _search_structured_embeddings(
+    db: Session,
+    company: Company,
+    agent_id: uuid.UUID,
+    query: str,
+    *,
+    limit: int,
+) -> list[PlaygroundSource]:
+    settings = get_settings()
+    try:
+        query_embedding = get_embedding_provider().embed(query)[0]
+    except Exception:
+        return []
+    if len(query_embedding) != settings.embedding_dimensions:
+        return []
+
+    distance = StructuredKnowledgeEmbedding.embedding.cosine_distance(
+        query_embedding
+    ).label("distance")
+    base_join = (
+        (
+            agent_knowledge_bases.c.knowledge_base_id
+            == StructuredKnowledgeEmbedding.knowledge_base_id
+        )
+        & (agent_knowledge_bases.c.company_id == company.id)
+    )
+    rows = db.execute(
+        select(StructuredKnowledgeEmbedding, KnowledgeBase, distance)
+        .join(KnowledgeBase, KnowledgeBase.id == StructuredKnowledgeEmbedding.knowledge_base_id)
+        .join(agent_knowledge_bases, base_join)
+        .where(
+            StructuredKnowledgeEmbedding.company_id == company.id,
+            KnowledgeBase.company_id == company.id,
+            KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
+            agent_knowledge_bases.c.agent_id == agent_id,
+        )
+        .order_by(distance)
+        .limit(limit)
+    ).all()
+    sources: list[PlaygroundSource] = []
+    for item, base, row_distance in rows:
+        score = max(-1.0, min(1.0, 1.0 - float(row_distance)))
+        if score < settings.ai_retrieval_min_score:
+            continue
+        # Regras continuam sendo carregadas na seção própria de instruções.
+        # Evitar retorná-las como "evidência" reduz o risco de copiar política
+        # interna como se fosse resposta pronta ao cliente.
+        if KnowledgeKind(item.kind) == KnowledgeKind.COMPANY_RULE:
+            continue
+        sources.append(
+            PlaygroundSource(
+                kind=_structured_source_kind(item.kind),
+                source_id=item.knowledge_id,
+                knowledge_base_id=item.knowledge_base_id,
+                knowledge_base_name=base.name,
+                title=item.title,
+                excerpt=item.content,
+                score=score,
+            )
+        )
+    return sources
+
+
+def _merge_structured_sources(
+    semantic: list[PlaygroundSource], lexical: list[PlaygroundSource]
+) -> list[PlaygroundSource]:
+    by_key: dict[tuple[PlaygroundSourceKind, uuid.UUID], PlaygroundSource] = {}
+    for item in [*semantic, *lexical]:
+        key = (item.kind, item.source_id)
+        current = by_key.get(key)
+        if current is None or (item.score or 0.0) > (current.score or 0.0):
+            by_key[key] = item
+    return list(by_key.values())
+
+
 def search_structured_knowledge(
     db: Session,
     company: Company,
@@ -231,7 +318,7 @@ def search_structured_knowledge(
     *,
     limit: int,
 ) -> StructuredKnowledge:
-    """Carrega regras sempre e ranqueia catálogo/FAQ por correspondência lexical."""
+    """Carrega regras sempre e ranqueia FAQ/catálogo por semântica + lexical."""
     agent = agent_repository.get_for_company(db, company.id, agent_id)
     if agent is None:
         raise NotFoundError("Funcionário Virtual não encontrado.")
@@ -268,6 +355,13 @@ def search_structured_knowledge(
         for base, knowledge, rule in rule_rows
     ]
 
+    semantic_candidates = _search_structured_embeddings(
+        db,
+        company,
+        agent.id,
+        query,
+        limit=max(limit, get_settings().ai_structured_max_items),
+    )
     candidates: list[PlaygroundSource] = []
     query_tokens = _tokens(query)
     faq_rows = db.execute(
@@ -337,6 +431,7 @@ def search_structured_knowledge(
                     score=score,
                 ))
 
+    candidates = _merge_structured_sources(semantic_candidates, candidates)
     candidates.sort(
         key=lambda item: (
             -(item.score or 0),
