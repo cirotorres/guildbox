@@ -67,6 +67,66 @@ persistir `(platform, native_account_id)` com unicidade global.
 Desconexão desativa o Channel, preserva histórico e exige confirmação.
 `account.disconnected` marca necessidade de reconexão.
 
+### Endpoints internos envolvidos
+
+Todos os endpoints autenticados abaixo ficam sob o prefixo versionado
+`/api/v1`.
+
+| Endpoint | Quem usa | Finalidade |
+|---|---|---|
+| `POST /channels` | frontend GuildBox | cria o Channel lógico da empresa, ainda sem conta externa vinculada |
+| `GET /channels` | frontend GuildBox | lista canais da Company autenticada |
+| `GET /channels/{channel_id}` | frontend GuildBox | consulta estado do canal, conexão, agente e metadados normalizados |
+| `POST /channels/{channel_id}/connection` | Owner pelo frontend | cria/reutiliza Profile Zernio e retorna `authorization_url` |
+| `GET /channels/zernio/callback` | Zernio/OAuth | callback público que remove parâmetros externos e redireciona para o frontend |
+| `POST /channels/{channel_id}/connection/health` | Owner pelo frontend | consulta saúde/token/permissões na Zernio e persiste estado normalizado |
+| `POST /channels/{channel_id}/connection/disconnect` | Owner pelo frontend | desconecta a conta externa com confirmação explícita |
+| `PATCH /channels/{channel_id}` | Owner pelo frontend | renomeia ou ativa/desativa o Channel interno |
+| `DELETE /channels/{channel_id}` | Owner pelo frontend | remove o registro interno; não deve ser confundido com desconexão externa |
+| `POST /webhooks/zernio` | Zernio | entrada pública assinada para eventos de conta, mensagens e entrega |
+
+O frontend nunca chama `/webhooks/zernio` e nunca recebe API key, segredo,
+Profile ID ou IDs externos sensíveis.
+
+### Arquivos principais no backend
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `backend/app/channels/router.py` | fronteira HTTP autenticada para gestão de canais e callback OAuth |
+| `backend/app/channels/connections.py` | orquestra Profile, OAuth, saúde, desconexão e erros públicos |
+| `backend/app/channels/adapters/zernio_connections.py` | cliente HTTP restrito ao ciclo de conexão/saúde |
+| `backend/app/channels/webhook_router.py` | fronteira pública do webhook, assinatura, replay e ACK |
+| `backend/app/channels/adapters/zernio.py` | normalização dos payloads inbound/status/account e ingestão segura |
+| `backend/app/channels/adapters/zernio_delivery.py` | adapter HTTP de saída para envio real |
+| `backend/app/conversations/outbox.py` | persistência antes da rede, autorização, dispatch, retry e status |
+| `backend/app/core/config.py` | variáveis de ambiente e travas de entrega |
+
+### Variáveis de ambiente
+
+| Variável | Obrigatória para | Observação |
+|---|---|---|
+| `ZERNIO_API_KEY` | conexão, saúde e envio real | fica somente no backend |
+| `ZERNIO_BASE_URL` | conexão e envio | default: `https://zernio.com/api/v1` |
+| `ZERNIO_CONNECT_CALLBACK_URL` | OAuth/conexão | URL pública base do callback, normalmente via domínio ou ngrok em dev |
+| `ZERNIO_WEBHOOK_SECRET` | webhook inbound | usado no HMAC do corpo bruto |
+| `ZERNIO_WEBHOOK_MAX_BODY_BYTES` | webhook inbound | limite defensivo de payload |
+| `ZERNIO_TIMEOUT_SECONDS` | chamadas externas | timeout do cliente HTTP |
+| `CHANNEL_DELIVERY_MODE` | entrega de mensagens | `disabled`, `simulated`, `zernio_manual` ou `zernio_auto` |
+| `ZERNIO_SEND_ENABLED` | envio real | segunda trava obrigatória para `zernio_manual` e `zernio_auto` |
+
+Em desenvolvimento local, o endpoint cadastrado no dashboard Zernio deve apontar
+para:
+
+```text
+https://SEU-TUNEL/api/v1/webhooks/zernio
+```
+
+E o callback de conexão deve usar:
+
+```text
+https://SEU-TUNEL/api/v1/channels/zernio/callback
+```
+
 ## Webhook
 
 Endpoint único:
@@ -98,6 +158,23 @@ Eventos cobertos:
 A assinatura desses eventos precisa continuar cadastrada no dashboard Zernio
 do ambiente correspondente.
 
+### Contrato mínimo esperado dos eventos
+
+O sistema não usa o payload bruto como modelo interno. Cada evento é primeiro
+normalizado pelo adapter. Para mensagens recebidas, o que importa é:
+
+- ID único do evento;
+- nome do evento;
+- plataforma;
+- Profile/Account capaz de resolver a Company/Channel;
+- ID externo da mensagem;
+- direção da mensagem;
+- texto e anexos suportados;
+- remetente, incluindo nome e identificador externo quando vierem no payload.
+
+Para eventos de entrega, o sistema tenta reconciliar pelo ID externo da mensagem
+e atualiza o estado do outbox/mensagem sem duplicar conteúdo.
+
 ## Entrada e saída
 
 ```text
@@ -120,6 +197,21 @@ Modos:
 
 `ZERNIO_SEND_ENABLED=true` é uma segunda trava para modos reais. Frontend não
 altera essas flags.
+
+### Como a entrega real acontece
+
+1. A IA ou atendente humano gera uma resposta;
+2. a resposta é persistida como `Message`;
+3. um job de outbox é criado antes de qualquer chamada externa;
+4. o modo `CHANNEL_DELIVERY_MODE` decide se a entrega é simulada, manual ou
+   automática;
+5. `ZERNIO_SEND_ENABLED` precisa estar ativo para qualquer envio real;
+6. o adapter `zernio_delivery.py` chama a Zernio;
+7. recibos e webhooks posteriores atualizam o estado final.
+
+No modo `zernio_manual`, cada item precisa ser autorizado pela operação. No modo
+`zernio_auto`, o sistema envia automaticamente depois que a resposta interna foi
+persistida e validada.
 
 ## Segurança e continuidade
 
@@ -182,4 +274,3 @@ permanentes.
 - anexos do MVP;
 - retenção e offboarding;
 - critérios comerciais de suspensão sem apagar dados.
-

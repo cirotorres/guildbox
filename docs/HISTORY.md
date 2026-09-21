@@ -3,6 +3,12 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-08-25 — Documentação técnica Zernio
+
+- `docs/integrations/ZERNIO.md` ganhou mapa técnico de endpoints, variáveis de
+  ambiente, arquivos responsáveis no backend, contrato mínimo dos eventos e
+  fluxo de entrega real.
+
 ## 2026-08-04 — Knowledge estruturado semântico
 
 - adicionada tabela `structured_knowledge_embeddings` com pgvector/HNSW para
