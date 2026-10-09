@@ -1,0 +1,207 @@
+# 0004 — Plano de execução
+
+| Campo | Valor |
+|---|---|
+| Spec | [SPEC.md](SPEC.md) |
+| Branch | `feat/0004-onboarding-dividido` |
+| Iniciado em | |
+| Concluído em | |
+
+## Baseline
+
+| Verificação | Comando | Resultado | Data |
+|---|---|---|---|
+| Lint | `ruff check .` | | |
+| Testes | `pytest -q` | | |
+| Schema | `alembic check` | | |
+| Frontend | `npm run lint && npm test -- --run && npm run build` | | |
+
+Convenção dos passos **Red**: quando a tarefa não indicar outro comando, o
+comando é `pytest -q <arquivo_de_teste>` (backend) ou
+`npm test -- --run <arquivo>` (frontend) e a falha esperada é
+`ImportError`/`AttributeError`/404 para símbolo ou rota ainda inexistente, ou
+`AssertionError` quando o comportamento muda. Tarefas sem linha **Refactor**
+não preveem refatoração.
+
+## Ordem
+
+```text
+T1 schema runs ─ T2 rotas da Company ─ T3 revisions ─ T4 publish com Base principal
+T5 sugestões ─ T6 criação do Agent com Base padrão e applied_at
+T7 componentes compartilhados ─ T8 página Onboarding da Empresa ─ T9 Agent em etapas ─ T10 remoções
+T11 docs
+```
+
+## Tarefas
+
+### T1 — Schema dos runs
+
+- Critérios cobertos: base para CA-1, CA-1b, CA-8
+- Arquivos: `app/knowledge/models.py` (`knowledge_base_id` nullable,
+  `published_base_id`, `agent_behavior_applied_at`, índice único parcial de
+  rascunho), migration `<rev>_company_scoped_onboarding_runs.py` (arquiva
+  rascunhos legados excedentes antes do índice).
+- [ ] **Red**: `tests/test_schema_0004.py::test_runs_columns_and_draft_index`
+      e `tests/test_migration_0004.py::test_legacy_drafts_are_archived_before_index`
+      (`-m migration`). Falha esperada: colunas ausentes; `IntegrityError` ao
+      criar o índice com dois rascunhos.
+- [ ] **Green**: models + migration.
+- [ ] **Refactor**: `alembic check`.
+- [ ] **Commit**: `feat(schema): onboarding runs no escopo da company`
+
+### T2 — Rotas de onboarding da Company
+
+- Critérios cobertos: CA-1, CA-5
+- Arquivos: `app/knowledge/router.py` (novas rotas; remover as de Base),
+  `app/knowledge/service.py` (`create_onboarding_run(db, company, data)`,
+  `list_onboarding_runs(db, company)`, `_get_onboarding_run(db, company,
+  run_id)`), `app/knowledge/schemas.py` (`KnowledgeOnboardingRunOut` com
+  campos novos), `tests/test_knowledge_onboarding_api.py`.
+- [ ] **Red**: `test_create_company_run_without_base`,
+      `test_second_draft_is_rejected_with_draft_id`,
+      `test_base_scoped_run_routes_are_gone`,
+      `test_list_includes_legacy_runs_with_base_id`.
+- [ ] **Green**: implementação.
+- [ ] **Refactor**: nenhum.
+- [ ] **Commit**: `feat(onboarding): runs por company`
+
+### T3 — Revisões
+
+- Critérios cobertos: CA-4
+- Arquivos: `app/knowledge/service.py::create_onboarding_revision`,
+  `app/knowledge/router.py`, testes.
+- [ ] **Red**: `test_revision_copies_answers_from_published_run`,
+      `test_revision_of_unpublished_run_is_409`.
+- [ ] **Green**: implementação.
+- [ ] **Commit**: `feat(onboarding): nova revisão pelo backend`
+
+### T4 — Publicação na Base principal
+
+- Critérios cobertos: CA-2, CA-3
+- Arquivos: `app/knowledge/service.py::publish_onboarding_run` (usa
+  `ensure_primary_base` quando `knowledge_base_id` nulo; grava
+  `published_base_id`), testes.
+- [ ] **Red**: `test_publish_creates_primary_base_when_missing`,
+      `test_publish_reuses_existing_primary_base`.
+- [ ] **Green**: implementação.
+- [ ] **Commit**: `feat(onboarding): publica na base principal`
+
+### T5 — Sugestões para o Agent
+
+- Critérios cobertos: CA-6
+- Arquivos: `app/agents/suggestions.py` (novo, templates pt-BR
+  determinísticos), `app/agents/schemas.py` (`AgentSuggestionsOut`),
+  `app/agents/router.py` (`GET /agents/suggestions`, declarar **antes** de
+  `/{agent_id}`), `tests/test_agent_suggestions.py`.
+- [ ] **Red**: `test_suggestions_use_profile_fields`,
+      `test_suggestions_unavailable_with_empty_profile`.
+- [ ] **Green**: implementação.
+- [ ] **Commit**: `feat(agents): sugestões a partir do perfil`
+
+### T6 — Criação do Agent com Base padrão e `applied_at`
+
+- Critérios cobertos: CA-7, CA-8
+- Arquivos: `app/agents/schemas.py` (`AgentCreate.knowledge_base_ids`),
+  `app/agents/service.py` (`create_agent` associa principal; `update_agent`
+  e `create_agent` marcam `agent_behavior_applied_at` no run publicado mais
+  recente com pendência), `tests/test_agents.py`.
+- [ ] **Red**: `test_create_agent_associates_primary_base_by_default`,
+      `test_create_agent_respects_explicit_bases_and_rejects_foreign`,
+      `test_apply_onboarding_run_id_marks_behavior_applied`,
+      `test_saving_agent_without_apply_keeps_pending`,
+      `test_apply_onboarding_run_id_foreign_company_is_404`.
+- [ ] **Green**: implementação.
+- [ ] **Commit**: `feat(agents): base principal padrão e aplicação do comportamento`
+
+### T7 — Componentes compartilhados do onboarding
+
+- Critérios cobertos: CA-9, CA-10 (base)
+- Arquivos: `src/features/onboarding/OnboardingQuestionField.tsx`,
+  `src/features/onboarding/OnboardingPreview.tsx`,
+  `src/features/onboarding/useOnboardingRun.ts`, `src/api/knowledge.ts`
+  (rotas novas), `src/api/types.ts`,
+  `src/test/specs/features/onboarding/OnboardingQuestionField.test.tsx`,
+  `src/test/specs/features/onboarding/useOnboardingRun.test.ts`.
+- [ ] **Red**: "renderiza cada tipo de pergunta" (6 casos),
+      "salva rascunho com PATCH ao avançar de passo".
+- [ ] **Green**: componentes extraídos de `KnowledgeOnboardingPanel.tsx`.
+- [ ] **Commit**: `feat(frontend): componentes compartilhados de onboarding`
+
+### T8 — Página Onboarding da Empresa
+
+- Critérios cobertos: CA-9
+- Arquivos: `src/pages/OnboardingCompanyPage.tsx`, `src/App.tsx` (rota
+  `conhecimento/onboarding`), `src/pages/KnowledgeBasesPage.tsx` (link),
+  `src/test/specs/app/OnboardingCompanyPage.test.tsx`.
+- [ ] **Red**: "renderiza só seções da empresa" (fixture com seção `agent`),
+      "publica e redireciona para a base principal".
+- [ ] **Green**: página em passos.
+- [ ] **Commit**: `feat(frontend): onboarding da empresa em passos`
+
+### T9 — Agent em etapas com comportamento e sugestões
+
+- Critérios cobertos: CA-9
+- Arquivos: `src/features/agents/AgentForm.tsx` (etapas),
+  `src/features/agents/AgentBehaviorStep.tsx`,
+  `src/pages/NewAgentPage.tsx`, `src/pages/AgentDetailPage.tsx`,
+  `src/api/agents.ts` (`suggestions`),
+  `src/test/specs/features/agents/AgentBehaviorStep.test.tsx`.
+- [ ] **Red**: "renderiza perguntas scope=agent", "usar sugestão preenche o
+      campo", "pré-preenche a partir de agent_behavior_pending".
+- [ ] **Green**: implementação.
+- [ ] **Commit**: `feat(frontend): criação do funcionário em etapas`
+
+### T10 — Remoções e textos
+
+- Critérios cobertos: CA-11
+- Arquivos: remover `KnowledgeOnboardingPanel.tsx`; `KnowledgeBasePage.tsx`
+  (aba vira cartão); `AgentDetailPage.tsx` (texto F4 removido).
+- [ ] **Red**: teste de `KnowledgeBasePage` garante ausência do painel e
+      presença do cartão quando `is_primary`.
+- [ ] **Green**: remoção; `npm run lint && npm run build`.
+- [ ] **Commit**: `refactor(frontend): remove painel antigo de onboarding`
+
+### T11 — Documentação
+
+- Critérios cobertos: CA-12
+- Arquivos: `docs/API.md` §6 e §7, `docs/features/KNOWLEDGE_ONBOARDING_AND_RAG.md`,
+  `docs/STATE.md`, `docs/HISTORY.md`, `docs/backend/MAPA.md`.
+- [ ] **Commit**: `docs: onboarding dividido`
+
+## Desvios do plano
+
+## Verificação final
+
+| Verificação | Comando | Resultado | Data |
+|---|---|---|---|
+| Lint | `ruff check .` | | |
+| Testes | `pytest -q` | | |
+| Schema | `alembic check` | | |
+| Frontend | `npm run lint && npm test -- --run && npm run build` | | |
+
+| Critério | Evidência | Resultado |
+|---|---|---|
+| CA-1 | `test_create_company_run_without_base`, `test_second_draft_is_rejected_with_draft_id` | |
+| CA-2 | `test_publish_creates_primary_base_when_missing` | |
+| CA-3 | `test_publish_reuses_existing_primary_base` | |
+| CA-4 | `test_revision_*` | |
+| CA-5 | `test_base_scoped_run_routes_are_gone`, `test_list_includes_legacy_runs_with_base_id` | |
+| CA-6 | `test_agent_suggestions.py` | |
+| CA-7 | `test_create_agent_associates_primary_base_by_default`, `..._rejects_foreign` | |
+| CA-8 | `test_apply_onboarding_run_id_*`, `test_saving_agent_without_apply_keeps_pending` | |
+| CA-1b | `test_migration_0004.py` | |
+| CA-9 | testes de componente T8/T9 | |
+| CA-10 | `useOnboardingRun.test.ts` | |
+| CA-11 | frontend verde, arquivo removido | |
+| CA-12 | revisão manual | |
+
+## Encerramento
+
+- [ ] `docs/STATE.md`
+- [ ] documento da funcionalidade
+- [ ] `docs/API.md`
+- [ ] `docs/backend/MAPA.md`
+- [ ] `docs/ROADMAP.md` (K4 itens 8–9)
+- [ ] entrada em `docs/HISTORY.md`
+- [ ] merge em `main` e branch apagada
+- [ ] `docs/planning/QUADRO.md` atualizado

@@ -1,0 +1,309 @@
+# 0003 — Plano de execução
+
+| Campo | Valor |
+|---|---|
+| Spec | [SPEC.md](SPEC.md) |
+| Branch | `feat/0003-perfil-empresa-destinos` |
+| Iniciado em | |
+| Concluído em | |
+
+## Baseline
+
+Executada em `main` antes de abrir a branch. Precisa estar verde (0002).
+
+| Verificação | Comando | Resultado | Data |
+|---|---|---|---|
+| Lint | `ruff check .` | | |
+| Testes | `pytest -q` | | |
+| Schema | `alembic check` | | |
+
+Comandos sempre a partir de `backend/` com `./.venv/bin/...`; frontend a
+partir de `frontend/`.
+
+Convenção dos passos **Red** deste plano: quando a tarefa não indicar outro
+comando, o comando é `pytest -q <arquivo_de_teste>` e a falha esperada é
+`ImportError`/`AttributeError` para símbolo ou rota ainda inexistente
+(404 em rota nova) ou `AssertionError` quando o comportamento muda. Tarefas
+sem linha **Refactor** não preveem refatoração.
+
+## Ordem e dependências entre tarefas
+
+```text
+T1 modelo+migration (schema) ─┬─ T2 Perfil (service+API)
+                              ├─ T3 Políticas (service+API, remoção de /rules)
+                              ├─ T4 Base principal
+                              └─ T5 campos do Agent
+T6 template v2 ─ T7 preview ─ T8 publish ─ T9 migração de dados
+T10 indexação/retrieval/context ─ T11 seeds e scripts
+T12 frontend ─ T13 docs
+```
+
+T2–T5 são independentes entre si após T1. T9 depende de T2–T5 e T8.
+
+## Tarefas
+
+### T1 — Schema: tabelas e colunas novas (sem migração de dados)
+
+- Critérios cobertos: base para CA-1..CA-7, CA-12
+- Arquivos: `app/companies/models.py` (`CompanyProfile`),
+  `app/knowledge/models.py` (`KnowledgeKind.POLICY`, `CustomerPolicy`,
+  `KnowledgeBase.is_primary`, `StructuredKnowledgeEmbedding.id`/`knowledge_id`
+  nullable, enums de publicação), `app/agents/models.py` (7 colunas),
+  `migrations/versions/<rev>_company_profile_policies_agent_behavior.py`
+  (nesta tarefa só a DDL **aditiva**: criar tabelas/colunas/índices e o
+  enum `StructuredSourceKind`; o `DROP TABLE company_rules`, a reescrita de
+  `target_kind`/`action` e toda a parte de dados entram em T9 na **mesma**
+  migration, por isso T1 deixa `_migrate_data()` vazia e marcada `# T9`),
+  `migrations/env.py` (import dos models), `pyproject.toml` (marcador
+  `migration` registrado em `[tool.pytest.ini_options] markers`).
+- [ ] **Red**: `tests/test_schema_0003.py::test_tables_and_columns_exist`
+      consulta `information_schema` após `alembic upgrade head` e espera
+      `company_profiles`, `customer_policies`, `agents.emoji_usage`,
+      `knowledge_bases.is_primary`, `structured_knowledge_embeddings.id`.
+      Comando: `pytest -q tests/test_schema_0003.py`. Falha esperada:
+      tabelas ausentes.
+- [ ] **Green**: models + migration; `alembic upgrade head` no banco de
+      teste (o conftest exige head aplicado).
+- [ ] **Refactor**: `alembic check` sem diferenças.
+- [ ] **Commit**: `feat(schema): perfil da empresa, políticas e comportamento do agent`
+
+### T2 — Perfil da Empresa: service, completude e rotas
+
+- Critérios cobertos: CA-1, CA-2, CA-3
+- Arquivos: `app/companies/profile.py` (novo: `PROFILE_FIELDS`,
+  `get_or_create_profile`, `update_profile`, `profile_completion`,
+  `render_profile_text`), `app/companies/schemas.py`
+  (`CompanyProfileUpdate`, `CompanyProfileOut`), `app/companies/router.py`
+  (`GET/PUT /companies/me/profile`), `tests/test_company_profile.py`.
+- [ ] **Red**: `test_profile_is_created_empty_on_first_read`,
+      `test_owner_updates_profile_and_bumps_version_once`,
+      `test_operator_cannot_update_profile`,
+      `test_profile_is_tenant_isolated`,
+      `test_profile_completion_weights` (parametrizado com a tabela de pesos
+      da SPEC §1). Comando: `pytest -q tests/test_company_profile.py`.
+      Falha esperada: 404 nas rotas / ImportError.
+- [ ] **Green**: implementação mínima.
+- [ ] **Refactor**: `render_profile_text` com teste de snapshot curto
+      (`test_render_profile_text_lists_only_filled_fields`).
+- [ ] **Commit**: `feat(companies): perfil da empresa com completude`
+
+### T3 — Políticas: service, rotas e remoção de regras
+
+- Critérios cobertos: CA-4, CA-5
+- Arquivos: `app/knowledge/schemas.py` (`PolicyCreate/Update/Out`,
+  `PolicyCategory`), `app/knowledge/service.py` (`create_policy`,
+  `list_policies`, `get_policy`, `update_policy`; remover `*_company_rule`),
+  `app/knowledge/repository.py`, `app/knowledge/router.py` (rotas
+  `/policies`; remover `/rules`), `app/ai/schemas.py`
+  (`PlaygroundSourceKind.POLICY`, `COMPANY_PROFILE`; remover `COMPANY_RULE`),
+  `tests/test_structured_knowledge.py` (testes de regras viram de políticas),
+  `tests/test_knowledge_policies.py`.
+- [ ] **Red**: `test_owner_creates_lists_and_updates_policies_ordered_by_priority`,
+      `test_policy_archive_and_restore`,
+      `test_archived_base_rejects_policy_mutations`,
+      `test_policies_are_tenant_isolated`,
+      `test_rules_routes_are_gone` (espera 404 em `POST /bases/{id}/rules`).
+      Comando: `pytest -q tests/test_knowledge_policies.py`.
+- [ ] **Green**: implementação; ajustar chamadores de `CompanyRule`
+      (`retrieval.py`, `structured_indexing.py`, `onboarding.py`,
+      `seed_*`) só o suficiente para importar; comportamento final em T10.
+- [ ] **Refactor**: `_policy_out` espelhando `_faq_out`.
+- [ ] **Commit**: `feat(knowledge): políticas visíveis ao cliente substituem regras`
+
+### T4 — Base principal
+
+- Critérios cobertos: CA-6
+- Arquivos: `app/knowledge/service.py` (`ensure_primary_base`, regra de
+  arquivamento, `update` aceitando `is_primary`), `app/knowledge/schemas.py`
+  (`KnowledgeBaseUpdate.is_primary`, `KnowledgeBaseOut.is_primary`),
+  `tests/test_knowledge_bases.py`.
+- [ ] **Red**: `test_ensure_primary_base_creates_once_with_unique_name`,
+      `test_patch_is_primary_moves_mark`,
+      `test_archiving_primary_base_is_rejected_409`.
+- [ ] **Green**: implementação.
+- [ ] **Refactor**: nome alternativo `Conhecimento principal (2)` coberto por
+      teste.
+- [ ] **Commit**: `feat(knowledge): base principal por company`
+
+### T5 — Campos de comportamento e refinamento do Agent
+
+- Critérios cobertos: CA-7, CA-14 (parte do prompt)
+- Arquivos: `app/agents/schemas.py` (campos + validador de
+  `profile_excluded_fields` contra `PROFILE_FIELDS`), `app/agents/service.py`
+  (`_serialized`, change requests), `app/ai/context_builder.py` (linhas de
+  comportamento, `profile_extra_context`, filtro de fontes
+  `company_profile`), `tests/test_agents.py`,
+  `tests/test_agent_change_requests.py`, `tests/test_ai_playground.py`.
+- [ ] **Red**: `test_create_agent_accepts_behavior_fields`,
+      `test_patch_rejects_unknown_profile_field_422`,
+      `test_change_request_applies_behavior_fields`,
+      `test_prompt_contains_never_promise_line` (provider fake inspeciona
+      prompt).
+- [ ] **Green**: implementação.
+- [ ] **Refactor**: função `behavior_lines(agent) -> list[str]` em
+      `context_builder` para reuso em 0005.
+- [ ] **Commit**: `feat(agents): campos de comportamento e refinamento por agent`
+
+### T6 — Template v2 com `target` e `scope`
+
+- Critérios cobertos: CA-8
+- Arquivos: `app/knowledge/onboarding_templates/default_business_v2.json`,
+  `app/knowledge/onboarding_templates.py` (`OnboardingTarget`, `scope`,
+  validação de `target.field`), `tests/test_knowledge_onboarding.py`.
+- [ ] **Red**: `test_default_v2_template_loads_with_targets`,
+      `test_template_with_unknown_target_field_fails` (grava JSON inválido em
+      `tmp_path` e usa `TEMPLATES_DIR` monkeypatched),
+      `test_v2_has_customer_policies_section_and_agent_scope`.
+- [ ] **Green**: JSON + validação.
+- [ ] **Refactor**: constantes `AGENT_BEHAVIOR_FIELDS` em `agents/schemas.py`
+      reutilizadas pela validação.
+- [ ] **Commit**: `feat(onboarding): template v2 com destinos executáveis`
+
+### T7 — Preview roteado por `target`
+
+- Critérios cobertos: CA-9
+- Arquivos: `app/knowledge/onboarding.py` (`build_onboarding_preview(answers,
+  template)`), `app/knowledge/schemas.py` (`KnowledgeOnboardingPreviewOut`
+  sem `rules`, com `company_profile`, `policies`, `agent_behavior`),
+  `tests/test_knowledge_onboarding.py`.
+- [ ] **Red**: `test_preview_routes_answers_by_target`,
+      `test_preview_has_no_synthetic_identity_faq`,
+      `test_preview_completion_score_formula`.
+- [ ] **Green**: reescrita do preview dirigida pelo template.
+- [ ] **Refactor**: remover helpers de FAQ sintética.
+- [ ] **Commit**: `feat(onboarding): preview por destino`
+
+### T8 — Publicação por destino
+
+- Critérios cobertos: CA-10, CA-11
+- Arquivos: `app/knowledge/service.py` (`publish_onboarding_run`,
+  `create_onboarding_run` só v2, `KnowledgeOnboardingPublishOut.
+  agent_behavior_pending`), `tests/test_knowledge_onboarding_api.py`.
+- [ ] **Red**: `test_publish_v2_writes_profile_with_merge`,
+      `test_publish_creates_policies_tracked_by_source_code_and_updates_on_revision`,
+      `test_publish_reports_agent_behavior_pending`,
+      `test_publish_v1_draft_is_rejected_409`,
+      `test_create_run_v1_is_rejected_422`.
+- [ ] **Green**: implementação.
+- [ ] **Refactor**: extrair `_publish_policies`, `_publish_faqs`,
+      `_publish_catalog` do loop único atual.
+- [ ] **Commit**: `feat(onboarding): publicação em perfil, políticas e base`
+
+### T9 — Migração de dados
+
+- Critérios cobertos: CA-12
+- Arquivos: a migration de T1 (`_migrate_data()` preenchida),
+  `tests/test_migration_0003.py`.
+- [ ] **Red**: `test_migration_moves_rules_and_synthetic_faqs` com os
+      cenários (a)–(d) da SPEC §7: `alembic downgrade <rev_anterior>`, seed
+      via SQL puro (tabelas antigas), `alembic upgrade head`, asserções.
+      Marcar `@pytest.mark.migration` e rodar no fim da suíte (ordem via
+      nome do arquivo ou `pytest-order` não é necessário: o teste restaura
+      `head` ao final em `finally`, mesmo em falha). Comando:
+      `pytest -q -m migration tests/test_migration_0003.py`. Falha esperada:
+      asserções sobre Agent/Perfil vazios porque `_migrate_data()` ainda não
+      faz nada.
+- [ ] **Green**: SQL/ops na migration.
+- [ ] **Refactor**: mapa de parsing das regras `agent.*` em função testada
+      isoladamente (`test_parse_legacy_boundaries_rule`).
+- [ ] **Commit**: `feat(migration): converte regras em políticas e comportamento`
+
+### T10 — Indexação e retrieval com Perfil e políticas
+
+- Critérios cobertos: CA-13
+- Arquivos: `app/knowledge/structured_indexing.py` (fontes
+  `company_profile` na Base principal, `policy`), `app/ai/retrieval.py`
+  (políticas como evidência; `rules` preenchido com políticas até 0005;
+  filtro `profile_excluded_fields`), `tests/test_structured_knowledge.py`,
+  `tests/test_vector_retrieval.py`, `tests/test_ai_playground.py`.
+- [ ] **Red**: `test_index_primary_base_generates_profile_sources`,
+      `test_structured_search_returns_policies_in_rules_not_evidence`,
+      `test_profile_sources_reach_agent_not_linked_to_primary_base`,
+      `test_structured_search_hides_excluded_profile_fields`. Comando:
+      `pytest -q tests/test_structured_knowledge.py -k "profile or policies"`.
+      Falha esperada: `ValueError` ao converter `company_profile` em
+      `KnowledgeKind` e nenhuma fonte `company_profile` retornada.
+- [ ] **Green**: implementação.
+- [ ] **Refactor**: `_profile_drafts(profile, base)` separado.
+- [ ] **Commit**: `feat(ai): perfil e políticas no índice e no retrieval`
+
+### T11 — Seeds e scripts
+
+- Critérios cobertos: suporte a CA-13 manual
+- Arquivos: `scripts/seed_barbershop_knowledge_demo.py`,
+  `scripts/seed_scheduling_demo.py`, `scripts/debug_agent_message.py`.
+- [ ] **Red**: `tests/test_seed_scripts.py::test_barbershop_seed_creates_profile_and_policies`
+      (executa a função de seed contra o banco de teste).
+- [ ] **Green**: seeds gravam Perfil e políticas.
+- [ ] **Refactor**: nenhum.
+- [ ] **Commit**: `chore(scripts): seeds com perfil e políticas`
+
+### T12 — Frontend mínimo
+
+- Critérios cobertos: CA-15
+- Arquivos: `src/api/types.ts`, `src/api/knowledge.ts`,
+  `src/api/companies.ts`, `src/pages/KnowledgeBasePage.tsx`,
+  `src/features/knowledge/KnowledgeItemDialog.tsx`,
+  `src/features/agents/AgentForm.tsx`, `src/features/agents/agentForm.ts`,
+  `src/pages/SettingsPage.tsx`,
+  `src/features/knowledge/KnowledgeOnboardingPanel.tsx`,
+  `src/test/specs/features/agents/agentForm.test.ts`,
+  `src/test/specs/api/knowledge.test.ts`, `src/test/specs/api/companies.test.ts`.
+- [ ] **Red**: `agentForm.test.ts` → "converte campos de comportamento e
+      exclusões do perfil"; `knowledge.test.ts` → "lista e cria políticas";
+      `companies.test.ts` → "lê e grava o perfil". Comando:
+      `npm test -- --run`.
+- [ ] **Green**: implementação das telas.
+- [ ] **Refactor**: `npm run lint && npm run build`.
+- [ ] **Commit**: `feat(frontend): políticas, perfil e comportamento do agent`
+
+### T13 — Documentação
+
+- Critérios cobertos: CA-16
+- Arquivos: `docs/API.md`, `docs/backend/MAPA.md`, `docs/features/KNOWLEDGE.md`,
+  `docs/features/KNOWLEDGE_ONBOARDING_AND_RAG.md`, `docs/PRODUCT.md`
+  (conceito Perfil da Empresa e regra "refinamento é no Agent"),
+  `docs/STATE.md`, `docs/HISTORY.md`.
+- [ ] Revisão manual contra a SPEC.
+- [ ] **Commit**: `docs: perfil da empresa, políticas e destinos do onboarding`
+
+## Desvios do plano
+
+## Verificação final
+
+| Verificação | Comando | Resultado | Data |
+|---|---|---|---|
+| Lint | `ruff check .` | | |
+| Testes | `pytest -q` | | |
+| Schema | `alembic check` | | |
+| Frontend | `npm run lint && npm test -- --run && npm run build` | | |
+
+| Critério | Evidência (teste ou passo manual) | Resultado |
+|---|---|---|
+| CA-1 | `test_company_profile.py::test_profile_is_created_empty_on_first_read` | |
+| CA-2 | `test_owner_updates_profile_and_bumps_version_once`, `test_operator_cannot_update_profile`, `test_profile_is_tenant_isolated` | |
+| CA-3 | `test_profile_completion_weights` | |
+| CA-4 | `test_knowledge_policies.py` (4 testes) | |
+| CA-5 | `test_rules_routes_are_gone` + `grep -r COMPANY_RULE app/` vazio | |
+| CA-6 | `test_knowledge_bases.py` (3 testes) | |
+| CA-7 | `test_agents.py`, `test_agent_change_requests.py` | |
+| CA-8 | `test_knowledge_onboarding.py` (template) | |
+| CA-9 | `test_knowledge_onboarding.py` (preview) | |
+| CA-10 | `test_knowledge_onboarding_api.py` | |
+| CA-11 | `test_publish_v1_draft_is_rejected_409`, `test_create_run_v1_is_rejected_422` | |
+| CA-12 | `test_migration_0003.py` | |
+| CA-13 | `test_structured_knowledge.py`, `test_vector_retrieval.py` | |
+| CA-14 | `test_prompt_contains_never_promise_line` | |
+| CA-15 | frontend verde + 3 testes novos | |
+| CA-16 | revisão manual dos docs | |
+
+## Encerramento
+
+- [ ] `docs/STATE.md`
+- [ ] documento da funcionalidade
+- [ ] `docs/API.md`
+- [ ] `docs/backend/MAPA.md`
+- [ ] `docs/ROADMAP.md` (K3 item 5 e K4 item 8 concluídos)
+- [ ] entrada em `docs/HISTORY.md`
+- [ ] merge em `main` e branch apagada
+- [ ] `docs/planning/QUADRO.md` atualizado

@@ -3,11 +3,17 @@
 Acompanha o ciclo de cada spec. Processo e regras em [README.md](README.md).
 Atualizar sempre que uma spec mudar de status.
 
-**Atualização:** 2026-10-08
+**Atualização:** 2026-10-09
 
 ## Momento atual
 
-- **Spec ativa:** nenhuma.
+- **Spec ativa:** nenhuma em implementação. A próxima a abrir branch é a
+  [0002 — Baseline verde](specs/0002-baseline-verde/SPEC.md).
+- **Análise concluída:** [0001 — Conhecimento, RAG e roteamento por
+  inferência](specs/0001-conhecimento-rag-roteamento/SPEC.md), aprovada em
+  2026-10-09 com a observação da D3 (refinamento por Agent fica no Agent) e
+  fatiada nas specs 0002 a 0009, todas com `SPEC.md` aprovada e `PLANO.md`
+  escrito; a ordem de execução está abaixo.
 - **Specs formais anteriores:** nenhuma. Até aqui o planejamento vivia em
   `ROADMAP.md`, `STATE.md` e nos documentos de funcionalidade.
 - **Baseline do backend:** vermelha. `pytest -q` com 348 aprovados e 26
@@ -33,7 +39,19 @@ Pendências de repositório, sem spec:
 
 | Nº | Spec | Status | Branch | Início |
 |---|---|---|---|---|
-| | | | | |
+| 0002 | [Baseline verde](specs/0002-baseline-verde/SPEC.md) | aprovada | `fix/0002-baseline-verde` | |
+| 0003 | [Perfil da Empresa, políticas e comportamento do Agent](specs/0003-perfil-empresa-destinos/SPEC.md) | aprovada | `feat/0003-perfil-empresa-destinos` | |
+| 0004 | [Onboarding dividido](specs/0004-onboarding-dividido/SPEC.md) | aprovada | `feat/0004-onboarding-dividido` | |
+| 0005 | [Prompt e contexto](specs/0005-prompt-e-contexto/SPEC.md) | aprovada | `feat/0005-prompt-e-contexto` | |
+| 0006 | [Catálogo como consulta](specs/0006-catalogo-consulta/SPEC.md) | aprovada | `feat/0006-catalogo-consulta` | |
+| 0007 | [Pipeline do novato](specs/0007-pipeline-novato/SPEC.md) | aprovada | `feat/0007-pipeline-novato` | |
+| 0008 | [Roteador por inferência, fase 1](specs/0008-roteador-inferencia-f1/SPEC.md) | aprovada | `feat/0008-roteador-inferencia-f1` | |
+| 0009 | [Roteador por inferência, fase 2 e limpeza](specs/0009-roteador-tools-limpeza/SPEC.md) | aprovada, condicionada à meta da 0008 | `feat/0009-roteador-tools-limpeza` | |
+
+Ordem de execução (uma em implementação por vez, regra 1 do README):
+0002 → 0003 → 0005 → 0006 → 0004 → 0007 → 0008 → 0009. 0005 e 0006 só
+dependem da 0003, e 0004/0007 só de 0003/0004; a ordem entre esses dois
+grupos pode ser trocada, nunca executada em paralelo.
 
 ## Fila de candidatas
 
@@ -42,21 +60,20 @@ A ordem segue a fase do ROADMAP; a primeira linha é pré-requisito das demais.
 
 | Ordem | Candidata | Origem | Fase do ROADMAP |
 |---|---|---|---|
-| 1 | Baseline verde da agenda: decidir, teste a teste, se vale o teste ou o código nos 26 casos reprovados, e zerar os avisos do Ruff | [TECNICO.md](../backend/TECNICO.md#estado-da-suíte-e-do-lint) | pré-requisito |
 | 2 | Agenda S4.2: reoferta quando o horário fica indisponível, preview no Playground sem persistir, profissional por nome, períodos naturais, testes de conversa simulada da V2 e validação E2E Instagram/Zernio | [SCHEDULING.md](../features/SCHEDULING.md), [SCHEDULING_AGENT_V2.md](../features/SCHEDULING_AGENT_V2.md) | Agora |
-| 3 | Onboarding K4.5: editar item a item no preview, editar ou remover itens já publicados, completude e lacunas da base | [ROADMAP.md](../ROADMAP.md) K4 itens 8 a 10 | Agora |
-| 4 | AI Engine mais natural (K6): fontes estruturadas como contexto do modelo, menos resposta direta de FAQ | [KNOWLEDGE_ONBOARDING_AND_RAG.md](../features/KNOWLEDGE_ONBOARDING_AND_RAG.md) | Agora |
+| 3 | Edição item a item do preview do onboarding com diff contra a Base (K4 item 10) | ROADMAP K4; fora do escopo da 0004 | Depois da 0007 |
 | 5 | Drainer periódico do outbox e alerta de dead-letter | [TECNICO.md](../backend/TECNICO.md#dívidas-e-inconsistências-observadas), ROADMAP | Depois do S4 |
 | 6 | Paginação de Conversations e Messages | ROADMAP, STATE | Depois do S4 |
 | 7 | Configuração da automação outbound por Channel/Agent pela interface | ROADMAP, STATE | Depois do S4 |
 
-A candidata 2 é grande; o brainstorm deve fatiá-la em specs menores.
+A candidata 2 é grande; o brainstorm deve fatiá-la em specs menores. A
+baseline verde deixou de ser candidata: virou a spec 0002.
 
 ## Concluídas
 
 | Nº | Spec | Branch | Concluída em |
 |---|---|---|---|
-| | | | |
+| 0001 | [Conhecimento, RAG e roteamento por inferência (análise)](specs/0001-conhecimento-rag-roteamento/SPEC.md) | — (análise, sem código; fatiada em 0002–0009) | 2026-10-09 |
 
 ## Canceladas
 

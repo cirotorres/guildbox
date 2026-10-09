@@ -1,0 +1,161 @@
+# 0002 — Plano de execução
+
+| Campo | Valor |
+|---|---|
+| Spec | [SPEC.md](SPEC.md) |
+| Branch | `fix/0002-baseline-verde` |
+| Iniciado em | |
+| Concluído em | |
+
+## Baseline
+
+Esta spec **é** a baseline; a tabela registra o estado vermelho de partida.
+
+| Verificação | Comando | Resultado | Data |
+|---|---|---|---|
+| Lint | `ruff check .` | 9 avisos | 2026-10-09 |
+| Testes | `pytest -q` (`.env` de `.env.example` + `DATABASE_URL*` locais) | 26 falhas, 348 aprovados, 200 s | 2026-10-09 |
+| Testes | `pytest -q` (`.env` de desenvolvimento) | 36 falhas, 338 aprovados, 349 s, chamadas reais ao Ollama | 2026-10-09 |
+| Schema | `alembic check` | sem diferenças | 2026-10-09 |
+
+## Ordem
+
+```text
+T1 isolamento do ambiente (conftest) ─ T2 reexecutar e reclassificar
+T3 grupo "teste" (FAQ direta, V1 confirmação, V2 dd/mm, zernio, api)
+T4 item 12 ─ T5 item 14 ─ T6 itens 21–23 ─ T7 item 24 + Ruff
+T8 docs
+```
+
+T2 é obrigatório: depois de T1, a tabela da SPEC §2 pode encolher (itens 3 e
+4 devem passar) ou revelar causa diferente; a tabela é atualizada em
+"Desvios do plano" antes de T3.
+
+## Tarefas
+
+### T1 — Isolamento do ambiente
+
+- Critérios cobertos: CA-2, base de CA-1
+- Arquivos: `tests/conftest.py`, `tests/test_conftest_isolation.py`,
+  `app/ai/provider.py` (aceitar `transport` padrão via função
+  `default_transport()` monkeypatchável; já existe o parâmetro `transport`).
+- [ ] **Red**: `test_unmocked_provider_call_fails_fast` falha hoje porque
+      sem `OLLAMA_API_KEY` o erro é `ValueError`, não `AIProviderError`, e
+      com chave a chamada tenta a rede. Comando:
+      `pytest -q tests/test_conftest_isolation.py`.
+- [ ] **Green**: variáveis fixadas em `conftest.py` antes de `from app...`;
+      `MockTransport` que levanta `ConnectError`; fixture `fake_embeddings`
+      autouse com marcador de exclusão `real_embedding_contract` registrado
+      em `pyproject.toml`.
+- [ ] **Refactor**: nenhum.
+- [ ] **Commit**: `test: suíte independente do .env e sem rede`
+
+### T2 — Reexecução e reclassificação
+
+- Critérios cobertos: CA-5
+- [ ] Rodar `pytest -q` e `pytest -q --co -q | wc -l` (contagem).
+- [ ] Atualizar a tabela em "Desvios do plano" com o que mudou após T1.
+- [ ] Sem commit próprio (registro no PLANO).
+
+### T3 — Grupo "teste": alinhar expectativas ao comportamento atual
+
+- Critérios cobertos: CA-5, CA-6
+- Arquivos: `tests/test_ai_playground.py` (item 1),
+  `tests/test_conversation_pipeline.py` (itens 2, 5–11, 13, 15, 16),
+  `tests/test_scheduling_agent_v2_runtime.py` (17–19),
+  `tests/test_scheduling_api.py` (20, após conferir `API.md`),
+  `tests/test_zernio_adapter.py` (25), `tests/test_zernio_webhook.py` (26).
+- [ ] **Red**: os testes falham como na tabela.
+- [ ] **Green**: cada teste ajustado mantém o **objetivo original** (ex.:
+      item 2 continua provando que o histórico entra no prompt usando uma
+      mensagem sem FAQ forte como "Me fala do atendimento de vocês").
+- [ ] **Refactor**: extrair helper `_message_without_faq_match()` em
+      `tests/test_conversation_pipeline.py` (código de teste, não de
+      produção) para evitar repetir a frase.
+- [ ] **Commit**: `test: alinha expectativas de FAQ direta, agenda V1 e V2`
+
+### T4 — Item 12: falha interna deve propagar
+
+- Critérios cobertos: CA-5
+- Arquivos: `app/conversations/pipeline.py`, `tests/test_conversation_pipeline.py`.
+- [ ] Investigar: por que `RuntimeError` de `run_for_agent` não propaga.
+      Hipóteses: (a) `run_agent_turn` captura `Exception`; (b) a mensagem
+      "Qual é o horário?" é resolvida por capability/instant antes de
+      `run_for_agent`. Nota: `answer_if_instant` só cobre sociais, e FAQ
+      direta é interna a `run_for_agent`; logo (b) só vale se uma
+      capability responder.
+- [ ] **Red/Green** conforme a hipótese confirmada; se (a), remover o
+      `except` genérico ou relançar após liberar o lease.
+- [ ] **Commit**: `fix(conversations): falha interna propaga sem duplicar mensagem` **ou** `test: ...` conforme decisão, com motivo.
+
+### T5 — Item 14: extractor opcional
+
+- Critérios cobertos: CA-5
+- Arquivos: `app/scheduling/conversation.py` ou teste.
+- [ ] Investigar com `make local-debug-agent-message` e o teste isolado.
+- [ ] **Red/Green** conforme decisão.
+- [ ] **Commit** com motivo.
+
+### T6 — Itens 21–23: parser e resolver V1
+
+- Critérios cobertos: CA-5
+- Arquivos: `app/scheduling/policy.py` (21), `app/scheduling/resolver.py`
+  (22, 23), `tests/test_scheduling_core_units.py`.
+- [ ] **Red**: os três testes como estão (21 e 23 são código por decisão da
+      SPEC; 22 após investigação).
+- [ ] **Green**: 21 → aceitar "às 15 horas"/"15 horas" no padrão de
+      operação; 23 → com dois candidatos de serviço acima do limiar e sem
+      diferença clara, `service_matched=False` e `service_candidates`
+      preenchidos; 22 → conforme investigação.
+- [ ] **Commit**: `fix(scheduling): operação com hora por extenso e ambiguidade de serviço`
+
+### T7 — Item 24 e Ruff
+
+- Critérios cobertos: CA-3, CA-5
+- Arquivos: `tests/test_scheduling_core_units.py`, `app/scheduling/conversation.py`,
+  migrations com `I001`, `tests/test_intent_evaluation_cases.py`.
+- [ ] **Red**: `ruff check .` com 9 avisos.
+- [ ] **Green**: mover a asserção de `responses.confirmation` para
+      `test_responses_format_scheduling_messages`; `ruff check --fix`;
+      remover imports sem uso.
+- [ ] **Commit**: `chore: ruff limpo`
+
+### T8 — Documentação
+
+- Critérios cobertos: CA-7
+- Arquivos: `docs/backend/TECNICO.md`, `docs/DEVELOPMENT.md`,
+  `docs/planning/QUADRO.md`, `docs/HISTORY.md`.
+- [ ] **Commit**: `docs: baseline verde`
+
+## Desvios do plano
+
+(Preencher em T2 e nos itens "investigar".)
+
+## Verificação final
+
+| Verificação | Comando | Resultado | Data |
+|---|---|---|---|
+| Lint | `ruff check .` | | |
+| Testes (exemplo) | `pytest -q` com `.env` de `.env.example` | | |
+| Testes (dev) | `pytest -q` com `.env` de desenvolvimento | | |
+| Contagem | `pytest -q --co -q \| tail -1` (≥ 374) | | |
+| Schema | `alembic check` | | |
+
+| Critério | Evidência | Resultado |
+|---|---|---|
+| CA-1 | duas execuções acima | |
+| CA-2 | `test_conftest_isolation.py` | |
+| CA-3 | `ruff check .` | |
+| CA-4 | `alembic check` | |
+| CA-5 | tabela da SPEC §2 + "Desvios do plano" | |
+| CA-6 | `grep -rn "skip\|xfail" tests/` sem adições; contagem | |
+| CA-7 | revisão manual | |
+
+## Encerramento
+
+- [ ] `docs/STATE.md` (linha de backend: suíte verde)
+- [ ] `docs/backend/TECNICO.md`
+- [ ] `docs/DEVELOPMENT.md`
+- [ ] entrada em `docs/HISTORY.md`
+- [ ] merge em `main` e branch apagada
+- [ ] `docs/planning/QUADRO.md` atualizado

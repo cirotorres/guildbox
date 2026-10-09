@@ -76,6 +76,13 @@ informar que:
 - o contexto técnico está em [../backend/MAPA.md](../backend/MAPA.md) e
   [../backend/TECNICO.md](../backend/TECNICO.md).
 
+Quando o brainstorm cobre vários marcos de uma vez, o resultado pode ser uma
+**spec de análise**: ela mapeia o estado atual, registra decisões e propõe o
+fatiamento, sem critérios de aceite próprios. Uma spec de análise é
+"aprovada" quando as decisões são aceitas e "concluída" no momento em que
+vira specs filhas aprovadas, sem passar por branch ou implementação
+(exemplo: `0001`).
+
 ### 2. Aprovação da spec
 
 A spec é aprovada por quem pediu a feature. Aprovar significa: escopo e fora de
