@@ -77,12 +77,6 @@ class AvailabilityStatus(StrEnum):
     ON_REQUEST = "on_request"
 
 
-class KnowledgeOnboardingTemplateStatus(StrEnum):
-    DRAFT = "draft"
-    ACTIVE = "active"
-    ARCHIVED = "archived"
-
-
 class KnowledgeOnboardingRunStatus(StrEnum):
     DRAFT = "draft"
     READY_TO_PUBLISH = "ready_to_publish"
@@ -356,35 +350,6 @@ class StructuredKnowledgeEmbedding(Base, TenantMixin, TimestampMixin):
     indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
-class KnowledgeOnboardingTemplate(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """Questionário versionado usado para preencher uma base pelo onboarding."""
-
-    __tablename__ = "knowledge_onboarding_templates"
-    __table_args__ = (
-        Index(
-            "uq_knowledge_onboarding_templates_code_version",
-            "code",
-            "version",
-            unique=True,
-        ),
-    )
-
-    code: Mapped[str] = mapped_column(String(100), nullable=False)
-    version: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=1, server_default=text("1")
-    )
-    title: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    schema: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, server_default=text("'{}'::jsonb")
-    )
-    status: Mapped[KnowledgeOnboardingTemplateStatus] = mapped_column(
-        String(20),
-        nullable=False,
-        default=KnowledgeOnboardingTemplateStatus.ACTIVE,
-    )
-
-
 class KnowledgeOnboardingRun(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     """Execução do onboarding de uma Company antes de publicar em Knowledge."""
 
@@ -424,11 +389,6 @@ class KnowledgeOnboardingRun(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMi
     )
     agent_behavior_applied_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
-    )
-    template_id: Mapped[uuid.UUID | None] = mapped_column(
-        PG_UUID(as_uuid=True),
-        ForeignKey("knowledge_onboarding_templates.id", ondelete="SET NULL"),
-        nullable=True,
     )
     template_code: Mapped[str] = mapped_column(String(100), nullable=False)
     template_version: Mapped[int] = mapped_column(Integer, nullable=False)
