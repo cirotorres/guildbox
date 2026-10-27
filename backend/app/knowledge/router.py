@@ -67,6 +67,16 @@ def create_knowledge_base(
     return KnowledgeBaseOut.model_validate(service.create(db, company, data))
 
 
+@router.post("/bases/primary", response_model=KnowledgeBaseOut)
+def ensure_primary_knowledge_base(
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeBaseOut:
+    """Devolve a Base principal, criando "Conhecimento principal" se faltar."""
+    return KnowledgeBaseOut.model_validate(service.ensure_primary_base(db, company))
+
+
 @router.get("/bases", response_model=list[KnowledgeBaseOut])
 def list_knowledge_bases(
     db: DbSession,

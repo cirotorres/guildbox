@@ -484,3 +484,19 @@ def test_operator_cannot_move_primary_mark(client: TestClient) -> None:
     )
 
     assert response.status_code == 403
+
+
+def test_post_primary_is_idempotent_and_owner_only(client: TestClient) -> None:
+    owner_token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    operator_token = _invite_operator(client, owner_token)
+
+    first = client.post("/api/v1/knowledge/bases/primary", headers=_auth(owner_token))
+    second = client.post("/api/v1/knowledge/bases/primary", headers=_auth(owner_token))
+    forbidden = client.post("/api/v1/knowledge/bases/primary", headers=_auth(operator_token))
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["id"] == second.json()["id"]
+    assert first.json()["is_primary"] is True
+    assert first.json()["name"] == "Conhecimento principal"
+    assert forbidden.status_code == 403
+    assert len(client.get("/api/v1/knowledge/bases", headers=_auth(owner_token)).json()) == 1
