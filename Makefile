@@ -4,7 +4,7 @@ INTENT_EVAL_ARGS ?= --only-failures
 
 .PHONY: help local-init local-up local-down local-restart local-ps local-logs \
 	local-seed-scheduling-demo local-seed-barbershop-knowledge-demo \
-	local-index-structured-knowledge-demo local-debug-agent-message local-eval-intents \
+	local-index-structured-knowledge-demo local-debug-agent-message local-eval-intents local-eval-router \
 	prod-init prod-up prod-down prod-restart \
 	prod-ps prod-logs
 
@@ -22,6 +22,8 @@ help:
 	@echo "  make local-debug-agent-message MESSAGE='texto'  depura intenção e fontes"
 	@echo "  make local-eval-intents  avalia 50 frases versionadas de intenção"
 	@echo "  make local-eval-intents ARGS='--id general_002 --show-candidates'  avalia 1 frase"
+	@echo "  make local-eval-router  avalia o planner do roteador (router_cases.json, provider real)"
+	@echo "  make local-eval-router ARGS='--json --check'  JSON e código 1 fora da meta"
 	@echo "  make prod-init   cria modelos de configuração de produção"
 	@echo "  make prod-up     sobe aplicação usando serviços externos"
 	@echo "  make prod-down   para a aplicação de produção sem apagar volumes"
@@ -77,6 +79,10 @@ local-debug-agent-message:
 local-eval-intents:
 	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
 		python /app/scripts/evaluate_intents.py $(INTENT_EVAL_ARGS) $(ARGS)
+
+local-eval-router:
+	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
+		python /app/scripts/evaluate_router.py $(ARGS)
 
 prod-init:
 	@test -f backend/.env.production || { cp backend/.env.example backend/.env.production; echo "Criado backend/.env.production; configure Neon, Upstash, Ollama Cloud e demais segredos."; }
