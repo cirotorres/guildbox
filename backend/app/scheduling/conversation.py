@@ -1,6 +1,5 @@
 """Fluxo conversacional determinístico para criação de agendamentos."""
 
-import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -12,15 +11,10 @@ from app.agents.models import Agent
 from app.companies.models import Company
 from app.conversations.models import Conversation, Customer, Message
 from app.core.exceptions import DomainError, NotFoundError
-from app.scheduling import confirmation
+from app.scheduling import confirmation, parser, policy, repository, resolver, responses
 from app.scheduling import drafts as draft_session
-from app.scheduling import parser
-from app.scheduling import policy
-from app.scheduling import repository
-from app.scheduling import resolver
-from app.scheduling import responses
 from app.scheduling import slots as slot_selector
-from app.scheduling.models import AppointmentDraft, AppointmentDraftStatus
+from app.scheduling.models import AppointmentDraftStatus
 from app.scheduling.schemas import AvailableSlot
 from app.scheduling.service import list_available_slots
 from app.scheduling.types import SchedulingConversationResult

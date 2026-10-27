@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 from app.agent_runtime.intent_classifier import classify_intent_decision
-from app.agent_runtime.intents import AgentIntent
 from app.agent_runtime.intent_embeddings import clear_intent_embedding_cache
+from app.agent_runtime.intents import AgentIntent
 from app.core.config import get_settings
 
 CASES_PATH = Path(__file__).resolve().parents[1] / "evaluations" / "intent_cases_50.json"

@@ -243,19 +243,19 @@ def test_responses_format_scheduling_messages() -> None:
     )
     assert "mais de uma opção parecida" in ambiguous_question
     assert "1. Plano inicial" in ambiguous_question
-
-
-def test_parser_treats_stop_scheduling_phrases_as_cancel() -> None:
-    assert parser.is_cancel(parser.normalize("Quero cancelar o agendamento"))
-    assert parser.is_cancel(
-        parser.normalize("Não quero continuar com o agendamento")
-    )
     assert "Corte masculino" in responses.confirmation(
         {"service_name": "Corte masculino", "selected_slot": selected}
     )
     assert "30/07/2026" in responses.format_datetime(
         datetime(2026, 7, 30, 15, 0, tzinfo=UTC),
         "UTC",
+    )
+
+
+def test_parser_treats_stop_scheduling_phrases_as_cancel() -> None:
+    assert parser.is_cancel(parser.normalize("Quero cancelar o agendamento"))
+    assert parser.is_cancel(
+        parser.normalize("Não quero continuar com o agendamento")
     )
 
 
