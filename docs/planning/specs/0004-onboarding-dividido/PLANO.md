@@ -184,6 +184,44 @@ amarra dados e schema na mesma revision (`298487d00b28`). A E2 do guia mestre
   Ensaiado num banco descartável (Company com principal: run recebe a Base;
   Company sem Base: run apagado) antes de aplicar ao `guildbox_elm`.
 
+### T2+T4 — um ciclo só
+
+Runs da Company não têm Base; sem a Base alvo da T4 (`ensure_primary_base`)
+a publicação pelas rotas novas não funciona. As duas tarefas foram
+implementadas e commitadas juntas (`45a452d`); os testes da T4
+(`test_publish_creates_primary_base_when_missing`,
+`test_publish_reuses_existing_primary_base`) fizeram parte do mesmo RED.
+Decisões:
+
+- rascunho legado (v2, com `knowledge_base_id`) publica na própria Base,
+  como na 0003; runs novos publicam na principal;
+- 409 de rascunho existente usa `detail = {"message", "draft_run_id"}`; para
+  isso `DomainError` ganhou `detail` opcional (compatível com o formato
+  antigo);
+- `agent_behavior_pending` é derivado (publicado, com `agent_behavior` no
+  preview e sem `agent_behavior_applied_at`);
+- PATCH em run arquivado também responde 409.
+
+### T3 — revisão de run v1
+
+`/revisions` copia as respostas do run publicado; códigos que o template
+atual não conhece (runs v1) são descartados. Para runs v2 as respostas são
+idênticas (CA-4).
+
+### T6 — decisões
+
+- `apply_onboarding_run_id` é validado antes de qualquer gravação (404 para
+  outro tenant, sem criar o Agent); run não publicado responde 409; aplicar
+  de novo é idempotente (mantém o primeiro `agent_behavior_applied_at`).
+  Fica fora das change requests (`AgentProposedChanges` o rejeita).
+- `knowledge_base_ids: []` explícito respeita a lista e não cria Base.
+- `PATCH` só com `apply_onboarding_run_id` marca o run sem incrementar
+  `config_version`.
+- Três testes de `test_knowledge_bases.py` supunham "Agent nasce sem Base",
+  comportamento que a SPEC §4 substitui. As asserções foram alinhadas
+  mantendo o objetivo (isolamento entre Companies, bloqueio de arquivamento,
+  proposta aplicada só após aprovação).
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |

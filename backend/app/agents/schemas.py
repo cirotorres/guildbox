@@ -121,11 +121,22 @@ class AgentCreate(BaseModel):
     never_promise: list[BehaviorItem] = Field(default_factory=list, max_length=30)
     profile_extra_context: str | None = Field(default=None, min_length=1, max_length=1500)
     profile_excluded_fields: list[ProfileFieldName] = Field(default_factory=list)
+    # Não persistidos no Agent (spec 0004): Bases iniciais (nulo = Base
+    # principal) e run publicado cujo comportamento o formulário aplicou.
+    knowledge_base_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
+    apply_onboarding_run_id: uuid.UUID | None = None
 
     @field_validator("timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
         return _validate_timezone(value)
+
+    @field_validator("knowledge_base_ids")
+    @classmethod
+    def validate_unique_bases(cls, value: list[uuid.UUID] | None) -> list[uuid.UUID] | None:
+        if value is not None and len(value) != len(set(value)):
+            raise ValueError("Não repita Bases de Conhecimento.")
+        return value
 
     @field_validator("profile_excluded_fields")
     @classmethod
@@ -169,6 +180,8 @@ class AgentUpdate(BaseModel):
     never_promise: list[BehaviorItem] | None = Field(default=None, max_length=30)
     profile_extra_context: str | None = Field(default=None, min_length=1, max_length=1500)
     profile_excluded_fields: list[ProfileFieldName] | None = None
+    # Não persistido: marca o comportamento do run publicado como aplicado.
+    apply_onboarding_run_id: uuid.UUID | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -204,6 +217,8 @@ class AgentProposedChanges(AgentUpdate):
     """Alterações configuráveis, incluindo as bases selecionadas pelo Agent."""
 
     channel_id: None = None
+    # Aplicar comportamento do onboarding é ação do Owner, não proposta.
+    apply_onboarding_run_id: None = None
     knowledge_base_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
 
     @field_validator("knowledge_base_ids")

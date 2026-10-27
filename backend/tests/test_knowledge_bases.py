@@ -165,9 +165,10 @@ def test_bases_and_associations_are_isolated_by_company(client: TestClient) -> N
     base_a = _create_base(client, token_a)
     agent_b = _create_agent(client, token_b)
 
-    assert client.get(
-        "/api/v1/knowledge/bases", headers=_auth(token_b)
-    ).json() == []
+    # Desde a 0004 o Agent nasce com a Base principal da própria Company.
+    bases_b = client.get("/api/v1/knowledge/bases", headers=_auth(token_b)).json()
+    assert [base["name"] for base in bases_b] == ["Conhecimento principal"]
+    assert base_a["id"] not in {base["id"] for base in bases_b}
     assert client.get(
         f"/api/v1/knowledge/bases/{base_a['id']}", headers=_auth(token_b)
     ).status_code == 404
@@ -259,13 +260,16 @@ def test_associated_base_must_be_detached_before_archiving(
         headers=_auth(token),
     )
     assert archived.status_code == 200
-    assert client.get(
-        "/api/v1/knowledge/bases", headers=_auth(token)
-    ).json() == []
+    # Só resta ativa a Base principal criada junto com o Agent (0004).
+    assert [
+        base["name"]
+        for base in client.get("/api/v1/knowledge/bases", headers=_auth(token)).json()
+    ] == ["Conhecimento principal"]
     all_bases = client.get(
         "/api/v1/knowledge/bases?include_archived=true", headers=_auth(token)
     ).json()
-    assert all_bases[0]["status"] == "archived"
+    statuses = {base["id"]: base["status"] for base in all_bases}
+    assert statuses[knowledge_base["id"]] == "archived"
 
 
 def test_operator_proposes_bases_and_owner_approval_publishes_them(
@@ -283,10 +287,14 @@ def test_operator_proposes_bases_and_owner_approval_publishes_them(
         headers=_auth(operator_token),
     )
     assert proposal.status_code == 201
-    assert client.get(
-        f"/api/v1/agents/{agent['id']}/knowledge-bases",
-        headers=_auth(owner_token),
-    ).json() == []
+    # Antes da aprovação, só a Base principal associada na criação (0004).
+    assert [
+        item["name"]
+        for item in client.get(
+            f"/api/v1/agents/{agent['id']}/knowledge-bases",
+            headers=_auth(owner_token),
+        ).json()
+    ] == ["Conhecimento principal"]
 
     approved = client.post(
         f"/api/v1/agents/change-requests/{proposal.json()['id']}/approve",

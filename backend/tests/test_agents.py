@@ -424,3 +424,172 @@ def test_behavior_fields_validate_limits(client: TestClient) -> None:
             f"/api/v1/agents/{agent['id']}", json=payload, headers=_auth(token)
         )
         assert response.status_code == 422, payload
+
+
+# --- Base principal padrão e comportamento do onboarding (spec 0004 §4) ---
+
+
+def _bases_of(client: TestClient, token: str, agent_id: str) -> list[dict]:
+    response = client.get(f"/api/v1/agents/{agent_id}/knowledge-bases", headers=_auth(token))
+    assert response.status_code == 200
+    return response.json()
+
+
+def _publish_onboarding(client: TestClient, token: str, answers: dict) -> dict:
+    run = client.post(
+        "/api/v1/knowledge/onboarding-runs", json={"answers": answers}, headers=_auth(token)
+    ).json()
+    published = client.post(
+        f"/api/v1/knowledge/onboarding-runs/{run['id']}/publish", headers=_auth(token)
+    )
+    assert published.status_code == 200, published.text
+    return published.json()["run"]
+
+
+def _run_pending(client: TestClient, token: str, run_id: str) -> bool:
+    return client.get(
+        f"/api/v1/knowledge/onboarding-runs/{run_id}", headers=_auth(token)
+    ).json()["agent_behavior_pending"]
+
+
+def test_create_agent_associates_primary_base_by_default(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+
+    first = _create_agent(client, token, channel["id"], "Primeiro")
+    second = _create_agent(client, token, channel["id"], "Segundo")
+
+    first_bases = _bases_of(client, token, first["id"])
+    assert [(base["name"], base["is_primary"]) for base in first_bases] == [
+        ("Conhecimento principal", True)
+    ]
+    assert [base["id"] for base in _bases_of(client, token, second["id"])] == [
+        first_bases[0]["id"]
+    ]
+    assert first["config_version"] == 1
+
+
+def test_create_agent_respects_explicit_bases_and_rejects_foreign(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    other_token = _signup(client, "other@x.com", "Loja B")["access_token"]
+    channel = _create_channel(client, token)
+    own = client.post(
+        "/api/v1/knowledge/bases", json={"name": "Própria"}, headers=_auth(token)
+    ).json()
+    foreign = client.post(
+        "/api/v1/knowledge/bases", json={"name": "Alheia"}, headers=_auth(other_token)
+    ).json()
+
+    explicit = client.post(
+        "/api/v1/agents",
+        json={**_agent_payload(channel["id"], "Explícito"), "knowledge_base_ids": [own["id"]]},
+        headers=_auth(token),
+    )
+    empty = client.post(
+        "/api/v1/agents",
+        json={**_agent_payload(channel["id"], "Sem base"), "knowledge_base_ids": []},
+        headers=_auth(token),
+    )
+    rejected = client.post(
+        "/api/v1/agents",
+        json={**_agent_payload(channel["id"], "Alheio"), "knowledge_base_ids": [foreign["id"]]},
+        headers=_auth(token),
+    )
+
+    assert explicit.status_code == empty.status_code == 201
+    assert [base["id"] for base in _bases_of(client, token, explicit.json()["id"])] == [own["id"]]
+    assert _bases_of(client, token, empty.json()["id"]) == []
+    assert rejected.status_code == 404
+    names = [agent["name"] for agent in client.get("/api/v1/agents", headers=_auth(token)).json()]
+    assert "Alheio" not in names
+    assert all(not base["is_primary"] for base in client.get(
+        "/api/v1/knowledge/bases", headers=_auth(token)
+    ).json())
+
+
+def test_apply_onboarding_run_id_marks_behavior_applied(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+    run = _publish_onboarding(
+        client, token, {"business.public_name": "Loja", "agent.tone": "acolhedor e consultivo"}
+    )
+    assert run["agent_behavior_pending"] is True
+
+    created = client.post(
+        "/api/v1/agents",
+        json={
+            **_agent_payload(channel["id"]),
+            "communication_tone": "acolhedor e consultivo",
+            "apply_onboarding_run_id": run["id"],
+        },
+        headers=_auth(token),
+    )
+
+    assert created.status_code == 201
+    assert "apply_onboarding_run_id" not in created.json()
+    assert _run_pending(client, token, run["id"]) is False
+
+
+def test_patch_with_apply_onboarding_run_id_marks_behavior_applied(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+    agent = _create_agent(client, token, channel["id"])
+    run = _publish_onboarding(client, token, {"agent.never_promise": ["desconto"]})
+
+    updated = client.patch(
+        f"/api/v1/agents/{agent['id']}",
+        json={"never_promise": ["desconto"], "apply_onboarding_run_id": run["id"]},
+        headers=_auth(token),
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["never_promise"] == ["desconto"]
+    assert _run_pending(client, token, run["id"]) is False
+
+
+def test_saving_agent_without_apply_keeps_pending(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+    run = _publish_onboarding(client, token, {"agent.tone": "acolhedor e consultivo"})
+
+    agent = _create_agent(client, token, channel["id"])
+    client.patch(
+        f"/api/v1/agents/{agent['id']}", json={"name": "Outro nome"}, headers=_auth(token)
+    )
+
+    assert _run_pending(client, token, run["id"]) is True
+
+
+def test_apply_onboarding_run_id_foreign_company_is_404(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    other_token = _signup(client, "other@x.com", "Loja B")["access_token"]
+    channel = _create_channel(client, token)
+    foreign_run = _publish_onboarding(client, other_token, {"agent.tone": "acolhedor"})
+
+    created = client.post(
+        "/api/v1/agents",
+        json={**_agent_payload(channel["id"]), "apply_onboarding_run_id": foreign_run["id"]},
+        headers=_auth(token),
+    )
+
+    assert created.status_code == 404
+    assert client.get("/api/v1/agents", headers=_auth(token)).json() == []
+    assert _run_pending(client, other_token, foreign_run["id"]) is True
+
+
+def test_apply_unpublished_onboarding_run_is_409(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+    draft = client.post(
+        "/api/v1/knowledge/onboarding-runs",
+        json={"answers": {"agent.tone": "acolhedor"}},
+        headers=_auth(token),
+    ).json()
+
+    created = client.post(
+        "/api/v1/agents",
+        json={**_agent_payload(channel["id"]), "apply_onboarding_run_id": draft["id"]},
+        headers=_auth(token),
+    )
+
+    assert created.status_code == 409

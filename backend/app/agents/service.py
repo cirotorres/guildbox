@@ -3,6 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,7 @@ from app.core.exceptions import (
 )
 from app.knowledge import repository as knowledge_repository
 from app.knowledge import service as knowledge_service
+from app.knowledge.models import KnowledgeOnboardingRun, KnowledgeOnboardingRunStatus
 
 
 class AgentActivationConflictError(DomainError):
@@ -141,8 +143,40 @@ def _apply_proposed_changes(db: Session, company: Company, agent: Agent, changes
     agent.config_version += 1
 
 
+def _onboarding_run_to_apply(
+    db: Session, company: Company, run_id: uuid.UUID | str | None
+) -> KnowledgeOnboardingRun | None:
+    """Valida o run antes de qualquer gravação: outro tenant é 404."""
+    if run_id is None:
+        return None
+    run = db.scalar(
+        select(KnowledgeOnboardingRun).where(
+            KnowledgeOnboardingRun.id == uuid.UUID(str(run_id)),
+            KnowledgeOnboardingRun.company_id == company.id,
+        )
+    )
+    if run is None:
+        raise NotFoundError("Execução de onboarding não encontrada.")
+    if run.status != KnowledgeOnboardingRunStatus.PUBLISHED:
+        raise AgentChangeRequestConflictError(
+            "Só é possível aplicar o comportamento de um onboarding publicado."
+        )
+    return run
+
+
+def _mark_behavior_applied(db: Session, run: KnowledgeOnboardingRun | None) -> None:
+    if run is None or run.agent_behavior_applied_at is not None:
+        return
+    run.agent_behavior_applied_at = datetime.now(UTC)
+    db.add(run)
+    db.commit()
+
+
 def create_agent(db: Session, company: Company, data: AgentCreate) -> Agent:
     _get_owned_channel(db, company, data.channel_id)
+    run = _onboarding_run_to_apply(db, company, data.apply_onboarding_run_id)
+    if data.knowledge_base_ids:
+        knowledge_service.validate_active_bases(db, company, data.knowledge_base_ids)
 
     if get_settings().plan_limits_enabled:
         limit = limits_for(company.plan).max_agents_per_channel
@@ -153,14 +187,25 @@ def create_agent(db: Session, company: Company, data: AgentCreate) -> Agent:
             )
 
     values = _serialized(data)
-    values.pop("channel_id")
+    for field in ("channel_id", "knowledge_base_ids", "apply_onboarding_run_id"):
+        values.pop(field)
     agent = Agent(
         company_id=company.id,
         channel_id=data.channel_id,
         status=AgentStatus.PAUSED,
         **values,
     )
-    return repository.save(db, agent)
+    agent = repository.save(db, agent)
+    # Sem lista explícita, o Agent já nasce com a Base principal (spec 0004).
+    base_ids = data.knowledge_base_ids
+    if base_ids is None:
+        base_ids = [knowledge_service.ensure_primary_base(db, company).id]
+    if base_ids:
+        knowledge_repository.replace_for_agent(db, company.id, agent.id, base_ids)
+        db.commit()
+        db.refresh(agent)
+    _mark_behavior_applied(db, run)
+    return agent
 
 
 def list_agents(db: Session, company: Company, channel_id: uuid.UUID | None = None) -> list[Agent]:
@@ -176,13 +221,17 @@ def get_agent(db: Session, company: Company, agent_id: uuid.UUID) -> Agent:
 def update_agent(db: Session, company: Company, agent_id: uuid.UUID, data: AgentUpdate) -> Agent:
     agent = _get_owned(db, company, agent_id, for_update=True)
     changes = _serialized(data, exclude_unset=True)
-    if not changes:
+    run = _onboarding_run_to_apply(db, company, changes.pop("apply_onboarding_run_id", None))
+    if not changes and run is None:
         raise DomainError("Informe ao menos uma alteração.")
     if "channel_id" in changes:
         changes["channel_id"] = uuid.UUID(changes["channel_id"])
         _validate_channel_change(db, company, agent, changes["channel_id"])
-    _apply_config_changes(agent, changes)
-    return repository.save(db, agent)
+    if changes:
+        _apply_config_changes(agent, changes)
+        agent = repository.save(db, agent)
+    _mark_behavior_applied(db, run)
+    return agent
 
 
 def activate_agent(db: Session, company: Company, agent_id: uuid.UUID) -> Agent:
