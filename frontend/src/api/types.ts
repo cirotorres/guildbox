@@ -16,6 +16,23 @@ export interface Company {
   created_at: string;
 }
 
+export type ReadinessStepStatus = "done" | "pending" | "attention";
+
+export interface ReadinessStep {
+  code: string;
+  status: ReadinessStepStatus;
+  title: string;
+  detail: string;
+  href: string | null;
+}
+
+export interface Readiness {
+  score: number;
+  level: "incomplete" | "testable" | "assisted" | "ready";
+  steps: ReadinessStep[];
+  next_step_code: string | null;
+}
+
 export interface CompanyProfileFields {
   public_name: string | null;
   segment: string | null;

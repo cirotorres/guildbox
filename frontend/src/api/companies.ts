@@ -4,6 +4,7 @@ import type {
   CompanyProfile,
   CompanyProfileFields,
   Invitation,
+  Readiness,
   User,
 } from "./types";
 
@@ -17,6 +18,10 @@ export const companiesApi = {
       method: "PATCH",
       body: JSON.stringify({ name }),
     });
+  },
+
+  readiness() {
+    return apiRequest<Readiness>("/companies/me/readiness");
   },
 
   getProfile() {

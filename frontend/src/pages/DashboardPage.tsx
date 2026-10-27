@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Bot,
-  BookOpen,
   CheckCircle2,
   ChevronRight,
   Instagram,
@@ -22,10 +21,12 @@ import type {
   Company,
   Conversation,
   OutboxSummary,
+  Readiness,
 } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { Alert, InlineLoader } from "../components/Feedback";
 import { AgentAvatar } from "../features/agents/agentAvatars";
+import { ReadinessChecklist } from "../features/readiness/ReadinessChecklist";
 
 interface DashboardData {
   company: Company;
@@ -33,6 +34,7 @@ interface DashboardData {
   agents: Agent[];
   conversations: Conversation[];
   outbox: OutboxSummary;
+  readiness: Readiness;
 }
 
 const agentStatus = {
@@ -87,10 +89,7 @@ export function DashboardPage() {
         <div>
           <p className="eyebrow">{data?.company.name ?? "Seu espaço de trabalho"}</p>
           <h1>Olá, {greetingName(user?.name)}!</h1>
-          <p>Acompanhe a base real da sua operação enquanto configuramos os próximos módulos.</p>
-          <Link className="inline-action" to="/app/conhecimento/onboarding">
-            Contar sobre a empresa
-          </Link>
+          <p>Acompanhe canais, funcionários e conversas da sua operação.</p>
         </div>
         <button className="icon-button" type="button" onClick={() => void refresh()}>
           <RefreshCw size={19} />
@@ -110,6 +109,8 @@ export function DashboardPage() {
 
       {data && (
         <>
+          <ReadinessChecklist readiness={data.readiness} />
+
           {waitingHuman.length > 0 && (
             <section className="handoff-notice">
               <AlertTriangle />
@@ -287,7 +288,7 @@ export function DashboardPage() {
               <EmptyState
                 icon={<Bot />}
                 title="Nenhum funcionário virtual"
-                text="Após cadastrar um canal, a F3 permitirá configurar e testar seu primeiro funcionário."
+                text="Crie o primeiro funcionário e teste as respostas no Playground antes de ativar."
               />
             ) : (
               <div className="agent-list">
@@ -350,26 +351,6 @@ export function DashboardPage() {
             )}
           </section>
 
-          <section className="quick-grid" aria-label="Próximos módulos">
-            <QuickCard
-              icon={<BookOpen />}
-              title="Conhecimento"
-              text="Bases, regras, FAQ, catálogo e documentos."
-              phase="F4"
-            />
-            <QuickCard
-              icon={<MessageCircle />}
-              title="Conversas"
-              text="Histórico, handoff e acompanhamento humano."
-              phase="F5"
-            />
-            <QuickCard
-              icon={<Bot />}
-              title="Playground"
-              text="Teste respostas antes de ativar um funcionário."
-              phase="F3"
-            />
-          </section>
         </>
       )}
     </div>
@@ -413,29 +394,5 @@ function SummaryLine({
       <p>{label}</p>
       <strong>{value}</strong>
     </div>
-  );
-}
-
-function QuickCard({
-  icon,
-  title,
-  text,
-  phase,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  text: string;
-  phase: string;
-}) {
-  return (
-    <article className="quick-card">
-      <span>{icon}</span>
-      <div>
-        <small>{phase}</small>
-        <strong>{title}</strong>
-        <p>{text}</p>
-      </div>
-      <ChevronRight size={19} />
-    </article>
   );
 }
