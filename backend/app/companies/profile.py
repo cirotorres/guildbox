@@ -8,6 +8,7 @@ alteram o Perfil.
 import uuid
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.companies.models import Company, CompanyProfile
@@ -193,9 +194,26 @@ def _apply(
             changed = True
     if changed:
         profile.content_version += 1
+        _reindex_primary_base(db, company)
         db.commit()
         db.refresh(profile)
     return profile
+
+
+def _reindex_primary_base(db: Session, company: Company) -> None:
+    """O Perfil é indexado na Base principal: mudou, ela precisa reindexar."""
+    from app.knowledge.models import KnowledgeBase, KnowledgeBaseStatus
+    from app.knowledge.structured_indexing import bump_index_version
+
+    primary = db.scalar(
+        select(KnowledgeBase).where(
+            KnowledgeBase.company_id == company.id,
+            KnowledgeBase.is_primary.is_(True),
+            KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
+        )
+    )
+    if primary is not None:
+        bump_index_version(db, primary)
 
 
 def _normalized(field: str, value: Any) -> Any:

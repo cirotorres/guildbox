@@ -3,18 +3,18 @@
 | Campo | Valor |
 |---|---|
 | Spec | [SPEC.md](SPEC.md) |
-| Branch | `feat/0007-pipeline-novato` |
-| Iniciado em | |
+| Branch | `feat/0007-pipeline-novato` (executada em `feat/refactor-0002-0009`, ver guia mestre) |
+| Iniciado em | 2026-10-27 |
 | Concluído em | |
 
 ## Baseline
 
 | Verificação | Comando | Resultado | Data |
 |---|---|---|---|
-| Lint | `ruff check .` | | |
-| Testes | `pytest -q` | | |
-| Schema | `alembic check` | | |
-| Frontend | `npm run lint && npm test -- --run && npm run build` | | |
+| Lint | `ruff check .` | All checks passed! | 2026-10-27 |
+| Testes | `pytest -q` | 479 passed (HEAD verde da 0004, `ceb758d`) | 2026-10-27 |
+| Schema | `alembic check` | sem diferenças; head `298487d00b28` | 2026-10-27 |
+| Frontend | `npm run lint && npm test -- --run && npm run build` | lint 0 erros (2 avisos pré-existentes); 68 passed; build ok | 2026-10-27 |
 
 ## Ordem
 
@@ -147,6 +147,58 @@ substituem `send`.
 - [ ] **Commit**: `docs: pipeline do novato`
 
 ## Desvios do plano
+
+### Ordem: T3 antes de T1
+
+`test_company_readiness.py` cobre Base `failed` com `structured_index_error`,
+coluna criada na T3. A T3 (schema) foi feita antes da T1 para o RED da T1
+falhar só pela ausência da rota. Incidente: o arquivo de teste da T1 (ainda
+RED) entrou por engano no primeiro commit da T3. O commit era local e não
+compartilhado; foi refeito sem o arquivo antes de seguir (`1c75fa0`). A
+partir daí, as cadeias de commit usam `pipefail`.
+
+### T4 + emenda E4 — reindexação automática e recuperação de órfãos
+
+Decisões de implementação:
+
+- **Perfil incrementa a versão da Base principal.** O job é debounced pela
+  versão; sem isso, um pedido vindo do Perfil seria descartado como "já
+  indexado". `update_profile`/`merge_profile` com mudança efetiva chamam
+  `bump_index_version` na principal ativa.
+- O job lê as fontes **sem** `FOR UPDATE` (`_drafts_for_base(lock=False)`),
+  para o embedding não travar edições concorrentes. A versão gravada é a do
+  início; se avançou, a Base volta a `queued` e um novo job é enviado.
+- Envio ao broker centralizado em `dispatch_reindex`; falha vira log e a Base
+  fica `queued` com `structured_index_requested_at`.
+- `get_db` envia os pedidos acumulados em `db.info["reindex_base_ids"]` só
+  quando a requisição termina sem exceção.
+
+**Recuperação (E4).** Colunas `structured_index_requested_at` (ao entrar em
+`queued`) e `structured_index_started_at` (ao entrar em `indexing`);
+`reconcile_structured_indexes(db, company_id=None, now=None, limit=50)` é
+limitada (`LIMIT` + `FOR UPDATE SKIP LOCKED`) e idempotente: reenvia `queued`
+mais velha que `STRUCTURED_INDEX_QUEUED_GRACE_SECONDS` (120 s) e devolve a
+`queued` (reenviando) `indexing` mais velha que
+`STRUCTURED_INDEX_INDEXING_STALE_SECONDS` (900 s, acima do `time_limit` de
+600 s do actor). Com a flag desligada, órfãos voltam a `pending`.
+
+Gatilhos determinísticos (o repositório não tem agendador):
+
+1. boot do worker — middleware `StructuredIndexRecovery.after_worker_boot`
+   envia uma varredura global (`reconcile_structured_indexes` actor);
+2. fim de cada job `index_structured_knowledge_base` — varredura global
+   limitada;
+3. leitura (`read-repair` por Company) — `GET /knowledge/bases`,
+   `GET /knowledge/bases/{id}` e `GET /companies/me/readiness`, ou seja,
+   exatamente onde a UI mostra "Atualizando conhecimento…";
+4. o actor `reconcile_structured_indexes` também pode ser enviado por cron
+   externo (como `drain_conversation_outbox`).
+
+Cenários cobertos por teste: envio perdido (broker fora do ar → requisição
+201, Base `queued`); falha entre persistir e enfileirar (requisição que
+comita e depois levanta exceção não envia nada, e o reconciliador encontra a
+Base); `indexing` parada; carência e idempotência; limite e escopo por
+Company; varredura no fim do job; boot do worker.
 
 ## Verificação final
 

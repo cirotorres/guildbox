@@ -34,7 +34,6 @@ from app.knowledge.models import (
     PriceMode,
     ProductDetails,
     ServiceDetails,
-    StructuredKnowledgeIndexStatus,
 )
 from app.knowledge.onboarding import (
     DEFAULT_TEMPLATE_CODE,
@@ -130,15 +129,24 @@ def create(
     return _save_unique(db, knowledge_base)
 
 
+def _repair_orphan_reindex(db: Session, company: Company) -> None:
+    """Leitura da Base também recupera reindexação órfã da Company (E4)."""
+    from app.knowledge.structured_indexing import reconcile_structured_indexes
+
+    reconcile_structured_indexes(db, company_id=company.id)
+
+
 def list_bases(
     db: Session, company: Company, *, include_archived: bool = False
 ) -> list[KnowledgeBase]:
+    _repair_orphan_reindex(db, company)
     return repository.list_by_company(
         db, company.id, include_archived=include_archived
     )
 
 
 def get(db: Session, company: Company, knowledge_base_id: uuid.UUID) -> KnowledgeBase:
+    _repair_orphan_reindex(db, company)
     return _get_owned(db, company, knowledge_base_id)
 
 
@@ -298,9 +306,10 @@ def _require_active_base(knowledge_base: KnowledgeBase) -> None:
         )
 
 
-def _bump_content_version(knowledge_base: KnowledgeBase) -> None:
-    knowledge_base.content_version += 1
-    knowledge_base.structured_index_status = StructuredKnowledgeIndexStatus.PENDING
+def _bump_content_version(db: Session, knowledge_base: KnowledgeBase) -> None:
+    from app.knowledge.structured_indexing import bump_index_version
+
+    bump_index_version(db, knowledge_base)
 
 
 def _policy_out(item: Knowledge, policy: CustomerPolicy) -> PolicyOut:
@@ -357,7 +366,7 @@ def create_policy(
         category=data.category,
         priority=data.priority,
     )
-    _bump_content_version(knowledge_base)
+    _bump_content_version(db, knowledge_base)
     db.add(policy)
     db.add(knowledge_base)
     db.commit()
@@ -418,7 +427,7 @@ def update_policy(
             changed = True
     if changed:
         item.updated_at = datetime.now(UTC)
-        _bump_content_version(knowledge_base)
+        _bump_content_version(db, knowledge_base)
         db.add(item)
         db.add(policy)
         db.add(knowledge_base)
@@ -451,7 +460,7 @@ def create_faq(
         question=data.question,
         answer=data.answer,
     )
-    _bump_content_version(knowledge_base)
+    _bump_content_version(db, knowledge_base)
     db.add(faq)
     db.add(knowledge_base)
     db.commit()
@@ -512,7 +521,7 @@ def update_faq(
             changed = True
     if changed:
         item.updated_at = datetime.now(UTC)
-        _bump_content_version(knowledge_base)
+        _bump_content_version(db, knowledge_base)
         db.add(item)
         db.add(faq)
         db.add(knowledge_base)
@@ -609,7 +618,7 @@ def create_product(
     db.add(catalog)
     db.flush()
     product = ProductDetails(knowledge_id=item.id, sku=data.sku, unit=data.unit)
-    _bump_content_version(knowledge_base)
+    _bump_content_version(db, knowledge_base)
     db.add_all([product, knowledge_base])
     _commit_catalog(db, data.name)
     db.refresh(item)
@@ -721,7 +730,7 @@ def update_product(
             changed = True
     if changed:
         item.updated_at = datetime.now(UTC)
-        _bump_content_version(knowledge_base)
+        _bump_content_version(db, knowledge_base)
         db.add_all([item, catalog, product, knowledge_base])
         _commit_catalog(db, item.name or "")
         db.refresh(item)
@@ -759,7 +768,7 @@ def create_service(
         duration_minutes=data.duration_minutes,
         requires_scheduling=data.requires_scheduling,
     )
-    _bump_content_version(knowledge_base)
+    _bump_content_version(db, knowledge_base)
     db.add_all([details, knowledge_base])
     _commit_catalog(db, data.name)
     db.refresh(item)
@@ -836,7 +845,7 @@ def update_service(
             changed = True
     if changed:
         item.updated_at = datetime.now(UTC)
-        _bump_content_version(knowledge_base)
+        _bump_content_version(db, knowledge_base)
         db.add_all([item, catalog, details, knowledge_base])
         _commit_catalog(db, item.name or "")
         db.refresh(item)

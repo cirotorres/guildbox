@@ -6,12 +6,13 @@ também sobre esses itens, sem transformar tudo em arquivo/documento.
 """
 
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.ai.provider import EmbeddingProvider, build_embedding_provider
@@ -34,6 +35,12 @@ from app.knowledge.models import (
     StructuredKnowledgeIndexStatus,
     StructuredSourceKind,
 )
+
+logger = logging.getLogger(__name__)
+
+# `db.info[...]`: Bases que pediram reindexação nesta sessão (uma por id).
+REINDEX_INFO_KEY = "reindex_base_ids"
+_INDEX_ERROR_MAX_CHARACTERS = 1000
 
 
 class StructuredKnowledgeIndexUnavailableError(DomainError):
@@ -72,15 +79,15 @@ def _content_hash(content: str) -> str:
 
 
 def _drafts_for_base(
-    db: Session, company: Company, knowledge_base_id: uuid.UUID
+    db: Session, company: Company, knowledge_base_id: uuid.UUID, *, lock: bool = True
 ) -> tuple[KnowledgeBase, list[StructuredKnowledgeDraft]]:
-    base = db.scalar(
-        select(KnowledgeBase).where(
-            KnowledgeBase.id == knowledge_base_id,
-            KnowledgeBase.company_id == company.id,
-            KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
-        ).with_for_update()
+    stmt = select(KnowledgeBase).where(
+        KnowledgeBase.id == knowledge_base_id,
+        KnowledgeBase.company_id == company.id,
+        KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
     )
+    # O job lê sem lock: segurar a Base durante o embedding travaria edições.
+    base = db.scalar(stmt.with_for_update() if lock else stmt)
     if base is None:
         raise NotFoundError("Base de Conhecimento não encontrada ou arquivada.")
 
@@ -230,7 +237,7 @@ def _profile_drafts(
 
 
 def _mark_index_failed(
-    db: Session, company: Company, knowledge_base_id: uuid.UUID
+    db: Session, company: Company, knowledge_base_id: uuid.UUID, error: str
 ) -> None:
     base = db.scalar(
         select(KnowledgeBase).where(
@@ -241,46 +248,36 @@ def _mark_index_failed(
     if base is None:
         return
     base.structured_index_status = StructuredKnowledgeIndexStatus.FAILED
+    base.structured_index_error = error[:_INDEX_ERROR_MAX_CHARACTERS]
+    base.structured_index_started_at = None
     db.add(base)
     db.commit()
 
 
-def index_structured_knowledge_base(
-    db: Session, company: Company, knowledge_base_id: uuid.UUID
-) -> StructuredKnowledgeIndexResult:
-    """Recria os embeddings de uma Base estruturada.
-
-    A recriação completa é intencional no MVP: deixa o comando idempotente,
-    simples de auditar e evita inconsistência quando políticas/FAQ/catálogo mudam.
-    """
-
-    base, drafts = _drafts_for_base(db, company, knowledge_base_id)
+def _rebuild_embeddings(
+    db: Session, company: Company, base: KnowledgeBase, drafts: list[StructuredKnowledgeDraft]
+) -> tuple[int, datetime]:
+    """Apaga e recria os embeddings da Base, sem tocar no status; não comita."""
     settings = get_settings()
     provider = get_embedding_provider()
     batch_size = settings.embedding_batch_size
     now = datetime.now(UTC)
-
     deleted = db.execute(
         delete(StructuredKnowledgeEmbedding).where(
             StructuredKnowledgeEmbedding.company_id == company.id,
-            StructuredKnowledgeEmbedding.knowledge_base_id == knowledge_base_id,
+            StructuredKnowledgeEmbedding.knowledge_base_id == base.id,
         )
     ).rowcount or 0
-
     for start in range(0, len(drafts), batch_size):
         batch = drafts[start : start + batch_size]
         try:
             vectors = provider.embed([item.content for item in batch])
         except Exception as exc:
-            db.rollback()
-            _mark_index_failed(db, company, knowledge_base_id)
             raise StructuredKnowledgeIndexUnavailableError(
-                "Não foi possível gerar embeddings para a base estruturada."
+                f"Não foi possível gerar embeddings para a base estruturada: {exc}"
             ) from exc
         for draft, vector in zip(batch, vectors, strict=True):
             if len(vector) != settings.embedding_dimensions:
-                db.rollback()
-                _mark_index_failed(db, company, knowledge_base_id)
                 raise StructuredKnowledgeIndexUnavailableError(
                     "O embedding retornado possui dimensão incompatível."
                 )
@@ -299,10 +296,201 @@ def index_structured_knowledge_base(
                     indexed_at=now,
                 )
             )
+    return deleted, now
 
+
+def index_structured_knowledge_base(
+    db: Session, company: Company, knowledge_base_id: uuid.UUID
+) -> StructuredKnowledgeIndexResult:
+    """Recria os embeddings de uma Base de forma síncrona (modo manual e scripts).
+
+    A recriação completa é intencional no MVP: deixa o comando idempotente,
+    simples de auditar e evita inconsistência quando políticas/FAQ/catálogo mudam.
+    """
+    base, drafts = _drafts_for_base(db, company, knowledge_base_id)
+    try:
+        deleted, now = _rebuild_embeddings(db, company, base, drafts)
+    except StructuredKnowledgeIndexUnavailableError as exc:
+        db.rollback()
+        _mark_index_failed(db, company, knowledge_base_id, exc.message)
+        raise
     base.structured_index_status = StructuredKnowledgeIndexStatus.READY
     base.structured_index_version = base.content_version
     base.structured_indexed_at = now
+    base.structured_index_error = None
+    base.structured_index_started_at = None
     db.add(base)
     db.commit()
     return StructuredKnowledgeIndexResult(indexed=len(drafts), deleted=deleted)
+
+
+# --- Reindexação automática (spec 0007 §2) ---------------------------------
+
+
+def request_reindex(db: Session, knowledge_base: KnowledgeBase) -> None:
+    """Marca a Base para reindexar; o envio ao worker acontece uma vez por sessão.
+
+    Com a reindexação automática desligada, mantém o modo manual (`pending`).
+    O chamador é quem comita.
+    """
+    if not get_settings().structured_index_auto_enabled:
+        knowledge_base.structured_index_status = StructuredKnowledgeIndexStatus.PENDING
+        return
+    knowledge_base.structured_index_status = StructuredKnowledgeIndexStatus.QUEUED
+    knowledge_base.structured_index_requested_at = datetime.now(UTC)
+    db.info.setdefault(REINDEX_INFO_KEY, set()).add(knowledge_base.id)
+
+
+def bump_index_version(db: Session, knowledge_base: KnowledgeBase) -> None:
+    """O conteúdo indexável da Base mudou: nova versão e pedido de reindexação."""
+    knowledge_base.content_version += 1
+    request_reindex(db, knowledge_base)
+
+
+def dispatch_reindex(knowledge_base_id: uuid.UUID) -> bool:
+    """Envia o job; falha do broker não derruba quem chamou (a E4 recupera)."""
+    from app.workers.tasks import index_structured_knowledge_base
+
+    try:
+        index_structured_knowledge_base.send(str(knowledge_base_id))
+    except Exception:
+        logger.warning(
+            "Falha ao enfileirar reindexação da Base %s; a recuperação reenvia.",
+            knowledge_base_id,
+            exc_info=True,
+        )
+        return False
+    return True
+
+
+def enqueue_pending_reindex(db: Session) -> int:
+    """Envia um job por Base pedida nesta sessão e limpa o pedido."""
+    base_ids = db.info.pop(REINDEX_INFO_KEY, set())
+    for base_id in sorted(base_ids, key=str):
+        dispatch_reindex(base_id)
+    return len(base_ids)
+
+
+def index_structured_knowledge_base_by_id(knowledge_base_id: uuid.UUID) -> bool:
+    """Executa um job de reindexação; devolve True se gerou embeddings.
+
+    Debounce: só trabalha com a Base `queued` e versão ainda não indexada.
+    A versão gravada é a lida no início; se o conteúdo avançou durante o
+    embedding, a Base volta para `queued` e um novo job é enviado.
+    """
+    from app.core.database import SessionLocal
+
+    with SessionLocal() as db:
+        base = db.scalar(
+            select(KnowledgeBase).where(KnowledgeBase.id == knowledge_base_id).with_for_update()
+        )
+        if base is None or base.status != KnowledgeBaseStatus.ACTIVE:
+            return False
+        if base.structured_index_status != StructuredKnowledgeIndexStatus.QUEUED:
+            return False
+        if base.structured_index_version == base.content_version:
+            base.structured_index_status = StructuredKnowledgeIndexStatus.READY
+            base.structured_index_error = None
+            db.commit()
+            return False
+        version = base.content_version
+        base.structured_index_status = StructuredKnowledgeIndexStatus.INDEXING
+        base.structured_index_started_at = datetime.now(UTC)
+        db.commit()
+
+        company = db.get(Company, base.company_id)
+        try:
+            base, drafts = _drafts_for_base(db, company, knowledge_base_id, lock=False)
+            _deleted, now = _rebuild_embeddings(db, company, base, drafts)
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            message = exc.message if isinstance(exc, DomainError) else str(exc)
+            _mark_index_failed(db, company, knowledge_base_id, message)
+            return False
+
+        base = db.scalar(
+            select(KnowledgeBase).where(KnowledgeBase.id == knowledge_base_id).with_for_update()
+        )
+        base.structured_index_version = version
+        base.structured_indexed_at = now
+        base.structured_index_error = None
+        base.structured_index_started_at = None
+        requeue = base.content_version != version
+        if requeue:
+            base.structured_index_status = StructuredKnowledgeIndexStatus.QUEUED
+            base.structured_index_requested_at = datetime.now(UTC)
+        else:
+            base.structured_index_status = StructuredKnowledgeIndexStatus.READY
+        db.commit()
+    if requeue:
+        dispatch_reindex(knowledge_base_id)
+    return True
+
+
+def reconcile_structured_indexes(
+    db: Session,
+    *,
+    company_id: uuid.UUID | None = None,
+    now: datetime | None = None,
+    limit: int = 50,
+) -> int:
+    """Recupera reindexações órfãs (emenda E4); limitada e idempotente.
+
+    - `queued` sem andar além da carência (envio perdido ou falha entre gravar o
+      estado e enfileirar) é reenviada;
+    - `indexing` parada além do limite (worker interrompido) volta para `queued`.
+
+    Reenviar é seguro: o job descarta Bases fora de `queued` ou já indexadas.
+    Com a reindexação automática desligada, órfãos voltam ao modo manual.
+    """
+    settings = get_settings()
+    now = now or datetime.now(UTC)
+    grace = now - timedelta(seconds=settings.structured_index_queued_grace_seconds)
+    stale = now - timedelta(seconds=settings.structured_index_indexing_stale_seconds)
+    stmt = (
+        select(KnowledgeBase)
+        .where(
+            KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
+            or_(
+                and_(
+                    KnowledgeBase.structured_index_status == StructuredKnowledgeIndexStatus.QUEUED,
+                    or_(
+                        KnowledgeBase.structured_index_requested_at.is_(None),
+                        KnowledgeBase.structured_index_requested_at < grace,
+                    ),
+                ),
+                and_(
+                    KnowledgeBase.structured_index_status
+                    == StructuredKnowledgeIndexStatus.INDEXING,
+                    or_(
+                        KnowledgeBase.structured_index_started_at.is_(None),
+                        KnowledgeBase.structured_index_started_at < stale,
+                    ),
+                ),
+            ),
+        )
+        .order_by(KnowledgeBase.structured_index_requested_at.asc().nulls_first())
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    if company_id is not None:
+        stmt = stmt.where(KnowledgeBase.company_id == company_id)
+    bases = list(db.scalars(stmt))
+    if not bases:
+        db.rollback()
+        return 0
+    auto = settings.structured_index_auto_enabled
+    for base in bases:
+        base.structured_index_started_at = None
+        if auto:
+            base.structured_index_status = StructuredKnowledgeIndexStatus.QUEUED
+            base.structured_index_requested_at = now
+        else:
+            base.structured_index_status = StructuredKnowledgeIndexStatus.PENDING
+    ids = [base.id for base in bases]
+    db.commit()
+    if auto:
+        for base_id in ids:
+            dispatch_reindex(base_id)
+    return len(ids)

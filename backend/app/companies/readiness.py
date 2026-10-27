@@ -286,6 +286,10 @@ def _knowledge_step(db: Session, company: Company) -> ReadinessStep:
 
 
 def compute_readiness(db: Session, company: Company) -> Readiness:
+    # A Home lê a prontidão: também recupera reindexação órfã da Company (E4).
+    from app.knowledge.structured_indexing import reconcile_structured_indexes
+
+    reconcile_structured_indexes(db, company_id=company.id)
     profile = db.get(CompanyProfile, company.id)
     primary_id = db.scalar(
         select(KnowledgeBase.id).where(

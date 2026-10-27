@@ -8,7 +8,8 @@ from app.channels.gateway import reconcile_pending_delivery_events
 from app.conversations.outbox import drain_due_jobs, execute_job_by_id
 from app.documents.indexing import index_document_by_id
 from app.documents.processing import process_document_by_id
-from app.workers.broker import broker as _broker  # noqa: F401
+from app.knowledge import structured_indexing
+from app.workers.broker import broker
 
 
 @dramatiq.actor(max_retries=0, time_limit=120_000)
@@ -39,3 +40,35 @@ def drain_conversation_outbox() -> None:
 def reconcile_channel_delivery_events() -> None:
     """Reconcilia confirmações que chegaram antes da Message correspondente."""
     reconcile_pending_delivery_events()
+
+
+@dramatiq.actor(max_retries=0, time_limit=600_000)
+def index_structured_knowledge_base(knowledge_base_id: str) -> None:
+    """Reindexa uma Base `queued`; ao terminar, varre órfãos (E4)."""
+    try:
+        structured_indexing.index_structured_knowledge_base_by_id(uuid.UUID(knowledge_base_id))
+    finally:
+        _sweep_orphan_reindex()
+
+
+@dramatiq.actor(max_retries=0, time_limit=120_000)
+def reconcile_structured_indexes() -> None:
+    """Varredura limitada de reindexações órfãs de todas as Companies (E4)."""
+    _sweep_orphan_reindex()
+
+
+def _sweep_orphan_reindex() -> None:
+    from app.core.database import SessionLocal
+
+    with SessionLocal() as db:
+        structured_indexing.reconcile_structured_indexes(db)
+
+
+class StructuredIndexRecovery(dramatiq.Middleware):
+    """Ao subir o worker, dispara uma varredura de reindexações órfãs (E4)."""
+
+    def after_worker_boot(self, broker, worker) -> None:
+        reconcile_structured_indexes.send()
+
+
+broker.add_middleware(StructuredIndexRecovery())
