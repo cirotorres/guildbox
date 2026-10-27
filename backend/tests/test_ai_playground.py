@@ -767,3 +767,45 @@ def test_model_answer_leaking_never_promise_offers_human(client, monkeypatch) ->
     assert body["warnings"] == ["instruction_leak"]
     assert "quer que eu chame um atendente humano" in body["answer"].casefold()
     assert "mesmo dia" not in body["answer"]
+
+
+def test_catalog_lookup_endpoint_validates_and_isolates(client) -> None:
+    token = _signup(client)["access_token"]
+    base, agent = _base_agent(client, token)
+    for name, category, amount in (
+        ("Barba completa", "Barba", "35.00"),
+        ("Corte clássico", "Corte", "45.00"),
+    ):
+        client.post(
+            f"/api/v1/knowledge/bases/{base['id']}/services",
+            json={"name": name, "category": category, "price_mode": "fixed",
+                  "price_amount": amount, "currency": "BRL", "availability": "available",
+                  "duration_minutes": 30},
+            headers=_auth(token),
+        )
+    url = f"/api/v1/ai/agents/{agent['id']}/catalog-lookup"
+
+    response = client.post(
+        url, json={"text": "barba", "sort": "relevance", "limit": 5}, headers=_auth(token)
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["name"] for item in body] == ["Barba completa"]
+    assert body[0]["price_amount"] == "35.00"
+    assert body[0]["duration_minutes"] == 30
+    assert body[0]["kind"] == "service"
+    assert "score" in body[0]
+
+    by_price = client.post(
+        url, json={"sort": "price_desc", "limit": 1}, headers=_auth(token)
+    ).json()
+    assert [item["name"] for item in by_price] == ["Corte clássico"]
+    assert client.post(url, json={"text": "barba", "limit": 21}, headers=_auth(token)
+                       ).status_code == 422
+    assert client.post(url, json={"text": "barba"}, headers=_auth(token)).status_code == 422
+    assert client.post(url, json={"limit": 0}, headers=_auth(token)).status_code == 422
+
+    other = _signup(client, "other@example.com", "Loja B")
+    assert client.post(
+        url, json={"text": "barba", "limit": 5}, headers=_auth(other["access_token"])
+    ).status_code == 404

@@ -1,7 +1,9 @@
 """Contratos públicos do retrieval técnico e do Playground."""
 
 import uuid
+from decimal import Decimal
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -79,3 +81,35 @@ class AIEngineResult(BaseModel):
 class PlaygroundResponse(AIEngineResult):
     persisted: bool = False
     channel_message_sent: bool = False
+
+
+class CatalogLookupRequest(BaseModel):
+    """Mesmos campos de `CatalogLookupQuery`; `limit` é obrigatório em 1..20."""
+
+    text: str | None = Field(default=None, max_length=300)
+    kind: Literal["product", "service"] | None = None
+    category: str | None = Field(default=None, max_length=255)
+    max_price: Decimal | None = Field(default=None, ge=0)
+    min_price: Decimal | None = Field(default=None, ge=0)
+    sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
+    limit: int = Field(ge=1, le=20)
+    only_available: bool = False
+
+
+class CatalogLookupItemOut(BaseModel):
+    knowledge_id: uuid.UUID
+    knowledge_base_id: uuid.UUID
+    kind: str
+    name: str
+    description: str | None
+    category: str | None
+    price_mode: str
+    price_amount: Decimal | None
+    currency: str
+    availability: str
+    notes: str | None
+    duration_minutes: int | None
+    requires_scheduling: bool | None
+    sku: str | None
+    unit: str | None
+    score: float
