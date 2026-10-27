@@ -35,8 +35,10 @@ def test_routing_and_provider_settings_are_pinned_for_tests() -> None:
     assert settings.ollama_embedding_base_url == "http://ollama.test"
     assert settings.intent_classifier_enabled is False
     assert settings.intent_embeddings_enabled is False
-    assert settings.appointment_extractor_enabled is False
-    assert settings.scheduling_engine_version == "v1"
+    assert settings.agent_router == "llm"
+    assert settings.agent_router_base_url == ""
+    assert settings.agent_router_api_key == ""
+    assert settings.agent_router_think == ""
     assert settings.channel_delivery_mode == "disabled"
     assert settings.plan_limits_enabled is False
     assert settings.zernio_send_enabled is False

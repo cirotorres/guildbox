@@ -12,7 +12,6 @@ def test_available_services_reads_catalog_via_lookup_without_truncating(
     from app.agents.models import Agent
     from app.companies.models import Company
     from app.knowledge import catalog_lookup
-    from app.scheduling import core as scheduling_core
 
     token = client.post(
         "/api/v1/auth/signup",
@@ -56,12 +55,9 @@ def test_available_services_reads_catalog_via_lookup_without_truncating(
     agent = db_session.get(Agent, agent_data["id"])
     company = db_session.get(Company, agent.company_id)
     context = SimpleNamespace(db=db_session, company=company, agent=agent)
-    before = [
-        knowledge.name
-        for knowledge, _catalog, _details in scheduling_core.list_schedulable_services_for_agent(
-            db_session, company, agent
-        )
-    ]
+    # Mesmo conjunto da consulta antiga da V2 (removida com a V1 na 0009):
+    # agendável, com duração e não indisponível, em ordem de nome.
+    before = sorted([f"Serviço {index:02d}" for index in range(25)] + ["Sob consulta"])
     calls = []
     original_lookup = catalog_lookup.lookup
     monkeypatch.setattr(
@@ -82,7 +78,9 @@ def test_available_services_reads_catalog_via_lookup_without_truncating(
     first = next(item for item in services if item["name"] == "Serviço 00")
     assert first["price_amount"] == "40.00" and first["duration_minutes"] == 30
     on_request = next(item for item in services if item["name"] == "Sob consulta")
-    assert runtime_scheduling.format_price(
+    from app.knowledge.pricing import format_price
+
+    assert format_price(
         on_request["price_mode"], on_request["price_amount"], on_request["currency"]
     ) == "sob consulta"
     assert not hasattr(runtime_scheduling, "_format_service_price")

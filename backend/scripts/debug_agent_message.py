@@ -22,7 +22,6 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.knowledge import catalog_lookup
 from app.knowledge.pricing import format_price
-from app.scheduling import policy as scheduling_policy
 
 
 def debug(email: str, message: str, agent_name: str | None, use_planner: bool = False) -> None:
@@ -119,10 +118,6 @@ def debug(email: str, message: str, agent_name: str | None, use_planner: bool = 
                     exclude={"route", "confidence", "reason"}, exclude_none=True
                 )
                 print(f"- campos: {extracted}")
-        print()
-        print("Agenda")
-        print(f"- info sobre agenda: {scheduling_policy.is_scheduling_info_only(message)}")
-        print(f"- operação de agenda: {scheduling_policy.looks_like_scheduling_request(message)}")
         print()
         print("Resposta instantânea")
         print(f"- {'sim' if instant else 'não'}")

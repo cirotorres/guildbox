@@ -65,16 +65,6 @@ class Settings(BaseSettings):
     intent_embeddings_margin: float = Field(default=0.05, ge=0.0, le=1.0)
     intent_decision_min_score: float = Field(default=0.70, ge=0.0, le=1.0)
     intent_decision_margin: float = Field(default=0.04, ge=0.0, le=1.0)
-    appointment_extractor_enabled: bool = False
-    appointment_extractor_provider: str = "ollama"
-    appointment_extractor_model: str = "qwen3.5:4b"
-    appointment_extractor_base_url: str = ""
-    appointment_extractor_api_key: str = ""
-    appointment_extractor_timeout_seconds: float = Field(default=5.0, ge=1.0, le=30.0)
-    appointment_extractor_confidence_threshold: float = Field(
-        default=0.70, ge=0.0, le=1.0
-    )
-    scheduling_engine_version: Literal["v1", "v2"] = "v1"
     scheduling_agent_v2_provider: str = "ollama"
     scheduling_agent_v2_model: str = "qwen3.5:4b"
     scheduling_agent_v2_base_url: str = ""

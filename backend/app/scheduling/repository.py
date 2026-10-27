@@ -16,8 +16,6 @@ from app.knowledge.models import (
 )
 from app.scheduling.models import (
     Appointment,
-    AppointmentDraft,
-    AppointmentDraftStatus,
     AppointmentItem,
     AvailabilityBlock,
     AvailabilityRule,
@@ -176,89 +174,6 @@ def list_schedulable_services(
         .order_by(Knowledge.name)
     )
     return list(db.execute(stmt).tuples())
-
-
-def list_schedulable_services_for_agent(
-    db: Session, company_id: uuid.UUID, agent_id: uuid.UUID
-) -> list[tuple[Knowledge, CatalogItem, ServiceDetails]]:
-    from app.knowledge.models import KnowledgeBase, agent_knowledge_bases
-
-    base_join = (
-        (agent_knowledge_bases.c.knowledge_base_id == KnowledgeBase.id)
-        & (agent_knowledge_bases.c.company_id == company_id)
-    )
-    stmt = (
-        select(Knowledge, CatalogItem, ServiceDetails)
-        .join(KnowledgeBase, KnowledgeBase.id == Knowledge.knowledge_base_id)
-        .join(agent_knowledge_bases, base_join)
-        .join(CatalogItem, CatalogItem.knowledge_id == Knowledge.id)
-        .join(ServiceDetails, ServiceDetails.knowledge_id == Knowledge.id)
-        .where(
-            agent_knowledge_bases.c.agent_id == agent_id,
-            Knowledge.company_id == company_id,
-            Knowledge.kind == KnowledgeKind.SERVICE,
-            Knowledge.status == KnowledgeStatus.ACTIVE,
-            CatalogItem.availability != AvailabilityStatus.UNAVAILABLE,
-            ServiceDetails.requires_scheduling.is_(True),
-            ServiceDetails.duration_minutes.is_not(None),
-        )
-        .order_by(Knowledge.name)
-    )
-    return list(db.execute(stmt).tuples())
-
-
-def deduplicate_schedulable_services_by_name(
-    db: Session,
-    company_id: uuid.UUID,
-    services: list[tuple[Knowledge, CatalogItem, ServiceDetails]],
-) -> list[tuple[Knowledge, CatalogItem, ServiceDetails]]:
-    """Remove nomes duplicados preferindo o item com maior cobertura operacional.
-
-    No MVP é comum o demo ter duas bases associadas ao Agent, por exemplo
-    `Agenda Demo GuildBox` e `Barbearia Vintage Demo`, ambas com "Barba
-    completa". Para conversa, nomes duplicados confundem a escolha do cliente;
-    então mantemos uma opção por nome e preferimos a que possui mais
-    profissionais vinculados.
-    """
-    selected: dict[str, tuple[Knowledge, CatalogItem, ServiceDetails]] = {}
-    selected_scores: dict[str, tuple[int, str]] = {}
-    for service in services:
-        knowledge, _, _ = service
-        normalized_name = (knowledge.name or "").casefold().strip()
-        if not normalized_name:
-            normalized_name = str(knowledge.id)
-        professionals_count = len(
-            list_professionals_for_service(db, company_id, knowledge.id)
-        )
-        score = (professionals_count, knowledge.created_at.isoformat())
-        if normalized_name not in selected or score > selected_scores[normalized_name]:
-            selected[normalized_name] = service
-            selected_scores[normalized_name] = score
-    return sorted(
-        selected.values(),
-        key=lambda row: ((row[0].name or "").casefold(), str(row[0].id)),
-    )
-
-
-def get_active_draft_for_conversation(
-    db: Session, company_id: uuid.UUID, conversation_id: uuid.UUID
-) -> AppointmentDraft | None:
-    return db.scalar(
-        select(AppointmentDraft)
-        .where(
-            AppointmentDraft.company_id == company_id,
-            AppointmentDraft.conversation_id == conversation_id,
-            AppointmentDraft.status.in_(
-                [
-                    AppointmentDraftStatus.COLLECTING,
-                    AppointmentDraftStatus.AWAITING_SLOT,
-                    AppointmentDraftStatus.AWAITING_CONFIRMATION,
-                ]
-            ),
-        )
-        .order_by(AppointmentDraft.created_at.desc())
-        .limit(1)
-    )
 
 
 def list_professionals(

@@ -14,7 +14,6 @@ from app.agent_runtime.capabilities import (
     AgentTurnResult,
 )
 from app.agent_runtime.guardrails import is_explicit_human_request
-from app.agent_runtime.intents import AgentIntent
 from app.agent_runtime.planner import (
     PlannerDecision,
     PlannerInput,
@@ -36,12 +35,6 @@ from app.knowledge import catalog_lookup
 from app.scheduling.agent_v2 import sessions as scheduling_agent_sessions
 
 _HISTORY_ROLES = {"customer": "user", "agent": "assistant", "user": "assistant"}
-_INTENT_BY_OPERATION = {
-    "create": AgentIntent.APPOINTMENT_CREATE_REQUEST,
-    "status": AgentIntent.APPOINTMENT_STATUS_QUESTION,
-    "cancel": AgentIntent.APPOINTMENT_STATUS_QUESTION,
-    "info": AgentIntent.APPOINTMENT_INFO_QUESTION,
-}
 
 
 def run_agent_turn(
@@ -142,7 +135,6 @@ def _run_llm_router_turn(
         inbound_message=inbound_message,
         agent=agent,
         history=history,
-        intent=_intent_for_decision(decision),
         planner=decision,
     )
     result = _execute_route(context, decision, human_offer_pending=human_offer_pending)
@@ -204,7 +196,6 @@ def _run_tools_turn(
         inbound_message=inbound_message,
         agent=agent,
         history=history,
-        intent=AgentIntent.GENERAL,
     )
     toolbox = tools.ToolSession(context, human_offer_pending=human_offer_pending)
     state = (
@@ -473,18 +464,6 @@ def _memory_summary(session) -> str | None:
     if memory.selected_slot:
         parts.append("horário escolhido aguardando confirmação")
     return "; ".join(parts) or None
-
-
-def _intent_for_decision(decision: PlannerDecision) -> AgentIntent:
-    """Compatibilidade com a V2, que ainda lê `context.intent` (sai na 0009)."""
-    if decision.route == PlannerRoute.SCHEDULING:
-        operation = (
-            decision.scheduling_signal.operation if decision.scheduling_signal else "create"
-        )
-        return _INTENT_BY_OPERATION[operation]
-    if decision.route in (PlannerRoute.ANSWER, PlannerRoute.CATALOG):
-        return AgentIntent.BUSINESS_INFO_QUESTION
-    return AgentIntent.GENERAL
 
 
 def _handoff(warnings: list[str]) -> AgentTurnResult:

@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Protocol
 
 from sqlalchemy.orm import Session
 
-from app.agent_runtime.intents import AgentIntent
 from app.agents.models import Agent
 from app.companies.models import Company
 from app.conversations.models import Conversation, Customer, Message
@@ -47,7 +46,6 @@ class AgentTurnContext:
     inbound_message: Message
     agent: Agent
     history: list[dict[str, str]]
-    intent: AgentIntent
     # Decisão do planner quando AGENT_ROUTER=llm (spec 0008); None no determinístico.
     planner: "PlannerDecision | None" = None
 

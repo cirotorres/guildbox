@@ -14,19 +14,15 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
+from app.agent_runtime import replies
 from app.agent_runtime.capabilities import (
     AgentCapabilityKind,
     AgentTurnContext,
     AgentTurnKind,
     AgentTurnResult,
 )
-from app.agent_runtime.intents import AgentIntent
-from app.core.config import get_settings
 from app.knowledge import catalog_lookup
 from app.knowledge.models import AvailabilityStatus, Knowledge
-from app.knowledge.pricing import format_price
-from app.scheduling import core as scheduling_core
-from app.scheduling import policy as scheduling_policy
 from app.scheduling import repository as scheduling_repository
 from app.scheduling import slots as scheduling_slots
 from app.scheduling.agent_v2 import sessions as scheduling_agent_sessions
@@ -46,140 +42,19 @@ from app.scheduling.agent_v2.types import (
 )
 
 
-class AppointmentCapability:
-    kind = AgentCapabilityKind.APPOINTMENT
-
-    def handle(self, context: AgentTurnContext) -> AgentTurnResult | None:
-        has_active_draft = scheduling_core.has_active_draft(
-            context.db,
-            context.company,
-            context.conversation,
-        )
-        if (
-            context.intent == AgentIntent.BUSINESS_INFO_QUESTION
-            and not has_active_draft
-        ):
-            return None
-        if scheduling_policy.is_scheduling_info_only(context.inbound_message.content):
-            return None
-
-        looks_like_scheduling = scheduling_core.looks_like_scheduling_request(
-            context.inbound_message.content
-        )
-        if not context.agent.appointments_enabled:
-            if (
-                context.intent != AgentIntent.APPOINTMENT_CREATE_REQUEST
-                and not looks_like_scheduling
-            ):
-                return None
-            return AgentTurnResult(
-                kind=AgentTurnKind.WAITING_HUMAN,
-                answer=scheduling_policy.APPOINTMENT_DISABLED_MESSAGE,
-                needs_human=True,
-                capability=self.kind,
-                warnings=["appointment_disabled"],
-            )
-
-        result = scheduling_core.handle_conversation_message(
-            context.db,
-            context.company,
-            customer=context.customer,
-            conversation_obj=context.conversation,
-            inbound_message=context.inbound_message,
-            agent=context.agent,
-            intent=context.intent,
-        )
-        if result is None:
-            if (
-                context.intent == AgentIntent.APPOINTMENT_CREATE_REQUEST
-                or looks_like_scheduling
-            ):
-                return AgentTurnResult(
-                    kind=AgentTurnKind.APPOINTMENT_RESPONSE,
-                    answer=scheduling_policy.APPOINTMENT_CAPABILITY_GUARDRAIL_MESSAGE,
-                    needs_human=False,
-                    capability=self.kind,
-                    warnings=["appointment_guardrail"],
-                )
-            return None
-
-        return AgentTurnResult(
-            kind=(
-                AgentTurnKind.WAITING_HUMAN
-                if result.needs_human
-                else AgentTurnKind.APPOINTMENT_RESPONSE
-            ),
-            answer=result.answer,
-            needs_human=result.needs_human,
-            capability=self.kind,
-            warnings=result.warnings or [],
-        )
-
-
 class AppointmentCapabilityV2:
     """Capability de agenda usando o especialista conversacional V2."""
 
     kind = AgentCapabilityKind.APPOINTMENT
 
     def handle(self, context: AgentTurnContext) -> AgentTurnResult | None:
-        if context.planner is not None:
-            return self._handle_planned(context)
-        active_session = scheduling_agent_sessions.get_active(
-            context.db,
-            context.company,
-            context.conversation,
-        )
-        if (
-            context.intent == AgentIntent.BUSINESS_INFO_QUESTION
-            and active_session is None
-        ):
+        """Rota `scheduling` decidida pelo planner (ou `open_scheduling` nas tools).
+
+        Sem decisão do planner a agenda não age: a V2 não tem detectores de
+        entrada (removidos na 0009).
+        """
+        if context.planner is None:
             return None
-        if (
-            scheduling_policy.is_scheduling_info_only(context.inbound_message.content)
-            and active_session is None
-        ):
-            return None
-
-        looks_like_scheduling = scheduling_core.looks_like_scheduling_request(
-            context.inbound_message.content
-        )
-        wants_real_appointment_cancel = _is_real_appointment_cancel_request(
-            context.inbound_message.content
-        )
-        wants_appointment_status = _is_appointment_status_request(
-            context.inbound_message.content,
-            context.intent,
-        )
-        if not context.agent.appointments_enabled:
-            if (
-                active_session is None
-                and context.intent != AgentIntent.APPOINTMENT_CREATE_REQUEST
-                and not looks_like_scheduling
-                and not wants_real_appointment_cancel
-                and not wants_appointment_status
-            ):
-                return None
-            return AgentTurnResult(
-                kind=AgentTurnKind.WAITING_HUMAN,
-                answer=scheduling_policy.APPOINTMENT_DISABLED_MESSAGE,
-                needs_human=True,
-                capability=self.kind,
-                warnings=["appointment_disabled"],
-            )
-
-        if (
-            active_session is None
-            and context.intent != AgentIntent.APPOINTMENT_CREATE_REQUEST
-            and not looks_like_scheduling
-            and not wants_real_appointment_cancel
-            and not wants_appointment_status
-        ):
-            return None
-
-        return self._run_session(context, active_session)
-
-    def _handle_planned(self, context: AgentTurnContext) -> AgentTurnResult | None:
-        """Rota `scheduling` decidida pelo planner (spec 0008): sem detectores de entrada."""
         signal = context.planner.scheduling_signal
         operation = signal.operation if signal is not None else "create"
         if operation == "info":
@@ -187,7 +62,7 @@ class AppointmentCapabilityV2:
         if not context.agent.appointments_enabled:
             return AgentTurnResult(
                 kind=AgentTurnKind.WAITING_HUMAN,
-                answer=scheduling_policy.APPOINTMENT_DISABLED_MESSAGE,
+                answer=replies.APPOINTMENT_DISABLED_MESSAGE,
                 needs_human=True,
                 capability=self.kind,
                 warnings=["appointment_disabled"],
@@ -223,12 +98,6 @@ class AppointmentCapabilityV2:
                 available_services,
                 current_date=local_today,
             )
-        memory = _augment_memory_from_message(
-            memory,
-            context.inbound_message.content,
-            available_services,
-            current_date=local_today,
-        )
         cancellation = _try_handle_appointment_cancellation(
             context,
             active_session,
@@ -254,22 +123,7 @@ class AppointmentCapabilityV2:
         if slot_confirmation is not None:
             return slot_confirmation
 
-        catalog_answer = _try_answer_catalog_question(
-            context,
-            active_session,
-            memory,
-            available_services,
-        )
-        if catalog_answer is not None:
-            return catalog_answer
 
-        available_days_answer = _try_answer_available_days_question(
-            context,
-            active_session,
-            memory,
-        )
-        if available_days_answer is not None:
-            return available_days_answer
 
         decision = start_or_continue_scheduling_v2(
             SchedulingAgentInput(
@@ -431,118 +285,6 @@ def _try_confirm_selected_slot(
     )
 
 
-def _try_answer_catalog_question(
-    context: AgentTurnContext,
-    active_session,
-    memory: SchedulingAgentMemory,
-    services: list[dict],
-) -> AgentTurnResult | None:
-    if context.planner is not None or not _is_catalog_question(context.inbound_message.content):
-        return None
-    matched_service = _match_service(context.inbound_message.content, services)
-    if matched_service is None and memory.service_id:
-        matched_service = next(
-            (item for item in services if str(item.get("id")) == memory.service_id),
-            None,
-        )
-    if matched_service is None:
-        return None
-
-    updated_memory = SchedulingAgentMemory(
-        service_id=str(matched_service.get("id") or memory.service_id),
-        service_name=str(matched_service.get("name") or memory.service_name),
-        target_date=memory.target_date,
-        preferred_period=memory.preferred_period,
-        preferred_time=memory.preferred_time,
-        professional_name=memory.professional_name,
-        customer_name=memory.customer_name,
-        notes=memory.notes,
-        offered_slots=memory.offered_slots,
-        selected_slot=memory.selected_slot,
-        offered_appointments=memory.offered_appointments,
-        selected_appointment=memory.selected_appointment,
-        appointment_id=memory.appointment_id,
-        updated_at=memory.updated_at,
-    )
-    scheduling_agent_sessions.update_after_turn(
-        context.db,
-        active_session,
-        state=SchedulingAgentSessionState.COLLECTING,
-        memory=updated_memory,
-        last_message_id=context.inbound_message.id,
-    )
-    return AgentTurnResult(
-        kind=AgentTurnKind.APPOINTMENT_RESPONSE,
-        answer=_catalog_service_answer(matched_service, updated_memory),
-        needs_human=False,
-        capability=AgentCapabilityKind.APPOINTMENT,
-        warnings=["scheduling_v2_catalog_answer"],
-    )
-
-
-def _try_answer_available_days_question(
-    context: AgentTurnContext,
-    active_session,
-    memory: SchedulingAgentMemory,
-) -> AgentTurnResult | None:
-    if context.planner is not None or not _is_available_days_question(
-        context.inbound_message.content
-    ):
-        return None
-    service_id = _uuid_from_payload(memory.service_id)
-    if service_id is None:
-        return None
-
-    adapter = GuildBoxSchedulingAdapter(
-        context.db,
-        context.company,
-        customer=context.customer,
-        conversation=context.conversation,
-        owner_agent=context.agent,
-        confirmation_message=context.inbound_message,
-    )
-    local_timezone = _agent_timezone(context)
-    local_today = datetime.now(ZoneInfo(local_timezone)).date()
-    available_dates: list[date] = []
-    for offset in range(1, 15):
-        candidate_date = local_today + timedelta(days=offset)
-        try:
-            slots = adapter.list_slots(service_id, candidate_date, limit=20)
-        except Exception:
-            return None
-        if _filter_slots_by_period(slots, memory.preferred_period):
-            available_dates.append(candidate_date)
-        if len(available_dates) >= 5:
-            break
-
-    if not available_dates:
-        answer = (
-            "Não encontrei dias disponíveis nos próximos 14 dias para esse serviço. "
-            "Você quer tentar outro serviço ou chamar atendimento humano?"
-        )
-    else:
-        formatted_dates = ", ".join(item.strftime("%d/%m/%Y") for item in available_dates)
-        answer = (
-            f"Encontrei disponibilidade em: {formatted_dates}. "
-            "Qual desses dias você prefere?"
-        )
-
-    scheduling_agent_sessions.update_after_turn(
-        context.db,
-        active_session,
-        state=SchedulingAgentSessionState.COLLECTING,
-        memory=memory,
-        last_message_id=context.inbound_message.id,
-    )
-    return AgentTurnResult(
-        kind=AgentTurnKind.APPOINTMENT_RESPONSE,
-        answer=answer,
-        needs_human=False,
-        capability=AgentCapabilityKind.APPOINTMENT,
-        warnings=["scheduling_v2_available_days_answer"],
-    )
-
-
 def _try_answer_existing_appointments_status(
     context: AgentTurnContext,
     active_session,
@@ -550,9 +292,7 @@ def _try_answer_existing_appointments_status(
     current_date: date,
 ) -> AgentTurnResult | None:
     message = context.inbound_message.content
-    if not _is_appointment_status_request(message, context.intent):
-        return None
-    if _is_real_appointment_cancel_request(message):
+    if _planner_operation(context) != "status":
         return None
 
     adapter = GuildBoxSchedulingAdapter(
@@ -698,7 +438,7 @@ def _try_handle_appointment_cancellation(
                 warnings=["scheduling_v2_cancel_appointment_selected"],
             )
 
-    if not _is_real_appointment_cancel_request(message):
+    if _planner_operation(context) != "cancel":
         return None
 
     adapter = GuildBoxSchedulingAdapter(
@@ -1505,44 +1245,6 @@ def _apply_planner_signal(
     )
 
 
-def _augment_memory_from_message(
-    memory: SchedulingAgentMemory,
-    message: str,
-    services: list[dict],
-    *,
-    current_date: date,
-) -> SchedulingAgentMemory:
-    matched_service = _match_service(message, services)
-    target_date = _extract_target_date(message, current_date=current_date)
-    preferred_period = _extract_period(message)
-    preferred_time = _extract_time(message)
-
-    return SchedulingAgentMemory(
-        service_id=(
-            matched_service["id"]
-            if matched_service is not None
-            else memory.service_id
-        ),
-        service_name=(
-            matched_service["name"]
-            if matched_service is not None
-            else memory.service_name
-        ),
-        target_date=target_date or memory.target_date,
-        preferred_period=preferred_period or memory.preferred_period,
-        preferred_time=preferred_time or memory.preferred_time,
-        professional_name=memory.professional_name,
-        customer_name=memory.customer_name,
-        notes=memory.notes,
-        offered_slots=memory.offered_slots,
-        selected_slot=memory.selected_slot,
-        offered_appointments=memory.offered_appointments,
-        selected_appointment=memory.selected_appointment,
-        appointment_id=memory.appointment_id,
-        updated_at=memory.updated_at,
-    )
-
-
 def _match_service(message: str, services: list[dict]) -> dict | None:
     normalized_message = _normalize_for_match(message)
     message_tokens = set(_meaningful_tokens(normalized_message))
@@ -1797,57 +1499,6 @@ def _memory_with_selected_appointment(
     )
 
 
-def _is_catalog_question(message: str) -> bool:
-    normalized = _normalize_for_match(message)
-    return any(
-        term in normalized
-        for term in (
-            "valor",
-            "valores",
-            "preco",
-            "precos",
-            "quanto",
-            "custa",
-            "duracao",
-            "demora",
-            "tempo",
-        )
-    )
-
-
-def _is_available_days_question(message: str) -> bool:
-    normalized = _normalize_for_match(message)
-    return (
-        any(term in normalized for term in ("quais dias", "dias disponiveis"))
-        or ("disponiveis" in normalized and "horarios" not in normalized)
-    )
-
-
-def _catalog_service_answer(service: dict, memory: SchedulingAgentMemory) -> str:
-    name = str(service.get("name") or memory.service_name or "serviço")
-    price = format_price(
-        str(service.get("price_mode") or ""),
-        service.get("price_amount"),
-        str(service.get("currency") or "BRL"),
-    )
-    parts = [f"{name}: {price}"]
-    duration = service.get("duration_minutes")
-    if isinstance(duration, int) and duration > 0:
-        parts.append(f"duração média de {duration} min")
-    description = str(service.get("description") or "").strip()
-    if description:
-        parts.append(description[:180])
-
-    continuation = ""
-    if memory.target_date is not None:
-        continuation = (
-            f" Quer que eu consulte horários para {memory.target_date.strftime('%d/%m/%Y')}?"
-        )
-    else:
-        continuation = " Se quiser, me diga uma data para eu consultar horários reais."
-    return ". ".join(parts) + "." + continuation
-
-
 def _period_suffix(preferred_period: str | None) -> str:
     if preferred_period not in scheduling_slots.PERIOD_LABELS:
         return ""
@@ -2089,44 +1740,6 @@ def _is_cancel_confirmation_message(message: str) -> bool:
     )
 
 
-def _is_real_appointment_cancel_request(message: str) -> bool:
-    normalized = _normalize_for_match(message)
-    if not any(term in normalized for term in ("cancelar", "cancele", "cancela")):
-        return False
-    if not any(
-        term in normalized
-        for term in ("agendamento", "horario", "reserva", "marcacao")
-    ):
-        return False
-    if any(
-        phrase in normalized
-        for phrase in (
-            "tentativa",
-            "nao quero mais agendar",
-            "desistir de agendar",
-        )
-    ):
-        return False
-    return True
-
-
-def _is_appointment_status_request(message: str, intent: AgentIntent) -> bool:
-    if intent == AgentIntent.APPOINTMENT_STATUS_QUESTION:
-        return True
-    normalized = _normalize_for_match(message)
-    return any(
-        re.search(pattern, normalized)
-        for pattern in (
-            r"\bquais\s+(agendamentos|horarios|reservas)\s+(eu\s+)?tenho\b",
-            r"\bquais\s+(os\s+)?que\s+eu\s+tenho\s+(ja\s+)?agendad[oa]s?\b",
-            r"\b(meus|minhas)\s+(agendamentos|horarios|reservas)\b",
-            r"\btenho\s+(algum\s+)?(agendamento|horario|reserva)\b",
-            r"\blistar\s+(meus|minhas)\s+(agendamentos|horarios|reservas)\b",
-            r"\bver\s+(meus|minhas)\s+(agendamentos|horarios|reservas)\b",
-        )
-    )
-
-
 def _slot_from_selection_payload(payload: dict, slots: list[dict]) -> dict | None:
     option = payload.get("option")
     if isinstance(option, int):
@@ -2203,13 +1816,6 @@ def _format_slot_lines(slots: list) -> list[str]:
     ]
 
 
-def appointment_capability_for_settings() -> AppointmentCapability | AppointmentCapabilityV2:
-    settings = get_settings()
-    if settings.scheduling_engine_version == "v2":
-        return AppointmentCapabilityV2()
-    return AppointmentCapability()
-
-
 def _available_services(context: AgentTurnContext) -> list[dict]:
     """Serviços agendáveis do Agent lidos pelo único caminho do catálogo (spec 0006 §5)."""
     items = [
@@ -2276,3 +1882,9 @@ def _deduplicate_services_by_name(
             )
         )
     return sorted(selected, key=lambda item: (item.name.casefold(), str(item.knowledge_id)))
+
+
+def _planner_operation(context: AgentTurnContext) -> str | None:
+    """Operação de agenda decidida pelo planner (`scheduling_signal.operation`)."""
+    signal = context.planner.scheduling_signal if context.planner is not None else None
+    return signal.operation if signal is not None else None

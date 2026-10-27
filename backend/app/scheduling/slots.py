@@ -1,9 +1,10 @@
 """Seleção e serialização de slots disponíveis do Scheduling Core."""
 
+import re
+import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from app.scheduling.policy import normalize_text
 from app.scheduling.schemas import AvailableSlot
 
 PERIODS = {
@@ -125,3 +126,11 @@ def _diverse_slots(slots: list[AvailableSlot], *, limit: int) -> list[AvailableS
         if not added:
             break
     return sorted(selected, key=lambda slot: (slot.starts_at, slot.professional_name))
+
+
+def normalize_text(value: str) -> str:
+    """Normaliza texto para comparar nomes (sem acento, minúsculo, espaços simples)."""
+    normalized = unicodedata.normalize("NFKD", value.lower())
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    normalized = re.sub(r"\s+", " ", normalized)
+    return normalized.strip()

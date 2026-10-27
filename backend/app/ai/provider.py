@@ -363,28 +363,6 @@ def build_router_provider(settings: Settings | None = None) -> AIProvider:
     )
 
 
-def build_appointment_extractor_provider(settings: Settings | None = None) -> AIProvider:
-    """Retorna um provedor dedicado ao extractor de agenda."""
-    current_settings = settings or get_settings()
-    if current_settings.appointment_extractor_provider.lower() != "ollama":
-        raise ValueError(
-            "Provedor de extractor de agenda ainda não implementado: "
-            f"{current_settings.appointment_extractor_provider}"
-        )
-
-    return OllamaProvider(
-        api_key=current_settings.appointment_extractor_api_key
-        or current_settings.ollama_api_key,
-        base_url=current_settings.appointment_extractor_base_url
-        or current_settings.ollama_base_url,
-        chat_model=current_settings.appointment_extractor_model,
-        embedding_base_url=current_settings.ollama_embedding_base_url,
-        embedding_api_key=current_settings.ollama_embedding_api_key,
-        embedding_model=current_settings.ollama_embedding_model,
-        timeout_seconds=current_settings.appointment_extractor_timeout_seconds,
-    )
-
-
 def build_scheduling_agent_v2_provider(settings: Settings | None = None) -> AIProvider:
     """Retorna um provedor dedicado ao Scheduling Agent V2."""
     current_settings = settings or get_settings()

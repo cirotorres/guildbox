@@ -27,6 +27,17 @@ EMPTY_MESSAGE_REPLY = (
     "Pode me escrever o que você precisa?"
 )
 
+APPOINTMENT_DISABLED_MESSAGE = (
+    "No momento não posso realizar agendamentos por aqui. "
+    "Vou chamar atendimento humano para fazer isso com você."
+)
+# Playground: a rota de agenda não reserva nada fora de uma conversa real.
+APPOINTMENT_AI_GUARDRAIL_MESSAGE = (
+    "Consigo te ajudar com o agendamento, mas essa operação precisa passar pela "
+    "agenda real antes de eu confirmar qualquer horário. Para seguir com "
+    "segurança, me diga o serviço desejado e a data."
+)
+
 SOCIAL_KINDS = (
     "greeting",
     "thanks",

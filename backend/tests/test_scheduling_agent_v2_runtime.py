@@ -7,12 +7,7 @@ import pytest
 
 from app.agent_runtime import scheduling as runtime_scheduling
 from app.agent_runtime.capabilities import AgentTurnContext, AgentTurnKind
-from app.agent_runtime.intents import AgentIntent
-from app.agent_runtime.scheduling import (
-    AppointmentCapability,
-    AppointmentCapabilityV2,
-    appointment_capability_for_settings,
-)
+from app.agent_runtime.scheduling import AppointmentCapabilityV2
 from app.scheduling.agent_v2.core import SchedulingAgentDecision
 from app.scheduling.agent_v2.types import (
     SchedulingAgentAction,
@@ -60,26 +55,6 @@ def _stub_catalog(monkeypatch, rows_factory) -> None:
     monkeypatch.setattr(runtime_scheduling.catalog_lookup, "lookup", fake_lookup)
 
 
-def test_appointment_capability_uses_v1_by_default(monkeypatch) -> None:
-    monkeypatch.setattr(
-        runtime_scheduling,
-        "get_settings",
-        lambda: SimpleNamespace(scheduling_engine_version="v1"),
-    )
-
-    assert isinstance(appointment_capability_for_settings(), AppointmentCapability)
-
-
-def test_appointment_capability_uses_v2_when_configured(monkeypatch) -> None:
-    monkeypatch.setattr(
-        runtime_scheduling,
-        "get_settings",
-        lambda: SimpleNamespace(scheduling_engine_version="v2"),
-    )
-
-    assert isinstance(appointment_capability_for_settings(), AppointmentCapabilityV2)
-
-
 def test_appointment_capability_v2_opens_session_and_answers(monkeypatch) -> None:
     opened = {}
     updated = {}
@@ -118,7 +93,7 @@ def test_appointment_capability_v2_opens_session_and_answers(monkeypatch) -> Non
 
     context = _context(
         message="Quero fazer um agendamento",
-        intent=AgentIntent.APPOINTMENT_CREATE_REQUEST,
+        operation="create",
     )
     result = AppointmentCapabilityV2().handle(context)
 
@@ -132,18 +107,16 @@ def test_appointment_capability_v2_opens_session_and_answers(monkeypatch) -> Non
     assert updated["last_message_id"] == context.inbound_message.id
 
 
-def test_appointment_capability_v2_ignores_business_question_without_session(
-    monkeypatch,
-) -> None:
+def test_appointment_capability_v2_does_nothing_without_planner_decision(monkeypatch) -> None:
+    from dataclasses import replace
+
     monkeypatch.setattr(
         runtime_scheduling.scheduling_agent_sessions,
         "get_active",
-        lambda *_args: None,
+        lambda *_args: (_ for _ in ()).throw(AssertionError("não consulta sessão")),
     )
-    context = _context(
-        message="Onde fica o estabelecimento?",
-        intent=AgentIntent.BUSINESS_INFO_QUESTION,
-    )
+
+    context = replace(_context(message="Qual o endereço de vocês?"), planner=None)
 
     assert AppointmentCapabilityV2().handle(context) is None
 
@@ -201,7 +174,7 @@ def test_appointment_capability_v2_executes_offer_slots_action(monkeypatch) -> N
     result = AppointmentCapabilityV2().handle(
         _context(
             message="Pode ver horários?",
-            intent=AgentIntent.APPOINTMENT_CREATE_REQUEST,
+            operation="create",
         )
     )
 
@@ -254,7 +227,7 @@ def test_appointment_capability_v2_selects_offered_slot_without_model(
     )
 
     result = AppointmentCapabilityV2().handle(
-        _context(message="1", intent=AgentIntent.APPOINTMENT_CREATE_REQUEST)
+        _context(message="1", operation="create")
     )
 
     assert result is not None
@@ -312,7 +285,7 @@ def test_appointment_capability_v2_accepts_model_slot_selection(
     result = AppointmentCapabilityV2().handle(
         _context(
             message="Pode ser esse mesmo",
-            intent=AgentIntent.APPOINTMENT_CREATE_REQUEST,
+            operation="create",
         )
     )
 
@@ -372,7 +345,7 @@ def test_appointment_capability_v2_selects_eighth_displayed_slot_by_professional
     result = AppointmentCapabilityV2().handle(
         _context(
             message="Tá bem, quero com o Rafael às 13:45",
-            intent=AgentIntent.APPOINTMENT_CREATE_REQUEST,
+            operation="create",
         )
     )
 
@@ -431,7 +404,7 @@ def test_appointment_capability_v2_confirms_selected_slot_and_creates_appointmen
 
     context = _context(
         message="sim, pode confirmar",
-        intent=AgentIntent.APPOINTMENT_CREATE_REQUEST,
+        operation="create",
     )
     result = AppointmentCapabilityV2().handle(context)
 
@@ -486,7 +459,7 @@ def test_appointment_capability_v2_finds_confirmed_appointment_before_cancel(
     result = AppointmentCapabilityV2().handle(
         _context(
             message="Quero cancelar meu agendamento",
-            intent=AgentIntent.APPOINTMENT_STATUS_QUESTION,
+            operation="cancel",
         )
     )
 
@@ -537,7 +510,7 @@ def test_appointment_capability_v2_lists_existing_appointments_status(
     result = AppointmentCapabilityV2().handle(
         _context(
             message="Queria saber quais agendamentos eu tenho?",
-            intent=AgentIntent.APPOINTMENT_STATUS_QUESTION,
+            operation="status",
         )
     )
 
@@ -601,7 +574,7 @@ def test_appointment_capability_v2_executes_model_list_appointments_action(
     result = AppointmentCapabilityV2().handle(
         _context(
             message="Quais são?",
-            intent=AgentIntent.GENERAL,
+            operation="create",
         )
     )
 
@@ -651,7 +624,7 @@ def test_appointment_capability_v2_confirms_cancel_selected_appointment(
     result = AppointmentCapabilityV2().handle(
         _context(
             message="sim, cancelar",
-            intent=AgentIntent.APPOINTMENT_STATUS_QUESTION,
+            operation="cancel",
         )
     )
 
@@ -726,7 +699,10 @@ def test_appointment_capability_v2_forces_offer_slots_when_memory_is_ready(
     result = AppointmentCapabilityV2().handle(
         _context(
             message="Quero o combo corte e barba para 05/08/2026 pela tarde",
-            intent=AgentIntent.APPOINTMENT_CREATE_REQUEST,
+            operation="create",
+            service_text="combo corte e barba",
+            date_text="05/08/2026",
+            period="tarde",
         )
     )
 
@@ -739,66 +715,6 @@ def test_appointment_capability_v2_forces_offer_slots_when_memory_is_ready(
     assert updated["memory"].target_date.isoformat() == "2026-08-05"
     assert updated["memory"].preferred_period == "tarde"
     assert updated["memory"].offered_slots[0]["professional_name"] == "Rafael"
-
-
-def test_appointment_capability_v2_answers_catalog_question_inside_scheduling(
-    monkeypatch,
-) -> None:
-    service_id = uuid4()
-    updated = {}
-
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_agent_sessions,
-        "get_active",
-        lambda *_args: SimpleNamespace(
-            status=SchedulingAgentSessionState.COLLECTING.value,
-            memory={"target_date": "2026-08-02"},
-        ),
-    )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_agent_sessions,
-        "update_after_turn",
-        lambda _db, session, **kwargs: updated.update(kwargs) or session,
-    )
-    _stub_catalog(
-        monkeypatch,
-        lambda *_args: [
-            (
-                SimpleNamespace(id=service_id, name="Corte clássico"),
-                SimpleNamespace(
-                    description="Corte masculino tradicional.",
-                    price_mode="fixed",
-                    price_amount="45.00",
-                    currency="BRL",
-                ),
-                SimpleNamespace(duration_minutes=45),
-            )
-        ],
-    )
-
-    def unexpected_model_call(_data):
-        raise AssertionError("modelo não deve ser chamado para preço de serviço")
-
-    monkeypatch.setattr(
-        runtime_scheduling,
-        "start_or_continue_scheduling_v2",
-        unexpected_model_call,
-    )
-
-    result = AppointmentCapabilityV2().handle(
-        _context(
-            message="Quanto tá o corte masculino?",
-            intent=AgentIntent.APPOINTMENT_CREATE_REQUEST,
-        )
-    )
-
-    assert result is not None
-    assert "Corte clássico" in result.answer
-    assert "R$ 45,00" in result.answer
-    assert "45 min" in result.answer
-    assert "02/08/2026" in result.answer
-    assert updated["state"] == SchedulingAgentSessionState.COLLECTING
-    assert updated["memory"].service_id == str(service_id)
 
 
 def test_appointment_capability_v2_offers_other_period_when_requested_period_has_no_slots(
@@ -855,7 +771,10 @@ def test_appointment_capability_v2_offers_other_period_when_requested_period_has
     result = AppointmentCapabilityV2().handle(
         _context(
             message="Quero Consulta dia 05 pela tarde",
-            intent=AgentIntent.APPOINTMENT_CREATE_REQUEST,
+            operation="create",
+            service_text="Consulta",
+            date_text="dia 05",
+            period="tarde",
         )
     )
 
@@ -868,9 +787,14 @@ def test_appointment_capability_v2_offers_other_period_when_requested_period_has
 def test_scheduling_v2_normalizes_relative_date_period_and_service() -> None:
     service_id = uuid4()
 
-    memory = runtime_scheduling._augment_memory_from_message(
+    from app.agent_runtime.planner import SchedulingSignal
+
+    memory = runtime_scheduling._apply_planner_signal(
         SchedulingAgentMemory(),
-        "Quero agendar esse degradê na quarta feira pela tarde",
+        SchedulingSignal(
+            operation="create", service_text="esse degradê", date_text="na quarta feira",
+            period="pela tarde",
+        ),
         [{"id": str(service_id), "name": "Degradê navalhado"}],
         current_date=datetime(2026, 8, 1).date(),
     )
@@ -881,7 +805,10 @@ def test_scheduling_v2_normalizes_relative_date_period_and_service() -> None:
     assert memory.preferred_period == "tarde"
 
 
-def _context(message: str, intent: AgentIntent) -> AgentTurnContext:
+def _context(message: str, operation: str = "create", **signal) -> AgentTurnContext:
+    """Contexto com a decisão `scheduling` do planner (a V2 só age com ela)."""
+    from app.agent_runtime.planner import PlannerDecision
+
     agent = SimpleNamespace(
         id=uuid4(),
         name="Valentino",
@@ -904,7 +831,10 @@ def _context(message: str, intent: AgentIntent) -> AgentTurnContext:
         inbound_message=SimpleNamespace(id=uuid4(), content=message),
         agent=agent,
         history=[],
-        intent=intent,
+        planner=PlannerDecision.model_validate(
+            {"route": "scheduling", "confidence": 1.0,
+             "scheduling_signal": {"operation": operation, **signal}}
+        ),
     )
 
 
@@ -945,7 +875,7 @@ def _planner_context(message: str, signal: dict, *, enabled: bool = True) -> Age
 
     from app.agent_runtime.planner import PlannerDecision
 
-    context = _context(message=message, intent=AgentIntent.GENERAL)
+    context = _context(message=message)
     context.agent.appointments_enabled = enabled
     decision = PlannerDecision.model_validate(
         {"route": "scheduling", "confidence": 0.9, "scheduling_signal": signal}
@@ -987,7 +917,7 @@ def test_disabled_appointments_with_create_signal_calls_human(monkeypatch) -> No
 
     assert result is not None
     assert result.kind == AgentTurnKind.WAITING_HUMAN
-    assert result.answer == runtime_scheduling.scheduling_policy.APPOINTMENT_DISABLED_MESSAGE
+    assert result.answer == runtime_scheduling.replies.APPOINTMENT_DISABLED_MESSAGE
     assert result.warnings == ["appointment_disabled"]
     assert opened == []
 

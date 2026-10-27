@@ -22,7 +22,6 @@ from app.core.exceptions import NotFoundError
 from app.knowledge import catalog_lookup
 from app.knowledge import repository as knowledge_repository
 from app.knowledge.pricing import format_price
-from app.scheduling import policy as scheduling_policy
 
 _CATALOG_KINDS = {PlaygroundSourceKind.PRODUCT, PlaygroundSourceKind.SERVICE}
 _FALLBACK_ITEMS = 3
@@ -108,11 +107,11 @@ def _run_playground_with_planner(
     ):
         result = (
             _fixed_result(
-                scheduling_policy.APPOINTMENT_AI_GUARDRAIL_MESSAGE, ["appointment_guardrail"]
+                replies.APPOINTMENT_AI_GUARDRAIL_MESSAGE, ["appointment_guardrail"]
             )
             if agent.appointments_enabled
             else _fixed_result(
-                scheduling_policy.APPOINTMENT_DISABLED_MESSAGE, ["appointment_disabled"], True
+                replies.APPOINTMENT_DISABLED_MESSAGE, ["appointment_disabled"], True
             )
         )
     else:
