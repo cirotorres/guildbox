@@ -2,12 +2,17 @@
 
 Uso no container:
     python /app/scripts/debug_agent_message.py --email ciro@ciro.com --message "Legal"
+    python /app/scripts/debug_agent_message.py --message "e o mais barato?" --planner
+
+Com AGENT_ROUTER=llm (ou --planner) imprime a decisão do planner, que é a única
+chamada de modelo do script; o modelo principal nunca é chamado.
 """
 
 import argparse
 
 from sqlalchemy import func, select
 
+from app.agent_runtime import planner
 from app.agent_runtime.intent_classifier import classify_intent_decision
 from app.agent_runtime.intents import detect_intent
 from app.agents.models import Agent
@@ -20,7 +25,7 @@ from app.knowledge.pricing import format_price
 from app.scheduling import policy as scheduling_policy
 
 
-def debug(email: str, message: str, agent_name: str | None) -> None:
+def debug(email: str, message: str, agent_name: str | None, use_planner: bool = False) -> None:
     with SessionLocal() as db:
         user = db.scalar(select(User).where(func.lower(User.email) == email.lower()))
         if user is None:
@@ -86,6 +91,34 @@ def debug(email: str, message: str, agent_name: str | None) -> None:
                 f"  - {candidate.intent} via {candidate.source}: "
                 f"{raw}{candidate.score:.3f}{margin}"
             )
+        if use_planner or settings.agent_router == "llm":
+            outcome = planner.plan_turn(
+                planner.PlannerInput(
+                    message=message,
+                    history=[],
+                    state=planner.PlannerState(False, None, None),
+                    business_name=company.name,
+                    catalog_hint=catalog_lookup.catalog_terms(db, company, agent),
+                    appointments_enabled=agent.appointments_enabled,
+                ),
+                settings=settings,
+            )
+            print()
+            print(f"Planner ({settings.agent_router_model})")
+            print(f"- origem: {outcome.source} ({outcome.latency_ms} ms)")
+            if outcome.decision is None:
+                print(f"- falha: {outcome.error_code} → roteador determinístico")
+            else:
+                decision = outcome.decision
+                print(f"- route: {decision.route.value}")
+                print(f"- confidence: {decision.confidence:.2f}")
+                if outcome.original_route and outcome.original_route != decision.route:
+                    print(f"- rota do modelo antes do corte: {outcome.original_route.value}")
+                print(f"- reason: {decision.reason or '-'}")
+                extracted = decision.model_dump(
+                    exclude={"route", "confidence", "reason"}, exclude_none=True
+                )
+                print(f"- campos: {extracted}")
         print()
         print("Agenda")
         print(f"- info sobre agenda: {scheduling_policy.is_scheduling_info_only(message)}")
@@ -132,8 +165,9 @@ def main() -> None:
     parser.add_argument("--email", default="ciro@ciro.com")
     parser.add_argument("--agent-name")
     parser.add_argument("--message", required=True)
+    parser.add_argument("--planner", action="store_true", help="chama o planner do roteador")
     args = parser.parse_args()
-    debug(args.email, args.message, args.agent_name)
+    debug(args.email, args.message, args.agent_name, use_planner=args.planner)
 
 
 if __name__ == "__main__":
