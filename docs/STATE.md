@@ -1,8 +1,8 @@
 # GuildBox — Estado atual
 
 **Atualização:** 2026-10-27
-**Backend:** suíte completa verde e independente do `.env` (479 aprovados após a spec 0004); Ruff aprovado; Alembic `298487d00b28`.
-**Frontend:** 68 testes; ESLint e build de produção aprovados.
+**Backend:** suíte completa verde e independente do `.env` (506 aprovados após a spec 0007); Ruff aprovado; Alembic `ba8b08f2edcc`.
+**Frontend:** 77 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
 [PRODUCT.md](PRODUCT.md); sequência futura em [ROADMAP.md](ROADMAP.md).
@@ -69,7 +69,8 @@ produto ainda não é um SaaS de produção autônomo.
   do template, sugestões a partir do Perfil, pré-preenchimento pelo onboarding
   publicado e Base principal associada por padrão;
 - embeddings semânticos próprios para políticas, FAQ, produtos, serviços e o
-  Perfil (Base principal);
+  Perfil (Base principal), reindexados automaticamente por worker após cada
+  alteração, com recuperação de reindexação órfã;
 - status de reindexação por Base e botão manual de reindexação para Owner;
 - busca estruturada híbrida: semântica quando indexada, lexical como fallback;
 - CSV/XLSX com processamento e preview;
@@ -79,7 +80,9 @@ produto ainda não é um SaaS de produção autônomo.
 ### Frontend
 
 - autenticação e shell responsivo;
-- Home operacional;
+- Home operacional com "Primeiros passos" calculados pelo backend
+  (`/companies/me/readiness`) e confirmação antes de ativar com a operação
+  incompleta;
 - empresa, equipe e canais;
 - Funcionários Virtuais, aprovações e Playground;
 - conhecimento e documentos;

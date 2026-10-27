@@ -129,11 +129,39 @@ Persistir apenas o necessário para a sessão. Nunca registrar o token em logs.
 | `GET /companies/invitations` | Owner | listar convites pendentes |
 | `POST /companies/invitations` | Owner | convidar Operator com `{"email":"..."}` |
 | `DELETE /companies/invitations/{invitation_id}` | Owner | revogar convite |
+| `GET /companies/me/readiness` | autenticado | checklist de prontidão da operação (Home e Agent) |
 | `GET /companies/me/profile` | autenticado | Perfil da Empresa (cria vazio na primeira leitura) com `completion` |
 | `PUT /companies/me/profile` | Owner | substitui o Perfil inteiro |
 
 Não existe edição de avatar, nome do usuário ou troca de plano. Use iniciais como
 avatar no MVP e não apresente controles sem endpoint.
+
+### Prontidão da operação
+
+`GET /companies/me/readiness` (qualquer usuário da Company) devolve:
+
+```json
+{
+  "score": 40,
+  "level": "testable",
+  "steps": [
+    {"code": "channel_connected", "status": "done", "title": "Conectar um canal",
+     "detail": "Instagram @loja conectado", "href": "/app/canais"},
+    {"code": "company_profile", "status": "attention", "title": "Contar sobre a empresa",
+     "detail": "Perfil 40% preenchido: faltam endereço e horário de atendimento",
+     "href": "/app/conhecimento/onboarding"}
+  ],
+  "next_step_code": "company_profile"
+}
+```
+
+Passos, na ordem: `channel_connected` (15), `company_profile` (25, `done`
+com completude ≥ 70), `offers` (15), `agent_created` (15),
+`playground_tested` (10), `agent_active` (15), `knowledge_indexed` (5).
+`status` é `done`, `pending` ou `attention`; `score` soma os pesos dos
+`done`; `level` 0–39 `incomplete`, 40–69 `testable`, 70–89 `assisted`, 90–100
+`ready`; `next_step_code` é o primeiro passo não concluído. Orienta, não
+bloqueia ativação.
 
 ### Perfil da Empresa
 
@@ -336,18 +364,26 @@ Owner edita diretamente. Operator deve usar change request; a UI não deve chama
 |---|---|---|
 | `GET /knowledge/bases?include_archived=` | autenticado | lista |
 | `POST /knowledge/bases` | Owner | cria com `name` e `description` opcional |
+| `POST /knowledge/bases/primary` | Owner | devolve a Base principal, criando "Conhecimento principal" se faltar (idempotente, 200) |
 | `GET /knowledge/bases/{base_id}` | autenticado | detalhe |
 | `PATCH /knowledge/bases/{base_id}` | Owner | edita, arquiva pelo `status` ou marca como principal com `is_primary: true` |
-| `POST /knowledge/bases/{base_id}/structured-index` | Owner | recria embeddings de políticas, FAQ, produtos, serviços e, na Base principal, do Perfil |
+| `POST /knowledge/bases/{base_id}/structured-index` | Owner | reindexa: 202 `{"status": "queued"}` com reindexação automática; 200 com `{indexed, deleted, skipped}` sem ela |
 
 `KnowledgeBase` também retorna o estado do índice semântico estruturado:
 
-- `structured_index_status`: `pending`, `ready` ou `failed`;
+- `structured_index_status`: `pending` (modo manual), `queued`, `indexing`,
+  `ready` ou `failed`;
+- `structured_index_error`: motivo da última falha, quando `failed`;
 - `structured_index_version`: versão de `content_version` que foi indexada;
 - `structured_indexed_at`: data/hora da última indexação bem-sucedida.
 
-Quando Políticas, FAQ, Produtos ou Serviços são criados/editados/arquivados, a
-base volta para `structured_index_status=pending`.
+Reindexação automática (spec 0007): quando Políticas, FAQ, Produtos ou
+Serviços mudam (ou o Perfil, para a Base principal), a Base fica `queued` e um
+worker a reindexa em segundo plano (`indexing` → `ready`); a UI só mostra
+"Atualizando conhecimento…". Com `STRUCTURED_INDEX_AUTO_ENABLED=false`, a Base
+fica `pending` até o Owner reindexar. Pedido manual com a automática ligada
+força a reconstrução. Uma Base `queued`/`indexing` parada é reenviada
+automaticamente (recuperação de órfãos).
 
 Base principal: cada Company tem no máximo uma (`is_primary`). É onde o Perfil
 da Empresa é indexado; ele chega a todos os Agents, mesmo os não associados a

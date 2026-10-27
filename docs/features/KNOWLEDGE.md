@@ -52,8 +52,12 @@ dos dois altera o Perfil.
   agendamento quando marcados como agendáveis.
 - Documentos entram no RAG vetorial somente depois de processar e indexar.
 
-FAQ, Produtos e Serviços não dependem de embeddings. Documentos são a camada
-vetorial do MVP.
+FAQ, Produtos e Serviços não dependem de embeddings para funcionar; o índice
+semântico estruturado melhora a busca e é **atualizado automaticamente** por um
+worker depois de cada alteração (spec 0007). Enquanto isso a Base mostra
+"Atualizando conhecimento…" e as respostas usam a busca por palavras; uma
+falha aparece na Base com "Tentar novamente", e uma atualização travada é
+retomada sozinha. Documentos são a camada vetorial de arquivos.
 
 O fluxo completo de intenção, ordem de parada e quando a busca estruturada cede
 lugar aos documentos vetoriais está descrito em
@@ -232,6 +236,8 @@ Concluído:
 - busca semântica isolada por Company/Base/Agent;
 - fontes e fallback seguro no Playground e pipeline.
 - schema backend inicial de onboarding guiado;
+- reindexação automática do conhecimento estruturado com recuperação de
+  falhas (spec 0007);
 - preview e publicação de onboarding no Perfil da Empresa, Políticas, FAQ,
   Produtos e Serviços (template v2 com destinos executáveis);
 - Perfil da Empresa, políticas visíveis ao cliente, Base principal e
@@ -244,6 +250,6 @@ Pendente:
 - retenção e restauração;
 - simplificação visual do processo;
 - interface do onboarding guiado de conhecimento;
-- reindexação automática após alterações (spec 0007);
+- busca por palavras quando o índice semântico ainda não foi atualizado;
 - respostas mais naturais usando fontes estruturadas como contexto do modelo;
 - novos formatos somente após necessidade validada.

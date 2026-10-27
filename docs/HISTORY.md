@@ -3,6 +3,20 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — Pipeline do novato e reindexação automática (spec 0007)
+
+- `GET /companies/me/readiness`: checklist de prontidão (canal, Perfil,
+  ofertas, Funcionário, Playground, ativo, conhecimento) com score e nível;
+- reindexação automática do conhecimento estruturado por job (um envio por
+  requisição, debounce por versão, erro gravado) e recuperação de órfãos
+  disparada no boot do worker, no fim de cada job e na leitura de Bases e da
+  prontidão (emenda E4); migration `ba8b08f2edcc`;
+- `POST /knowledge/bases/primary`; `POST .../structured-index` responde 202
+  com a reindexação automática;
+- frontend: "Primeiros passos" na Home (sem rótulos F3/F4/F5), confirmação
+  antes de ativar, criação da Base principal pelo Agent, indicador
+  "Atualizando conhecimento…" e cartão do Perfil em Conhecimento.
+
 ## 2026-10-27 — Onboarding dividido: Empresa e Funcionário (spec 0004)
 
 - runs de onboarding no escopo da Company (`/knowledge/onboarding-runs*`),

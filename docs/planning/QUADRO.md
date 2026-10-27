@@ -43,7 +43,7 @@ Pendências de repositório, sem spec:
 | 0004 | [Onboarding dividido](specs/0004-onboarding-dividido/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0005 | [Prompt e contexto](specs/0005-prompt-e-contexto/SPEC.md) | aprovada | `feat/0005-prompt-e-contexto` | |
 | 0006 | [Catálogo como consulta](specs/0006-catalogo-consulta/SPEC.md) | aprovada | `feat/0006-catalogo-consulta` | |
-| 0007 | [Pipeline do novato](specs/0007-pipeline-novato/SPEC.md) | aprovada | `feat/0007-pipeline-novato` | |
+| 0007 | [Pipeline do novato](specs/0007-pipeline-novato/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0008 | [Roteador por inferência, fase 1](specs/0008-roteador-inferencia-f1/SPEC.md) | aprovada | `feat/0008-roteador-inferencia-f1` | |
 | 0009 | [Roteador por inferência, fase 2 e limpeza](specs/0009-roteador-tools-limpeza/SPEC.md) | aprovada, condicionada à meta da 0008 | `feat/0009-roteador-tools-limpeza` | |
 

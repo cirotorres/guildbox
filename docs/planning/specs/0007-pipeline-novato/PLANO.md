@@ -5,7 +5,7 @@
 | Spec | [SPEC.md](SPEC.md) |
 | Branch | `feat/0007-pipeline-novato` (executada em `feat/refactor-0002-0009`, ver guia mestre) |
 | Iniciado em | 2026-10-27 |
-| Concluído em | |
+| Concluído em | 2026-10-27 (verde na branch de refatoração; sem merge) |
 
 ## Baseline
 
@@ -200,36 +200,56 @@ comita e depois levanta exceção não envia nada, e o reconciliador encontra a
 Base); `indexing` parada; carência e idempotência; limite e escopo por
 Company; varredura no fim do job; boot do worker.
 
+### T5 — pedido manual força reconstrução
+
+Com a reindexação automática, `POST .../structured-index` zera
+`structured_index_version` antes de enfileirar; sem isso o debounce do job
+descartaria um "Reindexar agora"/"Tentar novamente" com a versão em dia.
+
+### T6–T8 — frontend
+
+- A Home perdeu o link "Contar sobre a empresa" que a 0004 pôs no
+  cabeçalho: o checklist já aponta esse passo. Em Conhecimento, o cartão do
+  Perfil substitui o link do cabeçalho.
+- Na Base, além dos estados da SPEC, `pending` (modo manual) e versão
+  defasada mantêm o alerta com "Reindexar agora"; "Configurações avançadas"
+  sempre oferece a reconstrução para o Owner.
+- A aba Onboarding (cartão, só na principal) ficou por último, depois de
+  Documentos.
+- Confirmação de ativação: se a prontidão não carregar, a ativação segue
+  (o checklist só orienta).
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |
 |---|---|---|---|
-| Lint | `ruff check .` | | |
-| Testes | `pytest -q` | | |
-| Schema | `alembic check` | | |
-| Frontend | `npm run lint && npm test -- --run && npm run build` | | |
+| Lint | `ruff check .` | All checks passed! | 2026-10-27 |
+| Testes | `pytest -q` | 506 passed, 0 failed | 2026-10-27 |
+| Schema | `alembic check` | No new upgrade operations detected; head `ba8b08f2edcc` | 2026-10-27 |
+| Frontend | `npm run lint && npm test -- --run && npm run build` | lint 0 erros (2 avisos pré-existentes); 77 passed; build ok | 2026-10-27 |
 
 | Critério | Evidência | Resultado |
 |---|---|---|
-| CA-1..CA-4 | `test_company_readiness.py` | |
-| CA-5 | `test_faq_create_queues_base_and_sends_one_job`, `test_publish_run_with_five_items_sends_one_job`, `test_failed_request_sends_nothing` | |
-| CA-6 | `test_job_*` (3) | |
-| CA-7 | `test_job_marks_failed_with_error` | |
-| CA-8 | `test_structured_index_endpoint_*` (2) | |
-| CA-9 | `test_profile_update_requests_primary_reindex_only_on_change` | |
-| CA-10 | `test_post_primary_is_idempotent_and_owner_only` | |
-| CA-11 | `DashboardPage.test.tsx` | |
-| CA-12 | `AgentDetailPage.test.tsx` | |
-| CA-13 | comandos verdes | |
-| CA-14 | revisão manual | |
+| CA-1..CA-4 | `test_company_readiness.py` (6) | ✅ |
+| CA-5 | `test_faq_create_queues_base_and_sends_one_job`, `test_publish_run_with_five_items_sends_one_job`, `test_failed_request_sends_nothing_and_stays_recoverable` | ✅ |
+| CA-6 | `test_job_indexes_queued_base_and_sets_version`, `test_job_skips_when_already_indexed`, `test_job_requeues_when_version_advanced_during_indexing` | ✅ |
+| CA-7 | `test_job_marks_failed_with_error` | ✅ |
+| CA-8 | `test_structured_index_endpoint_returns_202_when_auto_enabled`, `..._runs_sync_when_auto_disabled` | ✅ |
+| CA-9 | `test_profile_update_requests_primary_reindex_only_on_change` | ✅ |
+| CA-10 | `test_post_primary_is_idempotent_and_owner_only` | ✅ |
+| CA-11 | `DashboardPage.test.tsx` (3) | ✅ |
+| CA-12 | `AgentDetailPage.test.tsx` (3) | ✅ |
+| CA-13 | comandos verdes acima | ✅ |
+| CA-14 | `API.md`, `MAPA.md`, `TECNICO.md` (enfileiramento e recuperação E4), `KNOWLEDGE.md`, `PRODUCT.md` (regra 35), `.env.example`, `STATE.md`, `HISTORY.md`, `QUADRO.md` | ✅ |
+| E4 | `test_reconcile_*` (3), `test_reading_bases_repairs_orphans_of_the_company`, `test_job_end_sweeps_other_orphans`, `test_worker_boot_triggers_recovery_sweep`, `test_broker_failure_does_not_break_request`, `test_failed_request_sends_nothing_and_stays_recoverable` | ✅ |
 
 ## Encerramento
 
-- [ ] `docs/STATE.md`
-- [ ] documento da funcionalidade
-- [ ] `docs/API.md`
-- [ ] `docs/backend/MAPA.md`
-- [ ] `docs/ROADMAP.md` (K4 item 9)
-- [ ] entrada em `docs/HISTORY.md`
-- [ ] merge em `main` e branch apagada
-- [ ] `docs/planning/QUADRO.md` atualizado
+- [x] `docs/STATE.md`
+- [x] documento da funcionalidade (`features/KNOWLEDGE.md`)
+- [x] `docs/API.md`
+- [x] `docs/backend/MAPA.md` (e `TECNICO.md`)
+- [x] `docs/ROADMAP.md` (K4 item 9 já concluído na 0004; nada novo)
+- [x] entrada em `docs/HISTORY.md`
+- [ ] merge em `main` e branch apagada — **não se aplica neste ciclo** (guia mestre: NO MERGE)
+- [x] `docs/planning/QUADRO.md` atualizado

@@ -153,6 +153,8 @@ IA e humano não respondem simultaneamente.
     dizível sobre condições vai para Políticas, jeito de atender vai para o
     comportamento do Agent. O onboarding publica pelo destino declarado em cada
     pergunta.
+35. O checklist de prontidão orienta, mas não bloqueia: ativar um Funcionário
+    com a operação incompleta pede confirmação, nunca é impedido.
 
 ## Critério de evolução
 

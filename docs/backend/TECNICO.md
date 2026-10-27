@@ -235,7 +235,8 @@ Resumo das funções envolvidas, na ordem.
     `pending_reconciliation` e são reaplicados após cada entrega bem-sucedida.
 
 Ponto operacional importante: nenhum componente do repositório agenda
-`drain_conversation_outbox`. Jobs com `available_at` futuro, adiados por lease
+`drain_conversation_outbox` (a reindexação estruturada tem recuperação
+própria; ver Conhecimento). Jobs com `available_at` futuro, adiados por lease
 ou cujo `.send()` falhou só são retomados se um agendador externo invocar esse
 actor. O mesmo vale para `reconcile_channel_delivery_events`.
 
@@ -371,11 +372,53 @@ LLM dedicado graças aos handlers determinísticos. TTL de sessão
 
 Cada item é uma linha em `knowledge` mais uma tabela filha. Mutations exigem
 base ativa e Owner; updates sem mudança não incrementam `content_version`.
-Qualquer alteração efetiva chama `_bump_content_version`, que também marca
-`structured_index_status=pending`. A reindexação é manual e síncrona
-(`POST /knowledge/bases/{id}/structured-index` ou o script
-`index_structured_knowledge.py`): apaga todos os embeddings da base e os
-recria em lotes de `EMBEDDING_BATCH_SIZE`. Na Base principal, o índice inclui
+Qualquer alteração efetiva chama `_bump_content_version(db, base)` →
+`structured_indexing.bump_index_version`: incrementa `content_version` e chama
+`request_reindex`. Mudança efetiva do Perfil faz o mesmo na Base principal.
+
+Reindexação automática (spec 0007, `STRUCTURED_INDEX_AUTO_ENABLED=true`):
+
+- `request_reindex` marca a Base `queued`, grava
+  `structured_index_requested_at` e **acumula** o id em
+  `db.info["reindex_base_ids"]`. O envio ao Dramatiq acontece **uma vez por
+  requisição**, em `core/database.get_db`, depois do `yield` e só se a
+  requisição terminou sem exceção (`enqueue_pending_reindex`). Motivo: uma
+  publicação de onboarding faz vários commits e deve gerar um único job.
+  Scripts e workers que usam `SessionLocal` direto chamam
+  `enqueue_pending_reindex` quando precisarem (ou usam o comando síncrono).
+- Actor `index_structured_knowledge_base` (`max_retries=0`, 600 s) →
+  `index_structured_knowledge_base_by_id`: só trabalha com Base `queued` e
+  versão não indexada (debounce); marca `indexing`
+  (`structured_index_started_at`) e solta o lock; lê as fontes sem
+  `FOR UPDATE`; grava `structured_index_version` com a versão lida no início;
+  se o conteúdo avançou, volta a `queued` e reenvia; falha marca `failed` com
+  `structured_index_error`.
+- Com a flag desligada (testes e ambientes sem worker), a Base fica `pending`
+  e a reindexação é manual e síncrona (`POST .../structured-index` ou o
+  script `index_structured_knowledge.py`).
+
+Em ambos os modos a reconstrução apaga todos os embeddings da base e os recria
+em lotes de `EMBEDDING_BATCH_SIZE`.
+
+**Recuperação de reindexação órfã (emenda E4).**
+`reconcile_structured_indexes(db, company_id=None, limit=50)` é limitada
+(`FOR UPDATE SKIP LOCKED`) e idempotente: reenvia Base `queued` parada há mais
+de `STRUCTURED_INDEX_QUEUED_GRACE_SECONDS` (envio perdido: broker fora do ar,
+processo morto entre gravar e enfileirar, requisição que comitou e falhou) e
+devolve a `queued` uma Base `indexing` com `structured_index_started_at`
+anterior a `STRUCTURED_INDEX_INDEXING_STALE_SECONDS` (worker interrompido).
+Reenviar é seguro porque o job descarta Bases fora de `queued` ou já
+indexadas. É disparada por:
+
+1. boot do worker (middleware `StructuredIndexRecovery.after_worker_boot`
+   envia o actor `reconcile_structured_indexes`);
+2. fim de cada job de indexação (varredura global limitada);
+3. leitura, por Company: `GET /knowledge/bases`, `GET /knowledge/bases/{id}`
+   e `GET /companies/me/readiness`;
+4. cron externo, se configurado, enviando o actor `reconcile_structured_indexes`.
+
+Falha ao enviar ao broker é só registrada em log; a Base fica `queued` e cai
+nos gatilhos acima. Na Base principal, o índice inclui
 até quatro fontes do Perfil (`kind=company_profile`, `knowledge_id` nulo). Até a
 0005, políticas não entram como evidência; chegam pelo bloco de regras.
 

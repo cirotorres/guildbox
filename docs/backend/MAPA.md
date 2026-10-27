@@ -38,7 +38,7 @@ backend/
 │   └── intent_cases_50.json    50 frases versionadas para regressão de intenção
 ├── migrations/
 │   ├── env.py                  importa todos os models; URL = settings.database_url
-│   └── versions/               37 revisões lineares; head 298487d00b28
+│   └── versions/               38 revisões lineares; head ba8b08f2edcc
 ├── scripts/                    utilitários de operação local (sem HTTP/auth)
 ├── tests/                      pytest contra PostgreSQL real (DATABASE_URL_TEST)
 │   └── fixtures/               payloads Zernio e eventos de canal
@@ -59,7 +59,8 @@ backend/
     ├── billing/plans.py        Plan basic|pro e PLAN_LIMITS (desligado por padrão)
     ├── auth/                   signup, login, /me, convite (aceite), reset de senha
     ├── companies/              Company, User, Invitation, CompanyProfile; equipe e convites
-    │   └── profile.py          Perfil da Empresa: campos, completude, seções do índice
+    │   ├── profile.py          Perfil da Empresa: campos, completude, seções do índice
+    │   └── readiness.py        checklist de prontidão da operação
     ├── channels/               Channel lógico, Zernio Connect, webhook, gateway
     │   ├── router.py           CRUD + connection/health/disconnect + callback
     │   ├── webhook_router.py   POST /webhooks/zernio (HMAC, limite de corpo)
@@ -116,7 +117,7 @@ backend/
     │   └── agent_v2/           especialista de agenda V2 (sessão, prompts, adapter)
     └── workers/
         ├── broker.py           RedisBroker(effective_redis_url)
-        └── tasks.py            5 actors Dramatiq
+        └── tasks.py            7 actors Dramatiq + middleware de recuperação da reindexação
 ```
 
 ## 3. Pontos de entrada
@@ -175,6 +176,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | POST | `/companies/invitations` | Owner | `create_invitation` (201) |
 | GET | `/companies/invitations` | Owner | `list_invitations` |
 | DELETE | `/companies/invitations/{invitation_id}` | Owner | `revoke_invitation` (204) |
+| GET | `/companies/me/readiness` | autenticado | `get_my_company_readiness` (`companies/readiness.py`) |
 | GET | `/companies/me/profile` | autenticado | `get_my_company_profile` (cria vazio) |
 | PUT | `/companies/me/profile` | Owner | `replace_my_company_profile` |
 
@@ -220,6 +222,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | GET | `/knowledge/onboarding-templates` | autenticado | `list_knowledge_onboarding_templates` |
 | GET | `/knowledge/onboarding-templates/{template_code}` | autenticado | `get_knowledge_onboarding_template` |
 | POST | `/knowledge/bases` | Owner | `create_knowledge_base` (201) |
+| POST | `/knowledge/bases/primary` | Owner | `ensure_primary_knowledge_base` (idempotente) |
 | GET | `/knowledge/bases?include_archived=` | autenticado | `list_knowledge_bases` |
 | GET | `/knowledge/bases/{knowledge_base_id}` | autenticado | `get_knowledge_base` |
 | PATCH | `/knowledge/bases/{knowledge_base_id}` | Owner | `update_knowledge_base` (inclui `is_primary: true`) |
@@ -230,7 +233,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | POST | `/knowledge/onboarding-runs/{run_id}/preview` | Owner | `preview_knowledge_onboarding_run` |
 | POST | `/knowledge/onboarding-runs/{run_id}/revisions` | Owner | `create_knowledge_onboarding_revision` (201) |
 | POST | `/knowledge/onboarding-runs/{run_id}/publish` | Owner | `publish_knowledge_onboarding_run` (Base principal) |
-| POST | `/knowledge/bases/{id}/structured-index` | Owner | `index_structured_knowledge_base` (síncrono) |
+| POST | `/knowledge/bases/{id}/structured-index` | Owner | `index_structured_knowledge_base` (202 enfileirado ou 200 síncrono) |
 | POST | `/knowledge/bases/{id}/policies` | Owner | `create_policy` (201) |
 | GET | `/knowledge/bases/{id}/policies?include_archived=` | autenticado | `list_policies` |
 | GET | `/knowledge/policies/{knowledge_id}` | autenticado | `get_policy` |
@@ -363,6 +366,7 @@ Inventário completo e comentado: `.env.example`. Campos em
 `app/core/config.py` (`Settings`). Abaixo, onde cada grupo é lido.
 
 | Grupo | Variáveis | Lido em |
+| Reindexação | `STRUCTURED_INDEX_AUTO_ENABLED`, `STRUCTURED_INDEX_QUEUED_GRACE_SECONDS`, `STRUCTURED_INDEX_INDEXING_STALE_SECONDS` | `knowledge/structured_indexing.py`, `knowledge/service.py` |
 |---|---|---|
 | App | `APP_ENV`, `APP_DEBUG`, `CORS_ALLOWED_ORIGINS`, `FRONTEND_URL`, `PLAN_LIMITS_ENABLED` | `main.py`, `channels/router.py`, `auth/service.py`, `companies/service.py`, `agents/service.py`, `channels/service.py`, `conversations/outbox.py` (`app_env`) |
 | Banco | `DATABASE_URL`, `DATABASE_URL_TEST` | `core/database.py`, `migrations/env.py`, `tests/conftest.py` |
@@ -392,6 +396,8 @@ responsabilidade do outbox, não do Dramatiq).
 | `process_conversation_job` | `conversations/outbox.execute_job_by_id` | `channels/webhook_router._dispatch_processing`; `conversations/router.authorize_outbox_delivery`; `conversations/outbox._dispatch_automatic_delivery` (só `zernio_auto`) |
 | `drain_conversation_outbox` | `conversations/outbox.drain_due_jobs` | ninguém no repositório (precisa de agendador externo) |
 | `reconcile_channel_delivery_events` | `channels/gateway.reconcile_pending_delivery_events` | ninguém no repositório (a reconciliação também roda inline após cada entrega) |
+| `index_structured_knowledge_base` | `knowledge/structured_indexing.index_structured_knowledge_base_by_id` (+ varredura de órfãos ao fim) | `core/database.get_db` (`enqueue_pending_reindex`) após requisição sem exceção; reenvio pelo próprio job e pela recuperação |
+| `reconcile_structured_indexes` | `knowledge/structured_indexing.reconcile_structured_indexes` | middleware `StructuredIndexRecovery` no boot do worker; cron externo opcional |
 
 ## 8. Scripts (`scripts/`)
 
@@ -439,6 +445,9 @@ antes de cada teste (exceto marker `no_db`).
 | `test_structured_knowledge.py` | políticas e FAQ, `content_version`, validações, Perfil no índice e no retrieval |
 | `test_knowledge_policies.py` | CRUD de políticas, ordenação, isolamento, rotas `/rules` removidas |
 | `test_company_profile.py` | Perfil da Empresa: leitura, PUT, completude, isolamento |
+| `test_company_readiness.py` | prontidão: passos, pesos, atenção, isolamento |
+| `test_structured_index_job.py` | reindexação automática por job e recuperação de órfãos (E4) |
+| `test_schema_0007.py` | colunas de erro e fila da indexação |
 | `test_knowledge_onboarding_api.py` | runs da Company, rascunho único, revisões, publicação na Base principal, merge do Perfil, v1 bloqueado |
 | `test_agent_suggestions.py` | sugestões a partir do Perfil |
 | `test_schema_0004.py` | colunas e índice de rascunho único |
