@@ -253,4 +253,3 @@ export function applyOnboardingBehavior(
   }
   return next;
 }
-
