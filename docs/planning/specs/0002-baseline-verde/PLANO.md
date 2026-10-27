@@ -216,6 +216,40 @@ Aplicação:
   `idempotency_key` como obrigatório → teste; incluído também na segunda
   requisição do mesmo teste (a de sobreposição), que daria 422 em vez de 409.
 
+### T4 — item 12 (investigar): decisão **teste**, não código
+
+Hipótese (a) refutada: `pipeline.process_inbound_message` envolve
+`_process_claimed_message` em `try/finally`, libera o lease e propaga a
+exceção; `runtime.run_agent_turn` não captura nada, e os `except Exception`
+de `agent_runtime/scheduling.py` são internos da V2, fora do caminho padrão
+V1. A causa é a variante de (b): "Qual é o horário?" vira
+`clarification_required` e o runtime responde antes de `run_for_agent`, então
+o `RuntimeError` simulado nunca dispara. Com `_message_without_faq_match()`
+(T3) o teste prova de novo que a falha propaga, que nenhuma mensagem
+outbound é gravada e que o retry recupera sem duplicar. Sem commit de código
+próprio; a mudança de teste está no commit da T3.
+
+### T5 — item 14 (investigar): decisão **código** + data relativa no teste
+
+O fluxo não mudou para confirmação direta (o teste já esperava "Posso
+confirmar") e `appointments_enabled`/rascunho são respeitados. A causa é
+`policy.looks_like_scheduling_operation`: o extractor enriquece o texto com
+data numérica (`30/07/2026 15h`) e nenhum padrão de operação aceitava
+"dd/mm[/aaaa] … hora", só "dia N … hora" ou dia da semana … hora. Pela
+documentação (`features/SCHEDULING.md`, `HISTORY.md` 2026-07-29), o
+extractor enriquece o parser determinístico e o teste cobre o uso dele sem
+IA geral, portanto o código muda: novo padrão
+`\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b.*\b(\d{1,2})(h|hora|horas|:\d{2})\b`. Teste
+unitário novo
+`test_policy_treats_numeric_date_with_time_as_scheduling_operation`
+(Red observado, Green), incluindo um caso negativo ("Vocês abrem no feriado
+de 12/10?").
+
+Desvio adicional: com a policy corrigida, o teste caía em "não encontrei
+horários" porque o extractor mockado devolvia a data fixa `30/07/2026`, já
+no passado em 2026-10-27. O teste passou a usar uma data relativa (hoje + 3
+dias). É dependência de relógio do próprio teste, não regressão.
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |

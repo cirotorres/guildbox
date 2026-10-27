@@ -54,6 +54,17 @@ def test_policy_does_not_treat_business_hours_as_scheduling_operation() -> None:
     assert policy.looks_like_scheduling_request("Quero um horário para corte amanhã")
 
 
+def test_policy_treats_numeric_date_with_time_as_scheduling_operation() -> None:
+    # Formato que o extractor opcional injeta no texto normalizado.
+    assert policy.looks_like_scheduling_operation(
+        parser.normalize("queria passar no fim do mes corte de cabelo 30/07/2026 15h tarde")
+    )
+    assert policy.looks_like_scheduling_operation(parser.normalize("Dá pra 30/10 às 9:30?"))
+    assert not policy.looks_like_scheduling_operation(
+        parser.normalize("Vocês abrem no feriado de 12/10?")
+    )
+
+
 def test_slots_filter_present_and_serialize_available_slots() -> None:
     ana_morning = _slot(
         professional_name="Ana",

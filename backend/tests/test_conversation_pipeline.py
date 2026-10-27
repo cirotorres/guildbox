@@ -626,13 +626,15 @@ def test_pipeline_uses_optional_extractor_without_general_ai(
         "get_ai_provider",
         lambda: (_ for _ in ()).throw(AssertionError("IA geral não deveria ser chamada")),
     )
+    # Data relativa: a fixa "30/07/2026" ficou no passado e não teria horários.
+    future_date = (datetime.now(UTC) + timedelta(days=3)).strftime("%d/%m/%Y")
     monkeypatch.setattr(
         appointment_extractor,
         "extract_appointment_parameters",
         lambda _message, today: appointment_extractor.AppointmentExtractionSuggestion(
             action="create",
             service_text="corte de cabelo",
-            date_text="30/07/2026",
+            date_text=future_date,
             time_text="15h",
             period="tarde",
             no_professional_preference=True,
