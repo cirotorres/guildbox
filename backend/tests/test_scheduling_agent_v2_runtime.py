@@ -24,6 +24,42 @@ from app.scheduling.agent_v2.types import (
 pytestmark = pytest.mark.no_db
 
 
+def _stub_catalog(monkeypatch, rows_factory) -> None:
+    """Serve as linhas antigas `(knowledge, catalog, details)` pelo `lookup` (spec 0006)."""
+    from decimal import Decimal
+
+    from app.knowledge.catalog_lookup import CatalogLookupItem
+
+    def fake_lookup(*_args):
+        items = []
+        for knowledge, catalog, details in rows_factory():
+            amount = getattr(catalog, "price_amount", None)
+            items.append(
+                CatalogLookupItem(
+                    knowledge_id=knowledge.id,
+                    knowledge_base_id=uuid4(),
+                    kind="service",
+                    name=knowledge.name,
+                    description=getattr(catalog, "description", None),
+                    category=None,
+                    price_mode=str(getattr(catalog, "price_mode", "fixed")),
+                    price_amount=None if amount is None else Decimal(str(amount)),
+                    currency=getattr(catalog, "currency", "BRL"),
+                    availability="available",
+                    notes=None,
+                    # A consulta antiga só devolvia serviços com duração.
+                    duration_minutes=getattr(details, "duration_minutes", None) or 30,
+                    requires_scheduling=True,
+                    sku=None,
+                    unit=None,
+                    score=0.0,
+                )
+            )
+        return items
+
+    monkeypatch.setattr(runtime_scheduling.catalog_lookup, "lookup", fake_lookup)
+
+
 def test_appointment_capability_uses_v1_by_default(monkeypatch) -> None:
     monkeypatch.setattr(
         runtime_scheduling,
@@ -75,9 +111,8 @@ def test_appointment_capability_v2_opens_session_and_answers(monkeypatch) -> Non
         "update_after_turn",
         fake_update,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
 
@@ -130,9 +165,8 @@ def test_appointment_capability_v2_executes_offer_slots_action(monkeypatch) -> N
         "update_after_turn",
         lambda _db, session, **kwargs: updated.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
     monkeypatch.setattr(
@@ -205,9 +239,8 @@ def test_appointment_capability_v2_selects_offered_slot_without_model(
         "update_after_turn",
         lambda _db, session, **kwargs: updated.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
 
@@ -257,9 +290,8 @@ def test_appointment_capability_v2_accepts_model_slot_selection(
         "update_after_turn",
         lambda _db, session, **kwargs: updated.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
     monkeypatch.setattr(
@@ -332,9 +364,8 @@ def test_appointment_capability_v2_selects_eighth_displayed_slot_by_professional
         "update_after_turn",
         lambda _db, session, **kwargs: updated.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
 
@@ -381,9 +412,8 @@ def test_appointment_capability_v2_confirms_selected_slot_and_creates_appointmen
         "close",
         lambda _db, session, **kwargs: closed.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
 
@@ -436,9 +466,8 @@ def test_appointment_capability_v2_finds_confirmed_appointment_before_cancel(
         "update_after_turn",
         lambda _db, session, **kwargs: updated.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
     monkeypatch.setattr(runtime_scheduling, "GuildBoxSchedulingAdapter", FakeAdapter)
@@ -488,9 +517,8 @@ def test_appointment_capability_v2_lists_existing_appointments_status(
         "close",
         lambda _db, session, **kwargs: closed.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
     monkeypatch.setattr(runtime_scheduling, "GuildBoxSchedulingAdapter", FakeAdapter)
@@ -540,9 +568,8 @@ def test_appointment_capability_v2_executes_model_list_appointments_action(
         "close",
         lambda _db, session, **kwargs: closed.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
     monkeypatch.setattr(
@@ -614,9 +641,8 @@ def test_appointment_capability_v2_confirms_cancel_selected_appointment(
         "close",
         lambda _db, session, **kwargs: closed.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [],
     )
     monkeypatch.setattr(runtime_scheduling, "GuildBoxSchedulingAdapter", FakeAdapter)
@@ -658,9 +684,8 @@ def test_appointment_capability_v2_forces_offer_slots_when_memory_is_ready(
         "update_after_turn",
         lambda _db, session, **kwargs: updated.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [
             (SimpleNamespace(id=service_id, name="Combo corte e barba"), None, None)
         ],
@@ -735,9 +760,8 @@ def test_appointment_capability_v2_answers_catalog_question_inside_scheduling(
         "update_after_turn",
         lambda _db, session, **kwargs: updated.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [
             (
                 SimpleNamespace(id=service_id, name="Corte clássico"),
@@ -797,9 +821,8 @@ def test_appointment_capability_v2_offers_other_period_when_requested_period_has
         "update_after_turn",
         lambda _db, session, **kwargs: updated.update(kwargs) or session,
     )
-    monkeypatch.setattr(
-        runtime_scheduling.scheduling_core,
-        "list_schedulable_services_for_agent",
+    _stub_catalog(
+        monkeypatch,
         lambda *_args: [
             (SimpleNamespace(id=service_id, name="Consulta"), None, None)
         ],
@@ -911,3 +934,4 @@ class FakeAdapter:
     def cancel_reservation(self, appointment_id, **_kwargs):
         self.cancelled_appointment_ids.append(appointment_id)
         return SimpleNamespace(id=appointment_id)
+

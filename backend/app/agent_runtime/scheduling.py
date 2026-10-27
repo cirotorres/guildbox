@@ -11,6 +11,8 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
+
 from app.agent_runtime.capabilities import (
     AgentCapabilityKind,
     AgentTurnContext,
@@ -19,8 +21,12 @@ from app.agent_runtime.capabilities import (
 )
 from app.agent_runtime.intents import AgentIntent
 from app.core.config import get_settings
+from app.knowledge import catalog_lookup
+from app.knowledge.models import AvailabilityStatus, Knowledge
+from app.knowledge.pricing import format_price
 from app.scheduling import core as scheduling_core
 from app.scheduling import policy as scheduling_policy
+from app.scheduling import repository as scheduling_repository
 from app.scheduling import slots as scheduling_slots
 from app.scheduling.agent_v2 import sessions as scheduling_agent_sessions
 from app.scheduling.agent_v2.adapters import GuildBoxSchedulingAdapter
@@ -1756,7 +1762,12 @@ def _is_available_days_question(message: str) -> bool:
 
 def _catalog_service_answer(service: dict, memory: SchedulingAgentMemory) -> str:
     name = str(service.get("name") or memory.service_name or "serviço")
-    parts = [f"{name}: {_format_service_price(service)}"]
+    price = format_price(
+        str(service.get("price_mode") or ""),
+        service.get("price_amount"),
+        str(service.get("currency") or "BRL"),
+    )
+    parts = [f"{name}: {price}"]
     duration = service.get("duration_minutes")
     if isinstance(duration, int) and duration > 0:
         parts.append(f"duração média de {duration} min")
@@ -1772,22 +1783,6 @@ def _catalog_service_answer(service: dict, memory: SchedulingAgentMemory) -> str
     else:
         continuation = " Se quiser, me diga uma data para eu consultar horários reais."
     return ". ".join(parts) + "." + continuation
-
-
-def _format_service_price(service: dict) -> str:
-    price_mode = str(service.get("price_mode") or "").strip()
-    price_amount = service.get("price_amount")
-    currency = str(service.get("currency") or "BRL").strip()
-    if price_amount in (None, "") or price_mode == "on_request":
-        return "valor sob consulta"
-    try:
-        amount = float(price_amount)
-    except (TypeError, ValueError):
-        return f"{price_amount} {currency}".strip()
-    prefix = "a partir de " if price_mode == "starting_at" else ""
-    if currency == "BRL":
-        return f"{prefix}R$ {amount:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"{prefix}{currency} {amount:.2f}"
 
 
 def _period_suffix(preferred_period: str | None) -> str:
@@ -2153,25 +2148,68 @@ def appointment_capability_for_settings() -> AppointmentCapability | Appointment
 
 
 def _available_services(context: AgentTurnContext) -> list[dict]:
-    services = []
-    for knowledge, catalog, details in scheduling_core.list_schedulable_services_for_agent(
-        context.db,
-        context.company,
-        context.agent,
-    ):
-        services.append(
-            {
-                "id": str(knowledge.id),
-                "name": knowledge.name,
-                "description": getattr(catalog, "description", None),
-                "price_mode": str(getattr(catalog, "price_mode", "")),
-                "price_amount": (
-                    str(getattr(catalog, "price_amount", None))
-                    if getattr(catalog, "price_amount", None) is not None
-                    else None
-                ),
-                "currency": getattr(catalog, "currency", "BRL"),
-                "duration_minutes": getattr(details, "duration_minutes", None),
-            }
+    """Serviços agendáveis do Agent lidos pelo único caminho do catálogo (spec 0006 §5)."""
+    items = [
+        item
+        for item in catalog_lookup.lookup(
+            context.db,
+            context.company,
+            context.agent,
+            catalog_lookup.CatalogLookupQuery(text=None, kind="service", limit=None),
         )
-    return services
+        if item.requires_scheduling
+        and item.duration_minutes
+        and item.availability != AvailabilityStatus.UNAVAILABLE
+    ]
+    return [
+        {
+            "id": str(item.knowledge_id),
+            "name": item.name,
+            "description": item.description,
+            "price_mode": item.price_mode,
+            "price_amount": str(item.price_amount) if item.price_amount is not None else None,
+            "currency": item.currency,
+            "duration_minutes": item.duration_minutes,
+        }
+        for item in _deduplicate_services_by_name(context, items)
+    ]
+
+
+def _deduplicate_services_by_name(
+    context: AgentTurnContext, items: list[catalog_lookup.CatalogLookupItem]
+) -> list[catalog_lookup.CatalogLookupItem]:
+    """Uma opção por nome; prefere mais profissionais vinculados e, depois, a mais recente.
+
+    Só consulta o banco quando há nomes repetidos (ex.: duas Bases demo com
+    "Barba completa" associadas ao mesmo Agent).
+    """
+    groups: dict[str, list[catalog_lookup.CatalogLookupItem]] = {}
+    for item in items:
+        groups.setdefault(item.name.casefold().strip() or str(item.knowledge_id), []).append(item)
+    selected: list[catalog_lookup.CatalogLookupItem] = []
+    for group in groups.values():
+        if len(group) == 1:
+            selected.append(group[0])
+            continue
+        created = dict(
+            context.db.execute(
+                select(Knowledge.id, Knowledge.created_at).where(
+                    Knowledge.company_id == context.company.id,
+                    Knowledge.id.in_([item.knowledge_id for item in group]),
+                )
+            ).all()
+        )
+        selected.append(
+            max(
+                group,
+                key=lambda item: (
+                    len(
+                        scheduling_repository.list_professionals_for_service(
+                            context.db, context.company.id, item.knowledge_id
+                        )
+                    ),
+                    created[item.knowledge_id].isoformat(),
+                ),
+            )
+        )
+    return sorted(selected, key=lambda item: (item.name.casefold(), str(item.knowledge_id)))
