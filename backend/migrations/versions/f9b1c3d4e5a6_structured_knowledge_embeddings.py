@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 from pgvector.sqlalchemy import Vector
 
+
 revision: str = "f9b1c3d4e5a6"
 down_revision: str | None = "c6d8f2a1b9e4"
 branch_labels: str | Sequence[str] | None = None

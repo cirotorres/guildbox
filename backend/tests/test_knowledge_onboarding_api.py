@@ -559,7 +559,10 @@ def test_concurrent_publish_of_same_run_publishes_once(client: TestClient, monke
     }
     with engine.begin() as connection:
         status, published_base = connection.execute(
-            text("SELECT status::text, published_base_id FROM knowledge_onboarding_runs WHERE id = :r"),
+            text(
+                "SELECT status::text, published_base_id FROM knowledge_onboarding_runs "
+                "WHERE id = :r"
+            ),
             {"r": run_id},
         ).one()
     assert status.lower() == "published"

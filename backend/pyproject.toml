@@ -45,6 +45,12 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+# Migrations históricas ficam byte a byte como foram aplicadas (R1-H1).
+"migrations/versions/b6a4f8d2c913_structured_index_status.py" = ["I001"]
+"migrations/versions/f3a9b8c7d6e5_customer_external_username.py" = ["I001"]
+"migrations/versions/f9b1c3d4e5a6_structured_knowledge_embeddings.py" = ["I001"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
