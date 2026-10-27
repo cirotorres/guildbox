@@ -152,3 +152,38 @@ def test_chat_empty_content_raises() -> None:
 
     with pytest.raises(AIProviderError):
         make_provider(handler).chat([ChatMessage("user", "oi")])
+
+
+def test_build_router_provider_uses_router_settings_with_fallback_to_ollama_defaults() -> None:
+    from app.ai.provider import build_router_provider
+    from app.core.config import Settings
+
+    defaults = Settings(
+        _env_file=None,
+        ollama_api_key="main-key",
+        ollama_base_url="https://main.test",
+        agent_router_model="router-small",
+        agent_router_timeout_seconds=3,
+    )
+    dedicated = Settings(
+        _env_file=None,
+        ollama_api_key="main-key",
+        ollama_base_url="https://main.test",
+        agent_router_base_url="https://router.test",
+        agent_router_api_key="router-key",
+    )
+
+    shared = build_router_provider(defaults)
+    own = build_router_provider(dedicated)
+
+    assert (shared.base_url, shared.api_key, shared.chat_model, shared.timeout_seconds) == (
+        "https://main.test", "main-key", "router-small", 3
+    )
+    assert (own.base_url, own.api_key, own.chat_model) == (
+        "https://router.test", "router-key", "qwen3.5:4b"
+    )
+    assert defaults.agent_router == "deterministic"
+    assert defaults.agent_router_min_confidence == 0.55
+    assert defaults.agent_router_history_messages == 6
+    with pytest.raises(ValueError):
+        build_router_provider(Settings(_env_file=None, agent_router_provider="openai"))
