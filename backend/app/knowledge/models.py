@@ -185,6 +185,13 @@ class Knowledge(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
                 "kind IN ('product', 'service') AND name IS NOT NULL"
             ),
         ),
+        # Consulta estruturada do catálogo por trigram (spec 0006).
+        Index(
+            "ix_knowledge_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
     )
 
     knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
@@ -244,6 +251,12 @@ class CatalogItem(Base):
             name="ck_catalog_price_mode_amount",
         ),
         CheckConstraint("char_length(currency) = 3", name="ck_catalog_currency_length"),
+        Index(
+            "ix_catalog_items_category_trgm",
+            "category",
+            postgresql_using="gin",
+            postgresql_ops={"category": "gin_trgm_ops"},
+        ),
     )
 
     knowledge_id: Mapped[uuid.UUID] = mapped_column(
