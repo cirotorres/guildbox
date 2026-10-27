@@ -1868,3 +1868,66 @@ def test_pipeline_persists_context_truncated_warning(client, db_session, monkeyp
     db_session.expire_all()
     persisted = db_session.get(Message, result.outbound_message.id)
     assert "context_truncated:evidence" in persisted.warning_codes
+
+
+def _offer_pending(client, db_session, monkeypatch):
+    token, company, channel, agent = _setup(client, db_session)
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: FakeChatProvider())
+    offer = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Vocês entregam na Lua?")
+    )
+    assert "human_offer_pending" in offer.outbound_message.warning_codes
+    return company, channel
+
+
+def test_pipeline_delegates_human_offer_to_planner_in_llm_mode(
+    client, db_session, monkeypatch
+) -> None:
+    import json as _json
+
+    from app.agent_runtime import planner as planner_module
+    from app.conversations import pipeline
+    from app.core.config import get_settings
+
+    company, channel = _offer_pending(client, db_session, monkeypatch)
+    calls = []
+
+    class Router:
+        def chat(self, messages, *, response_format=None):
+            calls.append(messages)
+            return AICompletion(
+                content=_json.dumps({"route": "human_offer_reply", "confidence": 0.9,
+                                     "human_offer_reply": "accept"}),
+                provider="fake", model="router", usage=AICompletionUsage(),
+            )
+
+    monkeypatch.setattr(get_settings(), "agent_router", "llm")
+    monkeypatch.setattr(planner_module, "build_router_provider", lambda _s: Router())
+    forbidden = lambda _m: (_ for _ in ()).throw(AssertionError("regex do pipeline"))  # noqa: E731
+    monkeypatch.setattr(pipeline, "_confirms_human_offer", forbidden)
+    monkeypatch.setattr(pipeline, "_declines_human_offer", forbidden)
+
+    result = process_inbound_message(db_session, company, _inbound(channel["id"], 2, "sim"))
+
+    assert len(calls) == 1
+    assert result.action == ProcessingAction.WAITING_HUMAN
+    assert result.outbound_message.warning_codes == [
+        "human_offer_accepted", "router:human_offer_reply", "router_source:llm"
+    ]
+
+
+def test_pipeline_keeps_regex_offer_handling_in_deterministic_mode(
+    client, db_session, monkeypatch
+) -> None:
+    from app.conversations import pipeline
+
+    company, channel = _offer_pending(client, db_session, monkeypatch)
+    monkeypatch.setattr(
+        pipeline, "run_agent_turn",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("runtime não roda")),
+    )
+
+    result = process_inbound_message(db_session, company, _inbound(channel["id"], 2, "pode sim"))
+
+    assert result.action == ProcessingAction.WAITING_HUMAN
+    assert result.outbound_message.warning_codes == ["human_offer_accepted"]
