@@ -17,8 +17,10 @@ from app.agents.schemas import (
     AgentChangeRequestReview,
     AgentCreate,
     AgentOut,
+    AgentSuggestionsOut,
     AgentUpdate,
 )
+from app.agents.suggestions import build_suggestions
 from app.api.deps import (
     CurrentCompany,
     CurrentOperator,
@@ -26,6 +28,7 @@ from app.api.deps import (
     CurrentUser,
     DbSession,
 )
+from app.companies.models import CompanyProfile
 from app.knowledge import service as knowledge_service
 from app.knowledge.schemas import AgentKnowledgeBasesUpdate, KnowledgeBaseOut
 
@@ -51,6 +54,18 @@ def list_agents(
 ) -> list[AgentOut]:
     agents = service.list_agents(db, company, channel_id)
     return [AgentOut.model_validate(agent) for agent in agents]
+
+
+# Declarada antes de `/{agent_id}` para não ser lida como id.
+@router.get("/suggestions", response_model=AgentSuggestionsOut)
+def get_agent_suggestions(
+    db: DbSession,
+    company: CurrentCompany,
+    _user: CurrentUser,
+) -> AgentSuggestionsOut:
+    """Textos sugeridos a partir do Perfil da Empresa, sem modelo de IA."""
+    suggestions = build_suggestions(company, db.get(CompanyProfile, company.id))
+    return AgentSuggestionsOut.model_validate(suggestions, from_attributes=True)
 
 
 @router.get("/change-requests", response_model=list[AgentChangeRequestOut])

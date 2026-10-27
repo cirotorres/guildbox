@@ -279,3 +279,13 @@ class AgentChangeRequestOut(BaseModel):
     reviewed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class AgentSuggestionsOut(BaseModel):
+    """Sugestões derivadas do Perfil; `available=false` quando ele está vazio."""
+
+    available: bool
+    objective: str | None = None
+    personality: str | None = None
+    disclosure: str | None = None
+    name_examples: list[str] = Field(default_factory=list)
