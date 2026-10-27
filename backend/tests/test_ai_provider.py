@@ -107,3 +107,48 @@ def test_ollama_can_use_local_embedding_endpoint_without_cloud_key() -> None:
     )
 
     assert provider.embed("teste") == [[0.1, 0.2]]
+
+
+def test_chat_sends_messages_in_order_and_format_only_when_requested() -> None:
+    from app.ai.provider import ChatMessage
+
+    payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/chat"
+        payloads.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"content": "ok"}})
+
+    provider = make_provider(handler)
+    messages = [
+        ChatMessage("system", "regras"),
+        ChatMessage("user", "oi"),
+        ChatMessage("assistant", "olá"),
+        ChatMessage("user", "quanto custa?"),
+    ]
+    schema = {"type": "object", "properties": {"route": {"type": "string"}}}
+
+    assert provider.chat(messages).content == "ok"
+    provider.chat(messages, response_format=schema)
+
+    expected = [
+        {"role": "system", "content": "regras"},
+        {"role": "user", "content": "oi"},
+        {"role": "assistant", "content": "olá"},
+        {"role": "user", "content": "quanto custa?"},
+    ]
+    assert payloads[0]["messages"] == expected
+    assert payloads[0]["stream"] is False
+    assert "format" not in payloads[0]
+    assert payloads[1]["messages"] == expected
+    assert payloads[1]["format"] == schema
+
+
+def test_chat_empty_content_raises() -> None:
+    from app.ai.provider import ChatMessage
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"message": {"content": "  "}})
+
+    with pytest.raises(AIProviderError):
+        make_provider(handler).chat([ChatMessage("user", "oi")])

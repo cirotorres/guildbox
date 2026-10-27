@@ -7,7 +7,7 @@ modelo/provedor sem impacto no restante do sistema (BR-038/039).
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 
@@ -41,6 +41,14 @@ class AICompletion:
     usage: AICompletionUsage
 
 
+@dataclass(frozen=True)
+class ChatMessage:
+    """Uma mensagem real do chat; a ordem da lista é a ordem enviada ao modelo."""
+
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
 def default_transport() -> httpx.BaseTransport | None:
     """Transporte usado quando nenhum é injetado; os testes o trocam por um que falha."""
     return None
@@ -48,6 +56,12 @@ def default_transport() -> httpx.BaseTransport | None:
 
 class AIProvider(Protocol):
     """Contrato mínimo de um provedor de IA."""
+
+    def chat(
+        self, messages: list[ChatMessage], *, response_format: dict | None = None
+    ) -> AICompletion:
+        """Envia as mensagens na ordem recebida; `response_format` vira JSON schema."""
+        ...
 
     def complete(self, context: str) -> AICompletion:
         """Recebe o contexto já construído e retorna a resposta do modelo."""
@@ -98,25 +112,33 @@ class OllamaProvider:
         self.transport = transport
 
     def complete(self, context: str) -> AICompletion:
-        """Executa uma resposta simples, sem streaming."""
+        """Compatibilidade dos chamadores antigos; será removido na 0009."""
+        # Alguns modelos do Ollama Cloud retornam conteúdo vazio quando recebem
+        # somente uma mensagem system; por isso o contexto vai como user.
+        return self.chat(
+            [
+                ChatMessage("system", self._CHAT_SYSTEM_MESSAGE),
+                ChatMessage("user", context),
+            ]
+        )
+
+    def chat(
+        self, messages: list[ChatMessage], *, response_format: dict | None = None
+    ) -> AICompletion:
+        """Executa uma resposta sem streaming com as mensagens como estão."""
         if not self.chat_model.strip():
             raise ValueError("OLLAMA_CHAT_MODEL não configurado")
 
-        data = self._post(
-            "/api/chat",
-            {
-                "model": self.chat_model,
-                # Alguns modelos do Ollama Cloud retornam conteúdo vazio quando
-                # recebem somente uma mensagem system. Mantemos um system curto
-                # com a fronteira de segurança e enviamos o contexto completo
-                # como user, preservando compatibilidade com esses modelos.
-                "messages": [
-                    {"role": "system", "content": self._CHAT_SYSTEM_MESSAGE},
-                    {"role": "user", "content": context},
-                ],
-                "stream": False,
-            },
-        )
+        payload: dict[str, object] = {
+            "model": self.chat_model,
+            "messages": [
+                {"role": message.role, "content": message.content} for message in messages
+            ],
+            "stream": False,
+        }
+        if response_format is not None:
+            payload["format"] = response_format
+        data = self._post("/api/chat", payload)
         message = data.get("message")
         if not isinstance(message, dict):
             raise AIProviderError("Ollama retornou uma resposta de chat inválida")
