@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { ApiError } from "../../api/client";
 import { knowledgeApi } from "../../api/knowledge";
 import type {
+  CompanyProfileField,
   KnowledgeOnboardingAnswers,
   KnowledgeOnboardingPreview,
   KnowledgeOnboardingPreviewCatalogItem,
@@ -21,6 +22,8 @@ import type {
 } from "../../api/types";
 import { Alert } from "../../components/Feedback";
 import { EmptyPanel, PageSkeleton, StatusBadge } from "../../components/PageElements";
+import { PROFILE_FIELD_DEFINITIONS } from "../company/profileFields";
+import { policyCategoryLabels } from "./policyCategories";
 
 function stringifyAnswer(value: unknown) {
   if (value === undefined || value === null) return "";
@@ -118,6 +121,32 @@ function encodeList(items: unknown[]) {
   return JSON.stringify(items, null, 2);
 }
 
+function companySections(template: KnowledgeOnboardingTemplateDefinition | null) {
+  // Comportamento do Agent é respondido no formulário do Funcionário (0004).
+  return template?.sections.filter((section) => section.scope !== "agent") ?? [];
+}
+
+function isOutdatedRun(
+  run: KnowledgeOnboardingRun | null,
+  template: KnowledgeOnboardingTemplateDefinition | null,
+) {
+  return Boolean(
+    run &&
+      template &&
+      (run.template_code !== template.code || run.template_version !== template.version),
+  );
+}
+
+function compatibleAnswers(
+  answers: KnowledgeOnboardingAnswers,
+  template: KnowledgeOnboardingTemplateDefinition,
+) {
+  const codes = new Set(
+    template.sections.flatMap((section) => section.questions.map((question) => question.code)),
+  );
+  return Object.fromEntries(Object.entries(answers).filter(([code]) => codes.has(code)));
+}
+
 function getEditableRun(runs: KnowledgeOnboardingRun[]) {
   return runs.find((run) => run.status !== "published") ?? null;
 }
@@ -165,7 +194,7 @@ function findMissingRequiredQuestions(
   answers: Record<string, string>,
 ) {
   const missing: MissingRequiredQuestion[] = [];
-  for (const section of template?.sections ?? []) {
+  for (const section of companySections(template)) {
     for (const question of section.questions) {
       if (
         question.required &&
@@ -232,13 +261,19 @@ export function KnowledgeOnboardingPanel({
     void load();
   }, [load]);
 
+  const sections = useMemo(() => companySections(template), [template]);
   const allQuestions = useMemo(
-    () => template?.sections.flatMap((section) => section.questions) ?? [],
-    [template],
+    () => sections.flatMap((section) => section.questions),
+    [sections],
   );
+  const outdatedRun = isOutdatedRun(run, template);
 
   const parsedAnswers = useCallback((): KnowledgeOnboardingAnswers => {
-    const payload: KnowledgeOnboardingAnswers = {};
+    // Respostas de perguntas não exibidas aqui (comportamento) ficam no run.
+    const shown = new Set(allQuestions.map((question) => question.code));
+    const payload: KnowledgeOnboardingAnswers = Object.fromEntries(
+      Object.entries(run?.answers ?? {}).filter(([code]) => !shown.has(code)),
+    );
     for (const question of allQuestions) {
       const value = parseAnswer(question, answers[question.code] ?? "");
       if (value !== undefined) {
@@ -246,7 +281,7 @@ export function KnowledgeOnboardingPanel({
       }
     }
     return payload;
-  }, [allQuestions, answers]);
+  }, [allQuestions, answers, run]);
 
   const missingRequiredQuestions = useMemo(
     () => findMissingRequiredQuestions(template, answers),
@@ -337,7 +372,11 @@ export function KnowledgeOnboardingPanel({
       setRun(result.run);
       setPreview(result.run.generated_preview);
       setSuccess(
-        `Publicado: ${result.created} criados, ${result.updated} atualizados.`,
+        `Publicado: ${result.created} criados, ${result.updated} atualizados. ` +
+          "O Perfil da Empresa foi atualizado." +
+          (result.agent_behavior_pending
+            ? " As respostas de comportamento serão aplicadas ao criar ou editar um Funcionário."
+            : ""),
       );
       onPublished();
     } catch (caught) {
@@ -356,13 +395,17 @@ export function KnowledgeOnboardingPanel({
       const saved = await knowledgeApi.createOnboardingRun(baseId, {
         template_code: template.code,
         template_version: template.version,
-        answers: run.answers,
+        answers: compatibleAnswers(run.answers, template),
       });
       setRun(saved);
       setPreview(saved.generated_preview);
       setAnswers(answersToFormState(saved.answers));
       setShowRequiredErrors(false);
-      setSuccess("Nova revisão criada a partir do onboarding publicado.");
+      setSuccess(
+        outdatedRun
+          ? "Nova revisão criada no template atual com as respostas compatíveis."
+          : "Nova revisão criada a partir do onboarding publicado.",
+      );
     } catch (caught) {
       setError(
         caught instanceof ApiError
@@ -385,7 +428,8 @@ export function KnowledgeOnboardingPanel({
     );
   }
 
-  const canEdit = isOwner && baseActive && run?.status !== "published";
+  const canEdit = isOwner && baseActive && run?.status !== "published" && !outdatedRun;
+  const needsRevision = run?.status === "published" || outdatedRun;
 
   return (
     <div className="knowledge-onboarding">
@@ -394,6 +438,12 @@ export function KnowledgeOnboardingPanel({
       {!baseActive && (
         <Alert tone="info">
           Restaure a Base antes de salvar ou publicar o onboarding.
+        </Alert>
+      )}
+      {outdatedRun && run?.status !== "published" && (
+        <Alert tone="warning">
+          Este rascunho usa um template antigo e não pode mais ser publicado. Crie uma
+          nova revisão: as respostas compatíveis são copiadas para o template atual.
         </Alert>
       )}
       {run?.status === "published" && (
@@ -418,7 +468,7 @@ export function KnowledgeOnboardingPanel({
           <h2>{template.title}</h2>
           <p>
             {template.description ??
-              "Responda o essencial para gerar regras, FAQ, serviços e produtos."}
+              "Responda o essencial para preencher o Perfil da Empresa, políticas, FAQ, serviços e produtos."}
           </p>
         </div>
         <StatusBadge tone={preview ? "success" : "neutral"}>
@@ -427,7 +477,7 @@ export function KnowledgeOnboardingPanel({
       </div>
 
       <form className="knowledge-onboarding__form" onSubmit={handleSave}>
-        {template.sections.map((section) => (
+        {sections.map((section) => (
           <section className="knowledge-onboarding-section" key={section.code}>
             <header>
               <h3>{section.title}</h3>
@@ -459,7 +509,7 @@ export function KnowledgeOnboardingPanel({
 
         {isOwner && (
           <div className="knowledge-onboarding__actions">
-            {run?.status === "published" ? (
+            {needsRevision ? (
               <button
                 className="button button--primary"
                 disabled={!baseActive || busy}
@@ -894,12 +944,25 @@ function CatalogListField({
   );
 }
 
+function profilePreviewItems(preview: KnowledgeOnboardingPreview) {
+  return PROFILE_FIELD_DEFINITIONS.flatMap((field) => {
+    const value = preview.company_profile?.[field.key as CompanyProfileField];
+    if (value === undefined || value === null || (Array.isArray(value) && !value.length)) {
+      return [];
+    }
+    return [{ title: field.label, body: Array.isArray(value) ? value.join(", ") : value }];
+  });
+}
+
 function OnboardingPreview({ preview }: { preview: KnowledgeOnboardingPreview }) {
+  const profileItems = profilePreviewItems(preview);
+  const policies = preview.policies ?? [];
   const totalItems =
-    preview.rules.length +
+    policies.length +
     preview.faqs.length +
     preview.products.length +
     preview.services.length;
+  const behaviorPending = Object.keys(preview.agent_behavior ?? {}).length > 0;
   return (
     <section className="knowledge-onboarding-preview">
       <header>
@@ -912,11 +975,12 @@ function OnboardingPreview({ preview }: { preview: KnowledgeOnboardingPreview })
         </StatusBadge>
       </header>
       <div className="knowledge-onboarding-preview__grid">
+        <PreviewGroup title="Perfil da empresa" items={profileItems} />
         <PreviewGroup
-          title="Regras"
-          items={preview.rules.map((item) => ({
-            title: item.title,
-            body: item.instruction,
+          title="Políticas"
+          items={policies.map((item) => ({
+            title: `${item.title} (${policyCategoryLabels[item.category]})`,
+            body: item.content,
           }))}
         />
         <PreviewGroup
@@ -941,6 +1005,11 @@ function OnboardingPreview({ preview }: { preview: KnowledgeOnboardingPreview })
           }))}
         />
       </div>
+      {behaviorPending && (
+        <Alert tone="info">
+          As respostas de comportamento serão aplicadas ao criar ou editar um Funcionário.
+        </Alert>
+      )}
       {preview.skipped.length > 0 && (
         <div className="knowledge-onboarding-preview__skipped">
           <strong>Pendências:</strong>

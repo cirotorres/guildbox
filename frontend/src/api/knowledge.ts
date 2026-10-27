@@ -1,6 +1,5 @@
 import { apiRequest } from "./client";
 import type {
-  CompanyRule,
   FAQ,
   KnowledgeBase,
   KnowledgeOnboardingAnswers,
@@ -9,11 +8,18 @@ import type {
   KnowledgeOnboardingRun,
   KnowledgeOnboardingTemplateDefinition,
   KnowledgeStructuredIndexResult,
+  Policy,
+  PolicyPayload,
   Product,
   ProductPayload,
   Service,
   ServicePayload,
 } from "./types";
+
+export const CURRENT_ONBOARDING_TEMPLATE = {
+  code: "default_business_v2",
+  version: 2,
+} as const;
 
 export const knowledgeApi = {
   listOnboardingTemplates() {
@@ -22,7 +28,7 @@ export const knowledgeApi = {
     );
   },
 
-  getOnboardingTemplate(templateCode = "default_business_v1") {
+  getOnboardingTemplate(templateCode = CURRENT_ONBOARDING_TEMPLATE.code) {
     return apiRequest<KnowledgeOnboardingTemplateDefinition>(
       `/knowledge/onboarding-templates/${templateCode}`,
     );
@@ -47,7 +53,12 @@ export const knowledgeApi = {
 
   updateBase(
     baseId: string,
-    changes: { name?: string; description?: string | null; status?: string },
+    changes: {
+      name?: string;
+      description?: string | null;
+      status?: string;
+      is_primary?: true;
+    },
   ) {
     return apiRequest<KnowledgeBase>(`/knowledge/bases/${baseId}`, {
       method: "PATCH",
@@ -113,32 +124,24 @@ export const knowledgeApi = {
     );
   },
 
-  listRules(baseId: string, includeArchived = true) {
-    return apiRequest<CompanyRule[]>(
-      `/knowledge/bases/${baseId}/rules?include_archived=${includeArchived}`,
+  listPolicies(baseId: string, includeArchived = true) {
+    return apiRequest<Policy[]>(
+      `/knowledge/bases/${baseId}/policies?include_archived=${includeArchived}`,
     );
   },
 
-  createRule(
-    baseId: string,
-    data: { title: string; instruction: string; priority: number },
-  ) {
-    return apiRequest<CompanyRule>(`/knowledge/bases/${baseId}/rules`, {
+  createPolicy(baseId: string, data: PolicyPayload) {
+    return apiRequest<Policy>(`/knowledge/bases/${baseId}/policies`, {
       method: "POST",
       body: JSON.stringify(data),
     });
   },
 
-  updateRule(
-    ruleId: string,
-    changes: Partial<{
-      title: string;
-      instruction: string;
-      priority: number;
-      status: string;
-    }>,
+  updatePolicy(
+    policyId: string,
+    changes: Partial<PolicyPayload & { status: string }>,
   ) {
-    return apiRequest<CompanyRule>(`/knowledge/rules/${ruleId}`, {
+    return apiRequest<Policy>(`/knowledge/policies/${policyId}`, {
       method: "PATCH",
       body: JSON.stringify(changes),
     });

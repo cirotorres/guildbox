@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Save,
   ScrollText,
+  Star,
   Wrench,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
@@ -19,9 +20,10 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { knowledgeApi } from "../api/knowledge";
 import type {
-  CompanyRule,
   FAQ,
   KnowledgeBase,
+  Policy,
+  PolicyPayload,
   Product,
   ProductPayload,
   Service,
@@ -38,13 +40,14 @@ import {
   type KnowledgeItemKind,
   type KnowledgeItemPayload,
 } from "../features/knowledge/KnowledgeItemDialog";
+import { policyCategoryLabels } from "../features/knowledge/policyCategories";
 import { KnowledgeOnboardingPanel } from "../features/knowledge/KnowledgeOnboardingPanel";
 
-type Tab = "onboarding" | "rules" | "faqs" | "products" | "services" | "documents";
+type Tab = "onboarding" | "policies" | "faqs" | "products" | "services" | "documents";
 
 const tabs: Array<{ key: Tab; label: string; icon: typeof ScrollText }> = [
   { key: "onboarding", label: "Onboarding", icon: ClipboardList },
-  { key: "rules", label: "Regras", icon: ScrollText },
+  { key: "policies", label: "Políticas", icon: ScrollText },
   { key: "faqs", label: "FAQ", icon: FileQuestion },
   { key: "products", label: "Produtos", icon: Box },
   { key: "services", label: "Serviços", icon: Wrench },
@@ -72,11 +75,11 @@ export function KnowledgeBasePage() {
   const { baseId = "" } = useParams();
   const { user } = useAuth();
   const [base, setBase] = useState<KnowledgeBase | null>(null);
-  const [rules, setRules] = useState<CompanyRule[]>([]);
+  const [policies, setPolicies] = useState<Policy[]>([]);
   const [faqs, setFaqs] = useState<FAQ[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [services, setServices] = useState<Service[]>([]);
-  const [tab, setTab] = useState<Tab>("rules");
+  const [tab, setTab] = useState<Tab>("policies");
   const [showArchived, setShowArchived] = useState(false);
   const [dialog, setDialog] = useState<{
     kind: KnowledgeItemKind;
@@ -96,10 +99,10 @@ export function KnowledgeBasePage() {
     setLoading(true);
     setError("");
     try {
-      const [baseResult, ruleList, faqList, productList, serviceList] =
+      const [baseResult, policyList, faqList, productList, serviceList] =
         await Promise.all([
           knowledgeApi.getBase(baseId),
-          knowledgeApi.listRules(baseId),
+          knowledgeApi.listPolicies(baseId),
           knowledgeApi.listFaqs(baseId),
           knowledgeApi.listProducts(baseId),
           knowledgeApi.listServices(baseId),
@@ -107,7 +110,7 @@ export function KnowledgeBasePage() {
       setBase(baseResult);
       setBaseName(baseResult.name);
       setBaseDescription(baseResult.description ?? "");
-      setRules(ruleList);
+      setPolicies(policyList);
       setFaqs(faqList);
       setProducts(productList);
       setServices(serviceList);
@@ -124,12 +127,12 @@ export function KnowledgeBasePage() {
 
   const activeItems = useMemo(
     () => ({
-      rules: rules.filter((item) => showArchived || item.status === "active"),
+      policies: policies.filter((item) => showArchived || item.status === "active"),
       faqs: faqs.filter((item) => showArchived || item.status === "active"),
       products: products.filter((item) => showArchived || item.status === "active"),
       services: services.filter((item) => showArchived || item.status === "active"),
     }),
-    [faqs, products, rules, services, showArchived],
+    [faqs, policies, products, services, showArchived],
   );
 
   async function saveBase(event: FormEvent) {
@@ -147,6 +150,23 @@ export function KnowledgeBasePage() {
       setSuccess("Dados da Base atualizados.");
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Falha ao atualizar Base.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function markAsPrimary() {
+    if (!base) return;
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      setBase(await knowledgeApi.updateBase(base.id, { is_primary: true }));
+      setSuccess("Esta é agora a Base principal da empresa.");
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : "Não foi possível marcar a Base principal.",
+      );
     } finally {
       setSaving(false);
     }
@@ -204,13 +224,13 @@ export function KnowledgeBasePage() {
     setSuccess("");
     try {
       const { kind, item } = dialog;
-      if (kind === "rule") {
-        const data = payload as { title: string; instruction: string; priority: number };
+      if (kind === "policy") {
+        const data = payload as PolicyPayload;
         const saved =
-          item && "title" in item
-            ? await knowledgeApi.updateRule(item.id, data)
-            : await knowledgeApi.createRule(base.id, data);
-        setRules((current) =>
+          item && "content" in item
+            ? await knowledgeApi.updatePolicy(item.id, data)
+            : await knowledgeApi.createPolicy(base.id, data);
+        setPolicies((current) =>
           item ? current.map((entry) => (entry.id === saved.id ? saved : entry)) : [...current, saved].sort((a, b) => a.priority - b.priority),
         );
       } else if (kind === "faq") {
@@ -258,9 +278,9 @@ export function KnowledgeBasePage() {
     setSuccess("");
     const status = item.status === "active" ? "archived" : "active";
     try {
-      if (kind === "rule" && "title" in item) {
-        const saved = await knowledgeApi.updateRule(item.id, { status });
-        setRules((current) => current.map((entry) => (entry.id === saved.id ? saved : entry)));
+      if (kind === "policy" && "content" in item) {
+        const saved = await knowledgeApi.updatePolicy(item.id, { status });
+        setPolicies((current) => current.map((entry) => (entry.id === saved.id ? saved : entry)));
       } else if (kind === "faq" && "question" in item) {
         const saved = await knowledgeApi.updateFaq(item.id, { status });
         setFaqs((current) => current.map((entry) => (entry.id === saved.id ? saved : entry)));
@@ -281,7 +301,7 @@ export function KnowledgeBasePage() {
   }
 
   const kindForTab: Partial<Record<Tab, KnowledgeItemKind>> = {
-    rules: "rule",
+    policies: "policy",
     faqs: "faq",
     products: "product",
     services: "service",
@@ -302,9 +322,12 @@ export function KnowledgeBasePage() {
             title={base.name}
             description={base.description || "Base sem descrição."}
             actions={
-              <StatusBadge tone={base.status === "active" ? "success" : "neutral"}>
-                {base.status === "active" ? "Ativa" : "Arquivada"}
-              </StatusBadge>
+              <>
+                {base.is_primary && <StatusBadge tone="success">Principal</StatusBadge>}
+                <StatusBadge tone={base.status === "active" ? "success" : "neutral"}>
+                  {base.status === "active" ? "Ativa" : "Arquivada"}
+                </StatusBadge>
+              </>
             }
           />
           {isOwner && (
@@ -316,6 +339,16 @@ export function KnowledgeBasePage() {
               >
                 <Pencil size={16} /> Editar Base
               </button>
+              {baseActive && !base.is_primary && (
+                <button
+                  className="button button--secondary"
+                  disabled={saving}
+                  type="button"
+                  onClick={() => void markAsPrimary()}
+                >
+                  <Star size={16} /> Marcar como principal
+                </button>
+              )}
               <button
                 className="button button--secondary"
                 disabled={saving}
@@ -363,7 +396,7 @@ export function KnowledgeBasePage() {
                 <span>
                   {base.structured_index_status === "failed"
                     ? "A última indexação semântica falhou. As respostas continuam usando o fallback lexical até reindexar."
-                    : "Esta Base mudou e precisa reindexar FAQ, regras, produtos e serviços para melhorar a busca semântica."}
+                    : "Esta Base mudou e precisa reindexar políticas, FAQ, produtos e serviços para melhorar a busca semântica."}
                 </span>
                 {isOwner && (
                   <button
@@ -492,7 +525,7 @@ function KnowledgeItems({
   onToggle,
 }: {
   tab: Exclude<Tab, "documents" | "onboarding">;
-  items: Array<CompanyRule | FAQ | Product | Service>;
+  items: Array<Policy | FAQ | Product | Service>;
   isOwner: boolean;
   baseActive: boolean;
   onEdit: (item: KnowledgeItem) => void;
@@ -512,12 +545,15 @@ function KnowledgeItems({
       {items.map((item) => (
         <article className={item.status === "archived" ? "archived" : ""} key={item.id}>
           <div className="knowledge-item-main">
-            {tab === "rules" && "title" in item && (
+            {tab === "policies" && "content" in item && (
               <>
                 <span className="item-order">{item.priority}</span>
                 <div>
                   <h3>{item.title}</h3>
-                  <p>{item.instruction}</p>
+                  <p>{item.content}</p>
+                  <div className="catalog-meta">
+                    <span>{policyCategoryLabels[item.category]}</span>
+                  </div>
                 </div>
               </>
             )}

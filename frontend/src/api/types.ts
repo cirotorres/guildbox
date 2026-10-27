@@ -16,6 +16,31 @@ export interface Company {
   created_at: string;
 }
 
+export interface CompanyProfileFields {
+  public_name: string | null;
+  segment: string | null;
+  short_description: string | null;
+  main_offers: string[];
+  differentiators: string[];
+  not_served: string[];
+  address: string | null;
+  reference_point: string | null;
+  service_hours: string | null;
+  holidays: string | null;
+  payment_methods: string[];
+  parking_or_access: string | null;
+  official_contacts: string[];
+}
+
+export type CompanyProfileField = keyof CompanyProfileFields;
+
+export interface CompanyProfile extends CompanyProfileFields {
+  company_id: string;
+  content_version: number;
+  completion: number;
+  updated_at: string;
+}
+
 export interface Channel {
   id: string;
   company_id: string;
@@ -67,6 +92,13 @@ export interface Agent {
   outside_hours_behavior: OutsideHoursBehavior;
   outside_hours_message: string | null;
   appointments_enabled: boolean;
+  emoji_usage: EmojiUsage;
+  disclosure: string | null;
+  handoff_rules: string[];
+  forbidden_topics: string[];
+  never_promise: string[];
+  profile_extra_context: string | null;
+  profile_excluded_fields: CompanyProfileField[];
   config_version: number;
   status: "active" | "paused";
   created_at: string;
@@ -89,6 +121,8 @@ export interface TimeWindow {
 
 export type WeeklySchedule = Partial<Record<Weekday, TimeWindow[]>>;
 
+export type EmojiUsage = "none" | "few" | "moderate";
+
 export type OutsideHoursBehavior =
   | "pause_automatically"
   | "ignore_messages"
@@ -107,6 +141,13 @@ export interface AgentConfiguration {
   outside_hours_behavior: OutsideHoursBehavior;
   outside_hours_message: string | null;
   appointments_enabled: boolean;
+  emoji_usage: EmojiUsage;
+  disclosure: string | null;
+  handoff_rules: string[];
+  forbidden_topics: string[];
+  never_promise: string[];
+  profile_extra_context: string | null;
+  profile_excluded_fields: CompanyProfileField[];
 }
 
 export interface AgentCreatePayload extends AgentConfiguration {
@@ -388,6 +429,7 @@ export interface KnowledgeBase {
   structured_index_version: number | null;
   structured_indexed_at: string | null;
   status: "active" | "archived";
+  is_primary: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -402,16 +444,33 @@ export type KnowledgeStatus = "active" | "archived";
 export type PriceMode = "fixed" | "starting_at" | "on_request";
 export type AvailabilityStatus = "available" | "unavailable" | "on_request";
 
-export interface CompanyRule {
+export type PolicyCategory =
+  | "cancellation"
+  | "rescheduling"
+  | "exchange_return"
+  | "warranty"
+  | "delay"
+  | "payment"
+  | "other";
+
+export interface Policy {
   id: string;
   company_id: string;
   knowledge_base_id: string;
   title: string;
-  instruction: string;
+  content: string;
+  category: PolicyCategory;
   priority: number;
   status: KnowledgeStatus;
   created_at: string;
   updated_at: string;
+}
+
+export interface PolicyPayload {
+  title: string;
+  content: string;
+  category: PolicyCategory;
+  priority: number;
 }
 
 export interface FAQ {
@@ -489,12 +548,21 @@ export interface KnowledgeOnboardingQuestionDefinition {
   placeholder: string | null;
   options: KnowledgeOnboardingQuestionOption[];
   destinations: string[];
+  target: KnowledgeOnboardingTarget | null;
+}
+
+export interface KnowledgeOnboardingTarget {
+  type: "company_profile" | "agent" | "knowledge" | "catalog";
+  field: string | null;
+  kind: string | null;
+  category: string | null;
 }
 
 export interface KnowledgeOnboardingSectionDefinition {
   code: string;
   title: string;
   description: string | null;
+  scope: "company" | "agent";
   questions: KnowledgeOnboardingQuestionDefinition[];
 }
 
@@ -514,11 +582,11 @@ export type KnowledgeOnboardingRunStatus =
 
 export type KnowledgeOnboardingAnswers = Record<string, unknown>;
 
-export interface KnowledgeOnboardingPreviewRule {
+export interface KnowledgeOnboardingPreviewPolicy {
   source_code: string;
   title: string;
-  instruction: string;
-  priority: number;
+  content: string;
+  category: PolicyCategory;
 }
 
 export interface KnowledgeOnboardingPreviewFAQ {
@@ -548,10 +616,12 @@ export interface KnowledgeOnboardingPreview {
   template_code: string;
   template_version: number;
   completion_score: number;
-  rules: KnowledgeOnboardingPreviewRule[];
+  company_profile: Partial<CompanyProfileFields>;
+  policies: KnowledgeOnboardingPreviewPolicy[];
   faqs: KnowledgeOnboardingPreviewFAQ[];
   products: KnowledgeOnboardingPreviewCatalogItem[];
   services: KnowledgeOnboardingPreviewCatalogItem[];
+  agent_behavior: Record<string, unknown>;
   skipped: string[];
 }
 
@@ -576,6 +646,7 @@ export interface KnowledgeOnboardingPublishResult {
   updated: number;
   skipped: number;
   target_ids: string[];
+  agent_behavior_pending: boolean;
 }
 
 export type DocumentStatus =

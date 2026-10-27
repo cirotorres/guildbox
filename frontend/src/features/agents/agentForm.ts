@@ -3,10 +3,13 @@ import type {
   AgentConfiguration,
   AgentCreatePayload,
   AgentUpdatePayload,
+  CompanyProfileField,
+  EmojiUsage,
   OutsideHoursBehavior,
   Weekday,
   WeeklySchedule,
 } from "../../api/types";
+import { linesToList, textOrNull } from "../company/profileFields";
 
 export type ScheduleMode = "always" | "custom";
 
@@ -24,7 +27,20 @@ export interface AgentDraft {
   outsideHoursBehavior: OutsideHoursBehavior;
   outsideHoursMessage: string;
   appointmentsEnabled: boolean;
+  emojiUsage: EmojiUsage;
+  disclosure: string;
+  handoffRulesText: string;
+  forbiddenTopicsText: string;
+  neverPromiseText: string;
+  profileExtraContext: string;
+  profileExcludedFields: CompanyProfileField[];
 }
+
+export const emojiUsageOptions: Array<{ value: EmojiUsage; label: string }> = [
+  { value: "none", label: "Não usar emojis" },
+  { value: "few", label: "Usar poucos emojis" },
+  { value: "moderate", label: "Uso moderado de emojis" },
+];
 
 export const weekdays: Array<{ key: Weekday; label: string }> = [
   { key: "monday", label: "Segunda" },
@@ -64,6 +80,13 @@ export function emptyAgentDraft(channelId = ""): AgentDraft {
     outsideHoursBehavior: "ignore_messages",
     outsideHoursMessage: "",
     appointmentsEnabled: false,
+    emojiUsage: "few",
+    disclosure: "",
+    handoffRulesText: "",
+    forbiddenTopicsText: "",
+    neverPromiseText: "",
+    profileExtraContext: "",
+    profileExcludedFields: [],
   };
 }
 
@@ -95,6 +118,13 @@ export function agentToDraft(agent: Agent): AgentDraft {
     outsideHoursBehavior: agent.outside_hours_behavior,
     outsideHoursMessage: agent.outside_hours_message ?? "",
     appointmentsEnabled: agent.appointments_enabled,
+    emojiUsage: agent.emoji_usage,
+    disclosure: agent.disclosure ?? "",
+    handoffRulesText: agent.handoff_rules.join("\n"),
+    forbiddenTopicsText: agent.forbidden_topics.join("\n"),
+    neverPromiseText: agent.never_promise.join("\n"),
+    profileExtraContext: agent.profile_extra_context ?? "",
+    profileExcludedFields: [...agent.profile_excluded_fields],
   };
 }
 
@@ -105,10 +135,7 @@ export function draftToConfiguration(draft: AgentDraft): AgentConfiguration {
     objective: draft.objective.trim(),
     personality: draft.personality.trim(),
     communication_tone: draft.communicationTone.trim(),
-    behavior_rules: draft.behaviorRulesText
-      .split("\n")
-      .map((rule) => rule.trim())
-      .filter(Boolean),
+    behavior_rules: linesToList(draft.behaviorRulesText),
     timezone: draft.timezone.trim(),
     weekly_schedule:
       draft.scheduleMode === "always" ? {} : normalizeSchedule(draft.weeklySchedule),
@@ -118,6 +145,13 @@ export function draftToConfiguration(draft: AgentDraft): AgentConfiguration {
         ? draft.outsideHoursMessage.trim()
         : null,
     appointments_enabled: draft.appointmentsEnabled,
+    emoji_usage: draft.emojiUsage,
+    disclosure: textOrNull(draft.disclosure),
+    handoff_rules: linesToList(draft.handoffRulesText),
+    forbidden_topics: linesToList(draft.forbiddenTopicsText),
+    never_promise: linesToList(draft.neverPromiseText),
+    profile_extra_context: textOrNull(draft.profileExtraContext),
+    profile_excluded_fields: [...draft.profileExcludedFields],
   };
 }
 

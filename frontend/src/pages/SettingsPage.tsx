@@ -8,6 +8,7 @@ import { useAuth } from "../auth/AuthContext";
 import { Alert } from "../components/Feedback";
 import { FormField } from "../components/FormField";
 import { PageHeader, PageSkeleton } from "../components/PageElements";
+import { CompanyProfileCard } from "../features/company/CompanyProfileCard";
 
 export function SettingsPage() {
   const { user } = useAuth();
@@ -96,6 +97,8 @@ export function SettingsPage() {
               )}
             </form>
           </section>
+
+          <CompanyProfileCard isOwner={isOwner} />
 
           <section className="panel settings-card">
             <div className="settings-card__heading">

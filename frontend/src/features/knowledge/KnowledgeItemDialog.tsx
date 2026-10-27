@@ -2,19 +2,22 @@ import { X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import type {
-  CompanyRule,
   FAQ,
+  Policy,
+  PolicyCategory,
+  PolicyPayload,
   Product,
   ProductPayload,
   Service,
   ServicePayload,
 } from "../../api/types";
 import { FormField } from "../../components/FormField";
+import { policyCategoryLabels } from "./policyCategories";
 
-export type KnowledgeItemKind = "rule" | "faq" | "product" | "service";
-export type KnowledgeItem = CompanyRule | FAQ | Product | Service;
+export type KnowledgeItemKind = "policy" | "faq" | "product" | "service";
+export type KnowledgeItem = Policy | FAQ | Product | Service;
 export type KnowledgeItemPayload =
-  | { title: string; instruction: string; priority: number }
+  | PolicyPayload
   | { question: string; answer: string }
   | ProductPayload
   | ServicePayload;
@@ -63,16 +66,18 @@ export function KnowledgeItemDialog({
   onSave: (payload: KnowledgeItemPayload) => void;
 }) {
   const [title, setTitle] = useState("");
-  const [instruction, setInstruction] = useState("");
+  const [content, setContent] = useState("");
+  const [category, setCategory] = useState<PolicyCategory>("other");
   const [priority, setPriority] = useState("100");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [catalog, setCatalog] = useState<CatalogDraft>(emptyCatalog);
 
   useEffect(() => {
-    if (kind === "rule" && item && "title" in item) {
+    if (kind === "policy" && item && "content" in item) {
       setTitle(item.title);
-      setInstruction(item.instruction);
+      setContent(item.content);
+      setCategory(item.category);
       setPriority(String(item.priority));
     } else if (kind === "faq" && item && "question" in item) {
       setQuestion(item.question);
@@ -112,10 +117,11 @@ export function KnowledgeItemDialog({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (kind === "rule") {
+    if (kind === "policy") {
       onSave({
         title: title.trim(),
-        instruction: instruction.trim(),
+        content: content.trim(),
+        category,
         priority: Number(priority),
       });
       return;
@@ -153,7 +159,7 @@ export function KnowledgeItemDialog({
   }
 
   const labels = {
-    rule: "Regra",
+    policy: "Política",
     faq: "Pergunta frequente",
     product: "Produto",
     service: "Serviço",
@@ -181,29 +187,43 @@ export function KnowledgeItemDialog({
           {item ? "Editar" : "Adicionar"} {labels[kind].toLowerCase()}
         </h2>
         <form onSubmit={submit}>
-          {kind === "rule" && (
+          {kind === "policy" && (
             <>
               <FormField
                 label="Título"
-                name="rule_title"
+                name="policy_title"
                 maxLength={255}
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 required
               />
               <label className="form-field">
-                <span>Instrução</span>
+                <span>Categoria</span>
+                <select
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value as PolicyCategory)}
+                >
+                  {Object.entries(policyCategoryLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="form-field">
+                <span>Conteúdo</span>
                 <textarea
                   rows={5}
                   maxLength={5000}
-                  value={instruction}
-                  onChange={(event) => setInstruction(event.target.value)}
+                  value={content}
+                  onChange={(event) => setContent(event.target.value)}
                   required
                 />
+                <small>Texto que pode ser dito ao cliente, como numa placa no balcão.</small>
               </label>
               <FormField
                 label="Prioridade"
-                name="rule_priority"
+                name="policy_priority"
                 type="number"
                 min={0}
                 max={1000}

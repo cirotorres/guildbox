@@ -408,6 +408,31 @@ Validação:
   de uma Base, e a principal é criada na primeira publicação (T8) ou pela
   0004.
 
+### T12 — frontend
+
+- **Baseline do frontend vermelha antes da T12:** 1 falha pré-existente em
+  `outbox.test.ts`. Desde `3e42d5d` `outboxApi.listDeliveries` pagina
+  (`limit=20&offset=0`) e o teste esperava `limit=200`. Decisão: teste,
+  commit separado (`aed12e9`). Lint com 2 avisos pré-existentes
+  (`agentAvatars.tsx`, react-refresh), 0 erros: não alterados.
+- **TDD parcial na camada HTTP:** `knowledgeApi.listPolicies/createPolicy/
+  updatePolicy/updateBase(is_primary)` e `companiesApi.getProfile/
+  updateProfile` foram escritos antes dos testes `knowledge.test.ts` ("lista e
+  cria políticas", "move a marca de Base principal") e `companies.test.ts`
+  ("lê e grava o perfil"), que já passaram de primeira. RED não observado
+  nesses três; em `agentForm.test.ts` o RED foi observado.
+- `AgentForm`: o tom vindo do onboarding/migração entra como opção quando não
+  está na lista sugerida, para não ser exibido como outro valor.
+- `KnowledgeBasePage`: além da aba Políticas, selo "Principal" e ação
+  "Marcar como principal" (Owner), que usam `PATCH is_primary`.
+- `KnowledgeOnboardingPanel`: renderiza só seções `scope=company`;
+  respostas de perguntas não exibidas (comportamento) são preservadas ao
+  salvar o rascunho; rascunho de template antigo fica somente leitura com
+  "Criar nova revisão", que copia as respostas compatíveis por `code`;
+  publicação mostra o aviso de `agent_behavior_pending`.
+- `SettingsPage`: card "Perfil da empresa" (Owner edita, Operator lê) com
+  completude.
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |

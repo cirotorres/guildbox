@@ -1,7 +1,8 @@
-import type { Channel } from "../../api/types";
+import type { Channel, CompanyProfileField } from "../../api/types";
 import { FormField } from "../../components/FormField";
+import { PROFILE_FIELD_DEFINITIONS } from "../company/profileFields";
 import { AgentAvatar, agentAvatarOptions } from "./agentAvatars";
-import type { AgentDraft } from "./agentForm";
+import { type AgentDraft, emojiUsageOptions } from "./agentForm";
 import { ScheduleEditor } from "./ScheduleEditor";
 
 const toneOptions = [
@@ -28,6 +29,16 @@ export function AgentForm({
   function change<K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) {
     onChange({ ...draft, [key]: value });
   }
+
+  function toggleExcludedField(field: CompanyProfileField, excluded: boolean) {
+    const others = draft.profileExcludedFields.filter((item) => item !== field);
+    change("profileExcludedFields", excluded ? [...others, field] : others);
+  }
+
+  // Tons vindos do onboarding ou da migração podem não estar na lista sugerida.
+  const tones = toneOptions.includes(draft.communicationTone) || !draft.communicationTone
+    ? toneOptions
+    : [draft.communicationTone, ...toneOptions];
 
   return (
     <div className="agent-form">
@@ -138,7 +149,7 @@ export function AgentForm({
               onChange={(event) => change("communicationTone", event.target.value)}
               required
             >
-              {toneOptions.map((tone) => (
+              {tones.map((tone) => (
                 <option key={tone} value={tone}>
                   {tone}
                 </option>
@@ -245,6 +256,116 @@ export function AgentForm({
               />
             </label>
           )}
+        </div>
+      </section>
+
+      <section className="form-section">
+        <div className="form-section__heading">
+          <span>4</span>
+          <div>
+            <h2>Comportamento</h2>
+            <p>Limites e jeito de falar deste funcionário. Valem só para ele.</p>
+          </div>
+        </div>
+        <div className="form-grid">
+          <label className="form-field">
+            <span>Uso de emojis</span>
+            <select
+              value={draft.emojiUsage}
+              disabled={disabled}
+              onChange={(event) =>
+                change("emojiUsage", event.target.value as AgentDraft["emojiUsage"])
+              }
+            >
+              {emojiUsageOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="form-field form-field--wide">
+            <span>Como se identificar</span>
+            <textarea
+              maxLength={600}
+              rows={2}
+              value={draft.disclosure}
+              disabled={disabled}
+              placeholder="Ex.: Sou a assistente virtual da empresa e posso tirar dúvidas iniciais."
+              onChange={(event) => change("disclosure", event.target.value)}
+            />
+          </label>
+          <label className="form-field form-field--wide">
+            <span>Quando chamar um atendente humano</span>
+            <textarea
+              rows={3}
+              value={draft.handoffRulesText}
+              disabled={disabled}
+              placeholder={"Uma situação por linha\nCliente irritado\nPedido de desconto"}
+              onChange={(event) => change("handoffRulesText", event.target.value)}
+            />
+            <small>Uma por linha, até 30 itens.</small>
+          </label>
+          <label className="form-field form-field--wide">
+            <span>Assuntos que não deve responder</span>
+            <textarea
+              rows={3}
+              value={draft.forbiddenTopicsText}
+              disabled={disabled}
+              placeholder={"Um assunto por linha\nDiagnóstico médico"}
+              onChange={(event) => change("forbiddenTopicsText", event.target.value)}
+            />
+            <small>Um por linha, até 30 itens.</small>
+          </label>
+          <label className="form-field form-field--wide">
+            <span>Promessas que nunca deve fazer</span>
+            <textarea
+              rows={3}
+              value={draft.neverPromiseText}
+              disabled={disabled}
+              placeholder={"Uma promessa por linha\nResultado garantido"}
+              onChange={(event) => change("neverPromiseText", event.target.value)}
+            />
+            <small>Uma por linha, até 30 itens.</small>
+          </label>
+        </div>
+      </section>
+
+      <section className="form-section">
+        <div className="form-section__heading">
+          <span>5</span>
+          <div>
+            <h2>Ajustes deste funcionário</h2>
+            <p>
+              Refinam o Perfil da Empresa só para este funcionário, sem alterar o Perfil.
+            </p>
+          </div>
+        </div>
+        <div className="form-grid">
+          <label className="form-field form-field--wide">
+            <span>Informação extra que só este funcionário conhece</span>
+            <textarea
+              maxLength={1500}
+              rows={3}
+              value={draft.profileExtraContext}
+              disabled={disabled}
+              placeholder="Ex.: Atendo somente a unidade Aldeota."
+              onChange={(event) => change("profileExtraContext", event.target.value)}
+            />
+          </label>
+          <fieldset className="form-field form-field--wide" disabled={disabled}>
+            <legend>Campos do Perfil que este funcionário não deve usar</legend>
+            {PROFILE_FIELD_DEFINITIONS.map((field) => (
+              <label className="form-field--checkbox" key={field.key}>
+                <input
+                  type="checkbox"
+                  checked={draft.profileExcludedFields.includes(field.key)}
+                  onChange={(event) => toggleExcludedField(field.key, event.target.checked)}
+                />
+                <span>{field.label}</span>
+              </label>
+            ))}
+          </fieldset>
         </div>
       </section>
     </div>

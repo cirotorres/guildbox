@@ -1,5 +1,11 @@
 import { apiRequest } from "./client";
-import type { Company, Invitation, User } from "./types";
+import type {
+  Company,
+  CompanyProfile,
+  CompanyProfileFields,
+  Invitation,
+  User,
+} from "./types";
 
 export const companiesApi = {
   getMine() {
@@ -10,6 +16,17 @@ export const companiesApi = {
     return apiRequest<Company>("/companies/me", {
       method: "PATCH",
       body: JSON.stringify({ name }),
+    });
+  },
+
+  getProfile() {
+    return apiRequest<CompanyProfile>("/companies/me/profile");
+  },
+
+  updateProfile(profile: CompanyProfileFields) {
+    return apiRequest<CompanyProfile>("/companies/me/profile", {
+      method: "PUT",
+      body: JSON.stringify(profile),
     });
   },
 

@@ -26,18 +26,55 @@ describe("APIs da F4", () => {
     const fetchMock = vi.fn().mockResolvedValue(response([]));
     vi.stubGlobal("fetch", fetchMock);
 
-    await knowledgeApi.listRules("base-1");
+    await knowledgeApi.listPolicies("base-1");
 
     expect(fetchMock.mock.calls[0][0]).toMatch(
-      /\/knowledge\/bases\/base-1\/rules\?include_archived=true$/,
+      /\/knowledge\/bases\/base-1\/policies\?include_archived=true$/,
     );
+  });
+
+  it("lista e cria políticas", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(response({ id: "policy-1" }, 201))
+      .mockResolvedValueOnce(response({ id: "policy-1" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await knowledgeApi.createPolicy("base-1", {
+      title: "Cancelamento",
+      content: "Até 24h antes, sem custo.",
+      category: "cancellation",
+      priority: 10,
+    });
+    await knowledgeApi.updatePolicy("policy-1", { status: "archived" });
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/knowledge\/bases\/base-1\/policies$/);
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      title: "Cancelamento",
+      content: "Até 24h antes, sem custo.",
+      category: "cancellation",
+      priority: 10,
+    });
+    expect(fetchMock.mock.calls[1][0]).toMatch(/\/knowledge\/policies\/policy-1$/);
+    expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe("PATCH");
+  });
+
+  it("move a marca de Base principal", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(response({ id: "base-2", is_primary: true }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await knowledgeApi.updateBase("base-2", { is_primary: true });
+
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      is_primary: true,
+    });
   });
 
   it("consulta o template de onboarding pelo backend", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       response({
-        code: "default_business_v1",
-        version: 1,
+        code: "default_business_v2",
+        version: 2,
         title: "Onboarding padrão",
         sections: [],
       }),
@@ -47,7 +84,7 @@ describe("APIs da F4", () => {
     await knowledgeApi.getOnboardingTemplate();
 
     expect(fetchMock.mock.calls[0][0]).toMatch(
-      /\/knowledge\/onboarding-templates\/default_business_v1$/,
+      /\/knowledge\/onboarding-templates\/default_business_v2$/,
     );
   });
 

@@ -1345,6 +1345,10 @@ p {
   background: #fafbfe;
 }
 
+.settings-card--wide {
+  grid-column: 1 / -1;
+}
+
 .settings-card__heading {
   display: flex;
   gap: 14px;
@@ -5524,7 +5528,8 @@ p {
     grid-template-columns: 1fr;
   }
 
-  .settings-card--muted {
+  .settings-card--muted,
+  .settings-card--wide {
     grid-column: auto;
   }
 
