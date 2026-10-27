@@ -39,6 +39,8 @@ class KnowledgeBaseUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=5000)
     status: KnowledgeBaseStatus | None = None
+    # Só aceita `true`: a marca de principal é movida, nunca removida.
+    is_primary: Literal[True] | None = None
 
     @field_validator("name")
     @classmethod
@@ -47,13 +49,13 @@ class KnowledgeBaseUpdate(BaseModel):
             raise ValueError("O nome não pode ser nulo.")
         return _clean_name(value)
 
-    @field_validator("status")
+    @field_validator("status", "is_primary")
     @classmethod
-    def validate_status(
-        cls, value: KnowledgeBaseStatus | None
-    ) -> KnowledgeBaseStatus | None:
+    def validate_not_null(
+        cls, value: KnowledgeBaseStatus | bool | None
+    ) -> KnowledgeBaseStatus | bool | None:
         if value is None:
-            raise ValueError("O status não pode ser nulo.")
+            raise ValueError("O valor não pode ser nulo.")
         return value
 
     @model_validator(mode="after")
@@ -75,6 +77,7 @@ class KnowledgeBaseOut(BaseModel):
     structured_index_version: int | None
     structured_indexed_at: datetime | None
     status: KnowledgeBaseStatus
+    is_primary: bool
     created_at: datetime
     updated_at: datetime
 

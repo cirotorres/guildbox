@@ -330,3 +330,149 @@ def test_stale_or_unavailable_base_proposal_cannot_be_approved(
         headers=_auth(owner_token),
     )
     assert approval.status_code == 409
+
+
+# --- Base principal (spec 0003 §3) ---------------------------------------
+
+
+def _company(db_session, name: str):
+    from sqlalchemy import select
+
+    from app.companies.models import Company
+
+    return db_session.scalar(select(Company).where(Company.name == name))
+
+
+def test_ensure_primary_base_creates_once_with_unique_name(
+    client: TestClient, db_session
+) -> None:
+    from app.knowledge import service as knowledge_service
+
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    _create_base(client, token, name="Conhecimento principal")
+    company = _company(db_session, "Loja A")
+
+    created = knowledge_service.ensure_primary_base(db_session, company)
+    again = knowledge_service.ensure_primary_base(db_session, company)
+
+    assert created.id == again.id
+    assert created.is_primary is True
+    assert created.name == "Conhecimento principal (2)"
+    bases = client.get("/api/v1/knowledge/bases", headers=_auth(token)).json()
+    assert [base["is_primary"] for base in bases].count(True) == 1
+
+
+def test_ensure_primary_base_returns_existing_primary(
+    client: TestClient, db_session
+) -> None:
+    from app.knowledge import service as knowledge_service
+
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base = _create_base(client, token)
+    assert client.patch(
+        f"/api/v1/knowledge/bases/{base['id']}",
+        json={"is_primary": True},
+        headers=_auth(token),
+    ).status_code == 200
+
+    primary = knowledge_service.ensure_primary_base(db_session, _company(db_session, "Loja A"))
+
+    assert str(primary.id) == base["id"]
+    assert primary.name == "Conhecimento Geral"
+
+
+def test_patch_is_primary_moves_mark(client: TestClient) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    first = _create_base(client, token, name="Primeira")
+    second = _create_base(client, token, name="Segunda")
+    assert first["is_primary"] is False
+
+    marked = client.patch(
+        f"/api/v1/knowledge/bases/{first['id']}",
+        json={"is_primary": True},
+        headers=_auth(token),
+    )
+    moved = client.patch(
+        f"/api/v1/knowledge/bases/{second['id']}",
+        json={"is_primary": True},
+        headers=_auth(token),
+    )
+
+    assert marked.status_code == moved.status_code == 200
+    assert moved.json()["is_primary"] is True
+    bases = {
+        base["name"]: base["is_primary"]
+        for base in client.get("/api/v1/knowledge/bases", headers=_auth(token)).json()
+    }
+    assert bases == {"Primeira": False, "Segunda": True}
+    assert client.patch(
+        f"/api/v1/knowledge/bases/{second['id']}",
+        json={"is_primary": False},
+        headers=_auth(token),
+    ).status_code == 422
+
+
+def test_archiving_primary_base_is_rejected_409(client: TestClient) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    primary = _create_base(client, token, name="Principal")
+    other = _create_base(client, token, name="Outra")
+    client.patch(
+        f"/api/v1/knowledge/bases/{primary['id']}",
+        json={"is_primary": True},
+        headers=_auth(token),
+    )
+
+    blocked = client.patch(
+        f"/api/v1/knowledge/bases/{primary['id']}",
+        json={"status": "archived"},
+        headers=_auth(token),
+    )
+    client.patch(
+        f"/api/v1/knowledge/bases/{other['id']}",
+        json={"is_primary": True},
+        headers=_auth(token),
+    )
+    archived = client.patch(
+        f"/api/v1/knowledge/bases/{primary['id']}",
+        json={"status": "archived"},
+        headers=_auth(token),
+    )
+
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"] == (
+        "A Base principal não pode ser arquivada. "
+        "Marque outra Base como principal antes."
+    )
+    assert archived.status_code == 200
+
+
+def test_archived_base_cannot_become_primary(client: TestClient) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base = _create_base(client, token)
+    client.patch(
+        f"/api/v1/knowledge/bases/{base['id']}",
+        json={"status": "archived"},
+        headers=_auth(token),
+    )
+
+    response = client.patch(
+        f"/api/v1/knowledge/bases/{base['id']}",
+        json={"is_primary": True},
+        headers=_auth(token),
+    )
+
+    assert response.status_code == 409
+
+
+def test_operator_cannot_move_primary_mark(client: TestClient) -> None:
+    owner_token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base = _create_base(client, owner_token)
+    operator_token = _invite_operator(client, owner_token)
+
+    response = client.patch(
+        f"/api/v1/knowledge/bases/{base['id']}",
+        json={"is_primary": True},
+        headers=_auth(operator_token),
+    )
+
+    assert response.status_code == 403

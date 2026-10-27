@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
+from sqlalchemy import update as sql_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -139,13 +140,87 @@ def update(
     knowledge_base = _get_owned(db, company, knowledge_base_id, for_update=True)
     changes = data.model_dump(exclude_unset=True)
     if changes.get("status") == KnowledgeBaseStatus.ARCHIVED:
+        if knowledge_base.is_primary:
+            raise KnowledgeBaseConflictError(
+                "A Base principal não pode ser arquivada. "
+                "Marque outra Base como principal antes."
+            )
         if repository.count_agent_associations(db, knowledge_base.id):
             raise KnowledgeBaseConflictError(
                 "Desassocie esta Base de todos os Funcionários Virtuais antes de arquivá-la."
             )
+    if changes.pop("is_primary", None) and not knowledge_base.is_primary:
+        if knowledge_base.status != KnowledgeBaseStatus.ACTIVE:
+            raise KnowledgeBaseConflictError(
+                "Restaure a Base de Conhecimento antes de marcá-la como principal."
+            )
+        _clear_primary_mark(db, company)
+        knowledge_base.is_primary = True
     for field, value in changes.items():
         setattr(knowledge_base, field, value)
     return _save_unique(db, knowledge_base)
+
+
+PRIMARY_BASE_NAME = "Conhecimento principal"
+
+
+def ensure_primary_base(db: Session, company: Company) -> KnowledgeBase:
+    """Devolve a Base principal ativa, criando "Conhecimento principal" se faltar."""
+    primary = _active_primary_base(db, company)
+    if primary is not None:
+        return primary
+    _clear_primary_mark(db, company)
+    knowledge_base = KnowledgeBase(
+        company_id=company.id,
+        name=_available_primary_name(db, company),
+        status=KnowledgeBaseStatus.ACTIVE,
+        is_primary=True,
+    )
+    db.add(knowledge_base)
+    try:
+        db.commit()
+    except IntegrityError:
+        # Outra requisição criou a principal (ou o nome) ao mesmo tempo.
+        db.rollback()
+        primary = _active_primary_base(db, company)
+        if primary is None:
+            raise
+        return primary
+    db.refresh(knowledge_base)
+    return knowledge_base
+
+
+def _active_primary_base(db: Session, company: Company) -> KnowledgeBase | None:
+    return db.scalar(
+        select(KnowledgeBase).where(
+            KnowledgeBase.company_id == company.id,
+            KnowledgeBase.is_primary.is_(True),
+            KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
+        )
+    )
+
+
+def _clear_primary_mark(db: Session, company: Company) -> None:
+    db.execute(
+        sql_update(KnowledgeBase)
+        .where(KnowledgeBase.company_id == company.id, KnowledgeBase.is_primary.is_(True))
+        .values(is_primary=False)
+    )
+    db.flush()
+
+
+def _available_primary_name(db: Session, company: Company) -> str:
+    taken = set(
+        db.scalars(
+            select(func.lower(KnowledgeBase.name)).where(KnowledgeBase.company_id == company.id)
+        )
+    )
+    name = PRIMARY_BASE_NAME
+    suffix = 2
+    while name.lower() in taken:
+        name = f"{PRIMARY_BASE_NAME} ({suffix})"
+        suffix += 1
+    return name
 
 
 def validate_active_bases(
