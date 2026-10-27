@@ -85,7 +85,7 @@ class Settings(BaseSettings):
 
     # Roteador por inferência (spec 0008). `deterministic` mantém o roteador
     # atual; `llm` usa o planner e cai no determinístico em qualquer falha.
-    agent_router: Literal["deterministic", "llm"] = "deterministic"
+    agent_router: Literal["deterministic", "llm", "tools"] = "deterministic"
     agent_router_provider: str = "ollama"
     agent_router_model: str = "qwen3.5:4b"
     agent_router_base_url: str = ""
@@ -95,6 +95,8 @@ class Settings(BaseSettings):
     agent_router_history_messages: int = Field(default=6, ge=0, le=20)
     # `think` do Ollama para o planner; vazio não envia (ex.: "low" no gpt-oss).
     agent_router_think: str = ""
+    # Modo `tools` (spec 0009): rodadas de ferramentas antes da resposta final.
+    agent_router_max_tool_rounds: int = Field(default=2, ge=1, le=5)
 
     # Armazenamento de objetos (S3-compatível)
     s3_endpoint_url: str = ""

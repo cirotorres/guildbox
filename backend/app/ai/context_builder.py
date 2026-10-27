@@ -109,10 +109,13 @@ def build_agent_messages(
     budgets: ContextBudgets,
     company_name: str | None = None,
     catalog_items: list[Any] | None = None,
+    extra_system: str | None = None,
 ) -> BuiltMessages:
     """Mensagens do turno: system, histórico como turnos e o `user` com os dados."""
     warnings: list[str] = []
-    system, system_cut = _build_system(agent, profile, company_name, budgets.system)
+    system, system_cut = _build_system(
+        agent, profile, company_name, budgets.system, extra_system=extra_system
+    )
     if system_cut:
         warnings.append("context_truncated:system")
     turns, history_cut = _history_turns(history, budgets.history)
@@ -170,7 +173,12 @@ def catalog_item_payload(item: Any) -> dict[str, Any]:
 
 
 def _build_system(
-    agent: Agent, profile: Any, company_name: str | None, budget: int
+    agent: Agent,
+    profile: Any,
+    company_name: str | None,
+    budget: int,
+    *,
+    extra_system: str | None = None,
 ) -> tuple[str, bool]:
     public_name = (getattr(profile, "public_name", None) or company_name or "").strip()
     identity = (
@@ -180,6 +188,7 @@ def _build_system(
     )
     blocks = [
         _PLATFORM_RULES,
+        *([extra_system] if extra_system else []),
         "[FUNCIONÁRIO]\n" + "\n".join([identity, *employee_lines(agent)]),
     ]
     if agent.profile_extra_context:
