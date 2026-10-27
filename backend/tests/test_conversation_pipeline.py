@@ -1,7 +1,6 @@
 """Pipeline interno: histórico, disponibilidade, IA e handoff sem Zernio."""
 
 import json
-import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +11,6 @@ from sqlalchemy import func, select
 
 from app.agents.models import Agent
 from app.ai import engine as ai_engine
-from app.ai import retrieval
 from app.ai.models import AIUsageRecord
 from app.ai.provider import AICompletion, AICompletionUsage
 from app.ai.schemas import AIEngineResult
@@ -365,71 +363,6 @@ def test_pipeline_persists_ai_response_and_uses_recent_history(
     ).all()
     assert len(delivery_jobs) == 2
     assert all(job.status == ConversationJobStatus.PENDING for job in delivery_jobs)
-
-
-def test_structured_retrieval_understands_business_hours_as_funcionamento(
-    client, db_session
-) -> None:
-    _token, company, _channel, agent = _setup(client, db_session)
-
-    result = retrieval.search_structured_knowledge(
-        db_session,
-        company,
-        uuid.UUID(agent["id"]),
-        "E o horário de funcionamento?",
-        limit=5,
-    )
-
-    assert result.evidence
-    assert result.evidence[0].title == "Qual é o horário de atendimento?"
-
-
-def test_structured_retrieval_prioritizes_scheduling_faq_over_institutional(
-    client, db_session
-) -> None:
-    token, company, _channel, agent = _setup(client, db_session)
-    knowledge_base = db_session.scalar(
-        select(KnowledgeBase).where(KnowledgeBase.name == "Geral")
-    )
-    assert (
-        client.post(
-            f"/api/v1/knowledge/bases/{knowledge_base.id}/faqs",
-            json={
-                "question": "O que a empresa oferece?",
-                "answer": (
-                    "Oferecemos serviços diversos. Quando o cliente quiser "
-                    "agendar, consultamos a disponibilidade real antes de confirmar."
-                ),
-            },
-            headers=_auth(token),
-        ).status_code
-        == 201
-    )
-    assert (
-        client.post(
-            f"/api/v1/knowledge/bases/{knowledge_base.id}/faqs",
-            json={
-                "question": "A empresa atende por ordem de chegada?",
-                "answer": (
-                    "Atendemos preferencialmente com horário agendado. Encaixes "
-                    "podem ocorrer, mas dependem da disponibilidade do dia."
-                ),
-            },
-            headers=_auth(token),
-        ).status_code
-        == 201
-    )
-
-    result = retrieval.search_structured_knowledge(
-        db_session,
-        company,
-        uuid.UUID(agent["id"]),
-        "A empresa atende por ordem de chegada ou agendamento?",
-        limit=5,
-    )
-
-    assert result.evidence
-    assert result.evidence[0].title == "A empresa atende por ordem de chegada?"
 
 
 def test_pipeline_blocks_appointment_like_message_from_rag_when_disabled(

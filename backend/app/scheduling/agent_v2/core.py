@@ -13,6 +13,7 @@ from typing import Any
 from app.ai.provider import (
     AIProvider,
     AIProviderError,
+    ChatMessage,
     build_scheduling_agent_v2_provider,
 )
 from app.scheduling.agent_v2.prompts import HOST_CONTRACT, SYSTEM_PROMPT
@@ -69,6 +70,12 @@ def start_or_continue(
     return _deterministic_decision(data)
 
 
+_SPECIALIST_SYSTEM_MESSAGE = (
+    "Você é o especialista de agenda do GuildBox. Siga estritamente o contrato "
+    "enviado pelo usuário e devolva somente o JSON pedido."
+)
+
+
 def _try_model_decision(
     data: SchedulingAgentInput,
     *,
@@ -76,7 +83,12 @@ def _try_model_decision(
 ) -> SchedulingAgentDecision | None:
     try:
         selected_provider = provider or build_scheduling_agent_v2_provider()
-        completion = selected_provider.complete(_decision_prompt(data))
+        completion = selected_provider.chat(
+            [
+                ChatMessage("system", _SPECIALIST_SYSTEM_MESSAGE),
+                ChatMessage("user", _decision_prompt(data)),
+            ]
+        )
         payload = json.loads(_strip_code_fence(completion.content))
     except (AIProviderError, ValueError, TypeError, json.JSONDecodeError):
         return None

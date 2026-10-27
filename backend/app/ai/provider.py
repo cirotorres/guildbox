@@ -98,9 +98,6 @@ class AIProvider(Protocol):
         """Envia as mensagens na ordem recebida; `response_format` vira JSON schema."""
         ...
 
-    def complete(self, context: str) -> AICompletion:
-        """Recebe o contexto já construído e retorna a resposta do modelo."""
-        ...
 
 
 class EmbeddingProvider(Protocol):
@@ -113,12 +110,6 @@ class EmbeddingProvider(Protocol):
 
 class OllamaProvider:
     """Cliente pequeno para chat e embeddings pela API nativa do Ollama."""
-
-    _CHAT_SYSTEM_MESSAGE = (
-        "Você é o modelo de resposta do GuildBox. Siga estritamente as regras "
-        "do contexto enviado pelo usuário, use apenas os fatos fornecidos ali "
-        "e devolva somente a resposta final ao cliente."
-    )
 
     def __init__(
         self,
@@ -148,17 +139,6 @@ class OllamaProvider:
         self.transport = transport
         # Esforço de raciocínio do Ollama (`think`), ex.: "low" nos modelos gpt-oss.
         self.think = think or None
-
-    def complete(self, context: str) -> AICompletion:
-        """Compatibilidade dos chamadores antigos; será removido na 0009."""
-        # Alguns modelos do Ollama Cloud retornam conteúdo vazio quando recebem
-        # somente uma mensagem system; por isso o contexto vai como user.
-        return self.chat(
-            [
-                ChatMessage("system", self._CHAT_SYSTEM_MESSAGE),
-                ChatMessage("user", context),
-            ]
-        )
 
     def chat(
         self,

@@ -4,7 +4,7 @@ Não é executado pela aplicação nem pelos testes automatizados. Exibe somente
 resposta curta do chat e a dimensão do embedding, nunca a chave ou o vetor.
 """
 
-from app.ai.provider import AIProviderError, OllamaProvider
+from app.ai.provider import AIProviderError, ChatMessage, OllamaProvider
 from app.core.config import get_settings
 
 
@@ -30,8 +30,10 @@ def main() -> None:
 
     if settings.ollama_chat_model:
         try:
-            answer = provider.complete("Responda apenas: conexão Ollama funcionando")
-            print(f"Chat Ollama: {answer.strip()}")
+            answer = provider.chat(
+                [ChatMessage("user", "Responda apenas: conexão Ollama funcionando")]
+            )
+            print(f"Chat Ollama: {answer.content.strip()}")
         except AIProviderError as exc:
             failures += 1
             print(f"Chat Ollama falhou: {exc}")

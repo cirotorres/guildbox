@@ -5,7 +5,12 @@ import time
 import pytest
 
 from app.ai import retrieval
-from app.ai.provider import AIProviderError, build_ai_provider, build_embedding_provider
+from app.ai.provider import (
+    AIProviderError,
+    ChatMessage,
+    build_ai_provider,
+    build_embedding_provider,
+)
 from app.core.config import get_settings
 from app.documents import indexing
 from app.knowledge import structured_indexing
@@ -15,7 +20,7 @@ from app.knowledge import structured_indexing
 def test_unmocked_provider_call_fails_fast() -> None:
     started = time.monotonic()
     with pytest.raises(AIProviderError):
-        build_ai_provider().complete("x")
+        build_ai_provider().chat([ChatMessage("user", "x")])
     assert time.monotonic() - started < 1.0
 
 

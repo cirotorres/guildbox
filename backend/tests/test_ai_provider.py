@@ -31,23 +31,14 @@ def test_ollama_embed_preserves_order_and_uses_bearer_token() -> None:
     assert result == [[0.1, 0.2], [0.3, 0.4]]
 
 
-def test_ollama_complete_disables_streaming() -> None:
+def test_ollama_chat_disables_streaming_and_reads_usage() -> None:
+    from app.ai.provider import ChatMessage
+
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/chat"
         payload = json.loads(request.content)
         assert payload["stream"] is False
-        assert payload["messages"] == [
-            {
-                "role": "system",
-                "content": (
-                    "Você é o modelo de resposta do GuildBox. Siga estritamente "
-                    "as regras do contexto enviado pelo usuário, use apenas os "
-                    "fatos fornecidos ali e devolva somente a resposta final ao "
-                    "cliente."
-                ),
-            },
-            {"role": "user", "content": "teste"},
-        ]
+        assert payload["messages"] == [{"role": "user", "content": "teste"}]
         return httpx.Response(
             200,
             json={
@@ -62,7 +53,7 @@ def test_ollama_complete_disables_streaming() -> None:
             },
         )
 
-    result = make_provider(handler).complete("teste")
+    result = make_provider(handler).chat([ChatMessage("user", "teste")])
     assert result.content == "funcionando"
     assert result.provider == "ollama"
     assert result.model == "chat-resolved"
@@ -70,6 +61,7 @@ def test_ollama_complete_disables_streaming() -> None:
     assert result.usage.output_tokens == 7
     assert result.usage.total_tokens == 19
     assert result.usage.total_duration_ns == 900
+    assert not hasattr(make_provider(handler), "complete")
 
 
 def test_ollama_rejects_inconsistent_embedding_dimensions() -> None:

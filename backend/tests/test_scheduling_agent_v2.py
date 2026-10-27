@@ -246,8 +246,8 @@ class FakeSchedulingProvider:
         self.content = content
         self.prompts: list[str] = []
 
-    def complete(self, context: str) -> AICompletion:
-        self.prompts.append(context)
+    def chat(self, messages, *, response_format=None, tools=None) -> AICompletion:
+        self.prompts.append(messages[-1].content)
         return AICompletion(
             content=self.content,
             provider="fake",

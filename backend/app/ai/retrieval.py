@@ -88,23 +88,6 @@ _STOP_WORDS = {
     "tem", "um", "uma", "vcs", "voce", "voces", "vou",
 }
 
-_SCHEDULING_INFO_QUERY_TERMS = {
-    "agenda",
-    "agendamento",
-    "agendamentos",
-    "agendar",
-    "chegada",
-    "disponibilidade",
-    "encaixe",
-    "encaixes",
-    "hora",
-    "horario",
-    "marcada",
-    "marcado",
-    "ordem",
-    "reserva",
-    "reservar",
-}
 
 
 def _tokens(value: str) -> set[str]:
@@ -113,18 +96,7 @@ def _tokens(value: str) -> set[str]:
         token for token in re.findall(r"[a-z0-9]+", folded)
         if len(token) > 1 and token not in _STOP_WORDS
     }
-    return _expand_query_tokens(tokens)
-
-
-def _expand_query_tokens(tokens: set[str]) -> set[str]:
-    expanded = set(tokens)
-    if "funcionamento" in tokens:
-        expanded.add("atendimento")
-    if "abertos" in tokens or "aberto" in tokens:
-        expanded.update({"funcionamento", "atendimento"})
-    if "carro" in tokens or "estacionamento" in tokens:
-        expanded.update({"estacionamento", "vaga", "vagas", "carro"})
-    return expanded
+    return tokens
 
 
 def _relevance(query_tokens: set[str], *fields: str | None) -> float:
@@ -135,20 +107,6 @@ def _relevance(query_tokens: set[str], *fields: str | None) -> float:
     if not overlap:
         return 0.0
     return min(1.0, len(overlap) / len(query_tokens) + 0.25)
-
-
-def looks_like_scheduling_info_query(query: str) -> bool:
-    """Indica pergunta informativa sobre agenda/ordem de chegada."""
-    return bool(_tokens(query) & _SCHEDULING_INFO_QUERY_TERMS)
-
-
-def _scheduling_faq_boost(query_tokens: set[str], question: str) -> float:
-    if not query_tokens & _SCHEDULING_INFO_QUERY_TERMS:
-        return 0.0
-    question_tokens = _tokens(question)
-    if question_tokens & _SCHEDULING_INFO_QUERY_TERMS:
-        return 0.28
-    return 0.0
 
 
 _STRUCTURED_SOURCE_KINDS: dict[StructuredSourceKind, PlaygroundSourceKind] = {
@@ -392,7 +350,6 @@ def _structured_candidates(
     ).all()
     for base, knowledge, faq in faq_rows:
         score = _relevance(query_tokens, faq.question, faq.answer)
-        score = min(1.0, score + _scheduling_faq_boost(query_tokens, faq.question))
         if score:
             candidates.append(PlaygroundSource(
                 kind=PlaygroundSourceKind.FAQ,
