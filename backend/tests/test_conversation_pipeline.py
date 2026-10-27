@@ -1843,3 +1843,28 @@ def test_failure_after_inbound_is_recoverable_without_duplicate_message(
     assert recovered.inbound_message.external_message_id == "message-1"
     assert recovered.outbound_message.content == "Resposta recuperada."
     assert db_session.scalar(select(func.count()).select_from(Message)) == 2
+
+
+def test_pipeline_persists_context_truncated_warning(client, db_session, monkeypatch) -> None:
+    from app.core.config import get_settings
+
+    token, company, channel, _agent = _setup(client, db_session)
+    knowledge_base = db_session.scalar(select(KnowledgeBase).where(KnowledgeBase.name == "Geral"))
+    assert client.post(
+        f"/api/v1/knowledge/bases/{knowledge_base.id}/faqs",
+        json={"question": "Como funciona a garantia?", "answer": "Garantia " * 450},
+        headers=_auth(token),
+    ).status_code == 201
+    monkeypatch.setattr(get_settings(), "ai_context_max_characters", 6_000)
+    provider = FakeChatProvider()
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
+
+    result = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Como funciona a garantia?")
+    )
+
+    assert len(provider.calls) == 1
+    assert "context_truncated:evidence" in result.outbound_message.warning_codes
+    db_session.expire_all()
+    persisted = db_session.get(Message, result.outbound_message.id)
+    assert "context_truncated:evidence" in persisted.warning_codes
