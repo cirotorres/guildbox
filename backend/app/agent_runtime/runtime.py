@@ -145,11 +145,16 @@ _TOOLS_INSTRUCTIONS = """[FERRAMENTAS]
 - Para preço, duração ou disponibilidade de produtos e serviços, chame
   lookup_catalog; nunca informe valores sem ela.
 - Para dúvidas sobre a empresa que a Ficha não responder, chame search_knowledge.
-- Se o cliente quiser marcar, consultar ou cancelar um horário, ou se houver
-  sessão de agenda aberta e a mensagem continuar a agenda, chame open_scheduling.
+- Se o cliente quiser marcar, consultar ou cancelar um horário, ou perguntar
+  como funciona o agendamento, ou se houver sessão de agenda aberta e a
+  mensagem continuar a agenda, chame open_scheduling, mesmo sem todos os
+  dados: não pergunte serviço, data ou horário por conta própria.
+- Sem sessão de agenda aberta, pergunta solta sobre "horário" ou "vaga" que
+  não diz se é para marcar ou para saber o funcionamento é ambígua: pergunte
+  o que a pessoa precisa, sem ferramenta.
 - Se o cliente pedir uma pessoa, chame request_human.
 - Se houver oferta de humano pendente e o cliente aceitar ou recusar, chame
-  reply_human_offer.
+  reply_human_offer (não request_human).
 - Saudação, agradecimento, despedida ou mensagem ambígua: responda direto,
   sem ferramenta (na ambiguidade, pergunte o que a pessoa precisa)."""
 

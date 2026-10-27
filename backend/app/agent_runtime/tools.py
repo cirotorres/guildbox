@@ -86,12 +86,18 @@ _TOOLS: dict[str, tuple[type[BaseModel], str]] = {
     ),
     "lookup_catalog": (
         LookupCatalogArgs,
-        "Consulta produtos e serviços com preço, duração e disponibilidade da tabela.",
+        "Consulta produtos e serviços com preço, duração e disponibilidade da tabela. "
+        'sort aceita só "relevance", "price_asc" (mais barato) ou "price_desc" (mais caro); '
+        'kind aceita só "product" ou "service".',
     ),
     "open_scheduling": (
         SchedulingSignal,
-        "Passa a conversa para a agenda: marcar (create), consultar (status), cancelar "
-        "(cancel) ou explicar como funciona (info). Encerra o turno.",
+        "Passa a conversa para a agenda assim que o cliente quiser marcar, consultar ou "
+        "cancelar um horário, mesmo sem serviço ou data (a agenda pergunta o que faltar). "
+        'operation aceita só "create" (marcar), "status" (saber se o horário está '
+        'confirmado), "cancel" (cancelar) ou "info" (como funciona o agendamento). '
+        "Copie em service_text, date_text, period e time_text os trechos ditos. "
+        "Encerra o turno.",
     ),
     "request_human": (
         RequestHumanArgs,
@@ -100,7 +106,7 @@ _TOOLS: dict[str, tuple[type[BaseModel], str]] = {
     "reply_human_offer": (
         ReplyHumanOfferArgs,
         "Registra a resposta do cliente a uma oferta pendente de atendimento humano. "
-        "Encerra o turno.",
+        'reply aceita só "accept" (aceitou) ou "decline" (recusou). Encerra o turno.',
     ),
 }
 TERMINAL_TOOLS = {"request_human", "open_scheduling", "reply_human_offer"}
