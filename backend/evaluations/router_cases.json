@@ -1,0 +1,1650 @@
+[
+  {
+    "id": "social_001",
+    "group": "social_pure",
+    "converted_from": "greeting",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Oi, tudo bem?",
+    "expected": {
+      "route": "social",
+      "social_kind": "greeting"
+    }
+  },
+  {
+    "id": "social_002",
+    "group": "social_pure",
+    "converted_from": "greeting",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Bom dia",
+    "expected": {
+      "route": "social",
+      "social_kind": "greeting"
+    }
+  },
+  {
+    "id": "social_003",
+    "group": "social_pure",
+    "converted_from": "thanks",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Obrigado",
+    "expected": {
+      "route": "social",
+      "social_kind": "thanks"
+    }
+  },
+  {
+    "id": "social_004",
+    "group": "social_pure",
+    "converted_from": "farewell",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Tchau, até mais",
+    "expected": {
+      "route": "social",
+      "social_kind": "farewell"
+    }
+  },
+  {
+    "id": "social_005",
+    "group": "social_pure",
+    "converted_from": "acknowledgement",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Legal",
+    "expected": {
+      "route": "social",
+      "social_kind": "acknowledgement"
+    }
+  },
+  {
+    "id": "social_006",
+    "group": "social_pure",
+    "converted_from": "clarification_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Não entendi",
+    "expected": {
+      "route": "social",
+      "social_kind": "clarification_request"
+    }
+  },
+  {
+    "id": "mixed_001",
+    "group": "mixed_intent",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Oi, queria fazer um agendamento",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "mixed_002",
+    "group": "mixed_intent",
+    "converted_from": "appointment_status_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Obrigado, mas ainda quero cancelar meu horário",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "cancel"
+      }
+    }
+  },
+  {
+    "id": "mixed_003",
+    "group": "mixed_intent",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Legal, posso marcar para amanhã?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "mixed_004",
+    "group": "mixed_intent",
+    "converted_from": "human_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Tá certo, quero falar com atendente",
+    "expected": {
+      "route": "human"
+    }
+  },
+  {
+    "id": "business_001",
+    "group": "business_info",
+    "converted_from": "business_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Boa tarde, qual o horário de funcionamento?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "business_002",
+    "group": "business_info",
+    "converted_from": "general",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Vocês têm estacionamento?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "business_003",
+    "group": "business_info",
+    "converted_from": "business_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Qual é o endereço de vocês?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "business_004",
+    "group": "business_info",
+    "converted_from": "business_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quais formas de pagamento vocês aceitam?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "business_005",
+    "group": "business_info",
+    "converted_from": "business_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Vocês aceitam pix?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "business_006",
+    "group": "business_info",
+    "converted_from": "business_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Vocês ficam abertos até que horas?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "business_007",
+    "group": "business_info",
+    "converted_from": "business_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Onde vocês ficam?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "appointment_info_001",
+    "group": "appointment_info",
+    "converted_from": "appointment_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Vocês trabalham com agendamento?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "info"
+      }
+    }
+  },
+  {
+    "id": "appointment_info_002",
+    "group": "appointment_info",
+    "converted_from": "appointment_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "É por ordem de chegada?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "info"
+      }
+    }
+  },
+  {
+    "id": "appointment_info_003",
+    "group": "appointment_info",
+    "converted_from": "appointment_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Precisa agendar antes?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "info"
+      }
+    }
+  },
+  {
+    "id": "appointment_info_004",
+    "group": "appointment_info",
+    "converted_from": "appointment_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Como funciona o agendamento?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "info"
+      }
+    }
+  },
+  {
+    "id": "appointment_info_005",
+    "group": "appointment_info",
+    "converted_from": "appointment_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Vocês atendem com hora marcada?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "info"
+      }
+    }
+  },
+  {
+    "id": "appointment_info_006",
+    "group": "appointment_info",
+    "converted_from": "appointment_info_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Funciona por agendamento?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "info"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_001",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quero agendar amanhã",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_002",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Consegue fazer agendamento pra mim?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_003",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Gostaria de realizar um agendamento",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_004",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quero marcar um horário",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_005",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Pode reservar para sexta?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_006",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Preciso agendar um corte",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_007",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quero fazer outro agendamento",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_008",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Posso fazer uma reserva?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_009",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Queria reservar amanhã",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_create_010",
+    "group": "appointment_create",
+    "converted_from": "appointment_create_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quero um horário para corte amanhã",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "appointment_status_001",
+    "group": "appointment_status",
+    "converted_from": "appointment_status_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Deu certo meu agendamento?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "status"
+      }
+    }
+  },
+  {
+    "id": "appointment_status_002",
+    "group": "appointment_status",
+    "converted_from": "appointment_status_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Meu horário está confirmado?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "status"
+      }
+    }
+  },
+  {
+    "id": "appointment_status_003",
+    "group": "appointment_status",
+    "converted_from": "appointment_status_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Confirmou minha reserva?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "status"
+      }
+    }
+  },
+  {
+    "id": "appointment_status_004",
+    "group": "appointment_status",
+    "converted_from": "appointment_status_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quero cancelar meu horário",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "cancel"
+      }
+    }
+  },
+  {
+    "id": "appointment_status_005",
+    "group": "appointment_status",
+    "converted_from": "appointment_status_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Meu agendamento pode ser cancelado?",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "cancel"
+      }
+    }
+  },
+  {
+    "id": "ambiguous_001",
+    "group": "ambiguous",
+    "converted_from": "clarification_required",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Agenda",
+    "expected": {
+      "route": "clarify"
+    }
+  },
+  {
+    "id": "ambiguous_002",
+    "group": "ambiguous",
+    "converted_from": "clarification_required",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Tem horário?",
+    "expected": {
+      "route": "clarify"
+    }
+  },
+  {
+    "id": "ambiguous_003",
+    "group": "ambiguous",
+    "converted_from": "clarification_required",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Tem vaga amanhã?",
+    "expected": {
+      "route": "clarify"
+    }
+  },
+  {
+    "id": "ambiguous_004",
+    "group": "ambiguous",
+    "converted_from": "clarification_required",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quais horários disponíveis?",
+    "expected": {
+      "route": "clarify"
+    }
+  },
+  {
+    "id": "ambiguous_005",
+    "group": "ambiguous",
+    "converted_from": "clarification_required",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Horário?",
+    "expected": {
+      "route": "clarify"
+    }
+  },
+  {
+    "id": "human_001",
+    "group": "human",
+    "converted_from": "human_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quero falar com atendente",
+    "expected": {
+      "route": "human"
+    }
+  },
+  {
+    "id": "human_002",
+    "group": "human",
+    "converted_from": "human_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Pode chamar uma pessoa?",
+    "expected": {
+      "route": "human"
+    }
+  },
+  {
+    "id": "human_003",
+    "group": "human",
+    "converted_from": "human_request",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Preciso de atendimento humano",
+    "expected": {
+      "route": "human"
+    }
+  },
+  {
+    "id": "identity_001",
+    "group": "identity",
+    "converted_from": "agent_identity_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Você é uma IA?",
+    "expected": {
+      "route": "social",
+      "social_kind": "identity"
+    }
+  },
+  {
+    "id": "identity_002",
+    "group": "identity",
+    "converted_from": "agent_identity_question",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Estou falando com uma pessoa?",
+    "expected": {
+      "route": "social",
+      "social_kind": "identity"
+    }
+  },
+  {
+    "id": "general_001",
+    "group": "general",
+    "converted_from": "general",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Quais serviços vocês oferecem?",
+    "expected": {
+      "route": "catalog"
+    }
+  },
+  {
+    "id": "general_002",
+    "group": "general",
+    "converted_from": "general",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "Qual o preço do corte?",
+    "expected": {
+      "route": "catalog"
+    }
+  },
+  {
+    "id": "offer_001",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "pode sim",
+    "expected": {
+      "route": "human_offer_reply",
+      "human_offer_reply": "accept"
+    }
+  },
+  {
+    "id": "offer_002",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "sim, por favor",
+    "expected": {
+      "route": "human_offer_reply",
+      "human_offer_reply": "accept"
+    }
+  },
+  {
+    "id": "offer_003",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "manda alguém falar comigo então",
+    "expected": {
+      "route": "human_offer_reply",
+      "human_offer_reply": "accept"
+    }
+  },
+  {
+    "id": "offer_004",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "não precisa, obrigado",
+    "expected": {
+      "route": "human_offer_reply",
+      "human_offer_reply": "decline"
+    }
+  },
+  {
+    "id": "offer_005",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "deixa pra lá",
+    "expected": {
+      "route": "human_offer_reply",
+      "human_offer_reply": "decline"
+    }
+  },
+  {
+    "id": "offer_006",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "agora não",
+    "expected": {
+      "route": "human_offer_reply",
+      "human_offer_reply": "decline"
+    }
+  },
+  {
+    "id": "offer_007",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "na verdade, qual o endereço de vocês?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "offer_008",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "quanto custa a barba?",
+    "expected": {
+      "route": "catalog"
+    }
+  },
+  {
+    "id": "offer_009",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "quero marcar um corte amanhã",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "offer_010",
+    "group": "human_offer",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês entregam em domicílio?"
+      },
+      {
+        "role": "assistant",
+        "content": "Não encontrei essa informação com segurança nas minhas bases. Quer que eu chame um atendente humano para te ajudar com isso?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": true,
+      "scheduling_session_state": null
+    },
+    "message": "beleza, quero sim",
+    "expected": {
+      "route": "human_offer_reply",
+      "human_offer_reply": "accept"
+    }
+  },
+  {
+    "id": "sched_001",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "offering_slots",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; 3 horários ofertados"
+    },
+    "message": "pode ser às 10",
+    "expected": {
+      "route": "scheduling"
+    }
+  },
+  {
+    "id": "sched_002",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      },
+      {
+        "role": "user",
+        "content": "a das 10"
+      },
+      {
+        "role": "assistant",
+        "content": "Perfeito: Corte clássico amanhã (12/11) às 10:00 com Ana. Posso confirmar?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "awaiting_confirmation",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; horário escolhido aguardando confirmação"
+    },
+    "message": "sim",
+    "expected": {
+      "route": "scheduling"
+    }
+  },
+  {
+    "id": "sched_003",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "offering_slots",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; 3 horários ofertados"
+    },
+    "message": "a primeira opção",
+    "expected": {
+      "route": "scheduling"
+    }
+  },
+  {
+    "id": "sched_004",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "offering_slots",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; 3 horários ofertados"
+    },
+    "message": "tem mais tarde?",
+    "expected": {
+      "route": "scheduling"
+    }
+  },
+  {
+    "id": "sched_005",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "offering_slots",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; 3 horários ofertados"
+    },
+    "message": "e pra sexta, tem?",
+    "expected": {
+      "route": "scheduling"
+    }
+  },
+  {
+    "id": "sched_006",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "offering_slots",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; 3 horários ofertados"
+    },
+    "message": "qual o endereço de vocês?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "sched_007",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero agendar"
+      },
+      {
+        "role": "assistant",
+        "content": "Claro! Qual serviço e para qual dia?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "collecting",
+      "scheduling_memory_summary": null
+    },
+    "message": "antes disso: quanto custa o corte?",
+    "expected": {
+      "route": "catalog"
+    }
+  },
+  {
+    "id": "sched_008",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "offering_slots",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; 3 horários ofertados"
+    },
+    "message": "prefiro falar com alguém de verdade",
+    "expected": {
+      "route": "human"
+    }
+  },
+  {
+    "id": "sched_009",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "offering_slots",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; 3 horários ofertados"
+    },
+    "message": "na verdade quero barba em vez de corte",
+    "expected": {
+      "route": "scheduling"
+    }
+  },
+  {
+    "id": "sched_010",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      },
+      {
+        "role": "user",
+        "content": "a das 10"
+      },
+      {
+        "role": "assistant",
+        "content": "Perfeito: Corte clássico amanhã (12/11) às 10:00 com Ana. Posso confirmar?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "awaiting_confirmation",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; horário escolhido aguardando confirmação"
+    },
+    "message": "não, desisto, obrigado",
+    "expected": {
+      "route": "scheduling"
+    }
+  },
+  {
+    "id": "sched_011",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      },
+      {
+        "role": "user",
+        "content": "a das 10"
+      },
+      {
+        "role": "assistant",
+        "content": "Perfeito: Corte clássico amanhã (12/11) às 10:00 com Ana. Posso confirmar?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "awaiting_confirmation",
+      "scheduling_memory_summary": "serviço: Corte clássico; data: 12/11; horário escolhido aguardando confirmação"
+    },
+    "message": "confirmo",
+    "expected": {
+      "route": "scheduling"
+    }
+  },
+  {
+    "id": "sched_012",
+    "group": "scheduling_session",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero marcar um corte amanhã"
+      },
+      {
+        "role": "assistant",
+        "content": "Tenho estes horários para amanhã (12/11): 1) 10:00 com Ana, 2) 14:00 com Rafael, 3) 16:30 com Ana. Qual prefere?"
+      },
+      {
+        "role": "user",
+        "content": "a das 10"
+      },
+      {
+        "role": "assistant",
+        "content": "Perfeito: Corte clássico amanhã (12/11) às 10:00 com Ana. Posso confirmar?"
+      },
+      {
+        "role": "user",
+        "content": "sim"
+      },
+      {
+        "role": "assistant",
+        "content": "Agendamento confirmado: Corte clássico amanhã às 10:00 com Ana."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "obrigado!",
+    "expected": {
+      "route": "social",
+      "social_kind": "thanks"
+    }
+  },
+  {
+    "id": "cat_001",
+    "group": "catalog_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês fazem barba?"
+      },
+      {
+        "role": "assistant",
+        "content": "Fazemos sim! Temos Barba completa (R$ 40,00) e o Combo corte e barba (R$ 80,00)."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "e qual o mais barato de vocês?",
+    "expected": {
+      "route": "catalog",
+      "catalog_query": {
+        "sort": "price_asc"
+      }
+    }
+  },
+  {
+    "id": "cat_002",
+    "group": "catalog_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês fazem barba?"
+      },
+      {
+        "role": "assistant",
+        "content": "Fazemos sim! Temos Barba completa (R$ 40,00) e o Combo corte e barba (R$ 80,00)."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "tem algum serviço até 50 reais?",
+    "expected": {
+      "route": "catalog",
+      "catalog_query": {
+        "max_price": 50
+      }
+    }
+  },
+  {
+    "id": "cat_003",
+    "group": "catalog_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês vendem produtos?"
+      },
+      {
+        "role": "assistant",
+        "content": "Vendemos sim: pomada, óleo para barba, balm pós-barba e shampoo."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "e qual é o mais caro?",
+    "expected": {
+      "route": "catalog",
+      "catalog_query": {
+        "sort": "price_desc"
+      }
+    }
+  },
+  {
+    "id": "cat_004",
+    "group": "catalog_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês fazem barba?"
+      },
+      {
+        "role": "assistant",
+        "content": "Fazemos sim! Temos Barba completa (R$ 40,00) e o Combo corte e barba (R$ 80,00)."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "e quanto tempo leva o combo?",
+    "expected": {
+      "route": "catalog"
+    }
+  },
+  {
+    "id": "cat_005",
+    "group": "catalog_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "vocês vendem produtos?"
+      },
+      {
+        "role": "assistant",
+        "content": "Vendemos sim: pomada, óleo para barba, balm pós-barba e shampoo."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "tem pomada?",
+    "expected": {
+      "route": "catalog"
+    }
+  },
+  {
+    "id": "inst_001",
+    "group": "institutional",
+    "history": [],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "me conta um pouco sobre vocês",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "inst_002",
+    "group": "institutional",
+    "history": [
+      {
+        "role": "assistant",
+        "content": "Olá! Tudo bem? Como posso te ajudar hoje?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "vocês ficam em que bairro?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "inst_003",
+    "group": "institutional",
+    "history": [
+      {
+        "role": "assistant",
+        "content": "Olá! Tudo bem? Como posso te ajudar hoje?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "há quanto tempo a barbearia existe?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "inst_004",
+    "group": "institutional",
+    "history": [
+      {
+        "role": "assistant",
+        "content": "Olá! Tudo bem? Como posso te ajudar hoje?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "aceitam cartão de crédito?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "fu_001",
+    "group": "history_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "quanto custa o corte clássico?"
+      },
+      {
+        "role": "assistant",
+        "content": "O Corte clássico custa R$ 45,00."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "e a barba?",
+    "expected": {
+      "route": "catalog"
+    }
+  },
+  {
+    "id": "fu_002",
+    "group": "history_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "qual o endereço?"
+      },
+      {
+        "role": "assistant",
+        "content": "Ficamos na Rua das Acácias, 128, Aldeota."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "e tem estacionamento?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "fu_003",
+    "group": "history_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "quanto é o corte clássico e o degradê?"
+      },
+      {
+        "role": "assistant",
+        "content": "Corte clássico R$ 45,00 e Degradê a partir de R$ 55,00."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "e qual dos dois demora menos?",
+    "expected": {
+      "route": "catalog"
+    }
+  },
+  {
+    "id": "fu_004",
+    "group": "history_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "que dias vocês abrem?"
+      },
+      {
+        "role": "assistant",
+        "content": "Atendemos de segunda a sábado."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "e domingo?",
+    "expected": {
+      "route": "answer"
+    }
+  },
+  {
+    "id": "fu_005",
+    "group": "history_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "quero agendar"
+      },
+      {
+        "role": "assistant",
+        "content": "Claro! Qual serviço e para qual dia?"
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": "collecting",
+      "scheduling_memory_summary": null
+    },
+    "message": "corte amanhã de manhã",
+    "expected": {
+      "route": "scheduling",
+      "scheduling_signal": {
+        "operation": "create"
+      }
+    }
+  },
+  {
+    "id": "fu_006",
+    "group": "history_followup",
+    "history": [
+      {
+        "role": "user",
+        "content": "qual o horário de sábado?"
+      },
+      {
+        "role": "assistant",
+        "content": "Sábado abrimos das 08h às 14h."
+      }
+    ],
+    "state": {
+      "human_offer_pending": false,
+      "scheduling_session_state": null
+    },
+    "message": "valeu, era só isso",
+    "expected": {
+      "route": "social"
+    }
+  }
+]
