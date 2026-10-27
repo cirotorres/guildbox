@@ -378,13 +378,29 @@ class KnowledgeOnboardingRun(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMi
             "template_code",
             "template_version",
         ),
+        # Um rascunho por Company (spec 0004): a UI trata "o rascunho".
+        Index(
+            "uq_onboarding_runs_one_draft_per_company",
+            "company_id",
+            unique=True,
+            postgresql_where=text("status IN ('draft', 'ready_to_publish')"),
+        ),
     )
 
-    knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
+    # Nulo nos runs da Company (0004); runs antigos guardam a Base de origem.
+    knowledge_base_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("knowledge_bases.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
         index=True,
+    )
+    published_base_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge_bases.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    agent_behavior_applied_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     template_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),

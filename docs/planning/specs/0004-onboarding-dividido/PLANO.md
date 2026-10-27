@@ -3,18 +3,18 @@
 | Campo | Valor |
 |---|---|
 | Spec | [SPEC.md](SPEC.md) |
-| Branch | `feat/0004-onboarding-dividido` |
-| Iniciado em | |
+| Branch | `feat/0004-onboarding-dividido` (executada em `feat/refactor-0002-0009`, ver guia mestre) |
+| Iniciado em | 2026-10-27 |
 | Concluído em | |
 
 ## Baseline
 
 | Verificação | Comando | Resultado | Data |
 |---|---|---|---|
-| Lint | `ruff check .` | | |
-| Testes | `pytest -q` | | |
-| Schema | `alembic check` | | |
-| Frontend | `npm run lint && npm test -- --run && npm run build` | | |
+| Lint | `ruff check .` | All checks passed! | 2026-10-27 |
+| Testes | `pytest -q` | 457 passed (HEAD verde da 0003, `ca0ae10`) | 2026-10-27 |
+| Schema | `alembic check` | sem diferenças; head `68a3dc740060` | 2026-10-27 |
+| Frontend | `npm run lint && npm test -- --run && npm run build` | lint 0 erros (2 avisos pré-existentes); 48 passed; build ok | 2026-10-27 |
 
 Convenção dos passos **Red**: quando a tarefa não indicar outro comando, o
 comando é `pytest -q <arquivo_de_teste>` (backend) ou
@@ -169,6 +169,20 @@ T11 docs
 - [ ] **Commit**: `docs: onboarding dividido`
 
 ## Desvios do plano
+
+### T1 — migration única com passo de dados
+
+A SPEC pede arquivar os rascunhos excedentes **antes** do índice único, o que
+amarra dados e schema na mesma revision (`298487d00b28`). A E2 do guia mestre
+é específica da 0003; aqui a ordem dentro da revision resolve, porque nada
+é destrutivo além do arquivamento pedido. Decisões:
+
+- runs já publicados recebem `published_base_id = knowledge_base_id`, para que
+  a listagem da Company mostre onde cada um foi publicado;
+- `downgrade()` devolve uma Base a runs sem Base (a de publicação ou a
+  principal) e apaga os que não têm nenhuma; o arquivamento não é desfeito.
+  Ensaiado num banco descartável (Company com principal: run recebe a Base;
+  Company sem Base: run apagado) antes de aplicar ao `guildbox_elm`.
 
 ## Verificação final
 
