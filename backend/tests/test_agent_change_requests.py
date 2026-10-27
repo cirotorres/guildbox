@@ -301,3 +301,44 @@ def test_proposed_configuration_is_validated_before_creation(
         {"outside_hours_behavior": "automatic_reply"},
     )
     assert invalid.status_code == 400
+
+
+def test_change_request_applies_behavior_fields(client: TestClient) -> None:
+    owner_token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    agent = _setup_agent(client, owner_token)
+    operator_token = _invite_operator(client, owner_token)
+    changes = {
+        "emoji_usage": "none",
+        "disclosure": "Sou a assistente virtual.",
+        "handoff_rules": ["cliente irritado"],
+        "forbidden_topics": ["concorrentes"],
+        "never_promise": ["desconto"],
+        "profile_extra_context": "Atendo a unidade Centro.",
+        "profile_excluded_fields": ["holidays"],
+    }
+
+    proposed = _propose(client, operator_token, agent["id"], changes)
+    assert proposed.status_code == 201
+    assert proposed.json()["proposed_changes"] == changes
+    approved = client.post(
+        f"/api/v1/agents/change-requests/{proposed.json()['id']}/approve",
+        json={},
+        headers=_auth(owner_token),
+    )
+
+    assert approved.status_code == 200
+    published = client.get(f"/api/v1/agents/{agent['id']}", headers=_auth(owner_token)).json()
+    for field, value in changes.items():
+        assert published[field] == value, field
+
+
+def test_change_request_rejects_unknown_profile_field(client: TestClient) -> None:
+    owner_token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    agent = _setup_agent(client, owner_token)
+    operator_token = _invite_operator(client, owner_token)
+
+    response = _propose(
+        client, operator_token, agent["id"], {"profile_excluded_fields": ["inexistente"]}
+    )
+
+    assert response.status_code == 422

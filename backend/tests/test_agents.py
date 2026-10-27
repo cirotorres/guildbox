@@ -328,3 +328,99 @@ def test_rejects_invalid_availability_configuration(client: TestClient) -> None:
     missing_message["outside_hours_message"] = None
     response = client.post("/api/v1/agents", json=missing_message, headers=_auth(token))
     assert response.status_code == 422
+
+
+# --- Comportamento e refinamento do Agent (spec 0003 §4) -----------------
+
+BEHAVIOR_FIELDS = {
+    "emoji_usage": "none",
+    "disclosure": "Sou a assistente virtual da Loja A.",
+    "handoff_rules": ["cliente irritado", "pedido de reembolso"],
+    "forbidden_topics": ["política"],
+    "never_promise": ["resultado garantido"],
+    "profile_extra_context": "Atendo somente a unidade Aldeota.",
+    "profile_excluded_fields": ["address", "reference_point"],
+}
+
+
+def test_create_agent_accepts_behavior_fields(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+
+    created = client.post(
+        "/api/v1/agents",
+        json={**_agent_payload(channel["id"]), **BEHAVIOR_FIELDS},
+        headers=_auth(token),
+    )
+
+    assert created.status_code == 201
+    body = created.json()
+    for field, value in BEHAVIOR_FIELDS.items():
+        assert body[field] == value, field
+    fetched = client.get(f"/api/v1/agents/{body['id']}", headers=_auth(token)).json()
+    assert fetched["never_promise"] == ["resultado garantido"]
+
+
+def test_agent_behavior_fields_have_defaults(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+
+    body = _create_agent(client, token, channel["id"])
+
+    assert body["emoji_usage"] == "few"
+    assert body["disclosure"] is None
+    assert body["handoff_rules"] == []
+    assert body["forbidden_topics"] == []
+    assert body["never_promise"] == []
+    assert body["profile_extra_context"] is None
+    assert body["profile_excluded_fields"] == []
+
+
+def test_patch_updates_behavior_fields_and_bumps_version(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+    agent = _create_agent(client, token, channel["id"])
+
+    updated = client.patch(
+        f"/api/v1/agents/{agent['id']}",
+        json={"emoji_usage": "moderate", "handoff_rules": ["  cliente pede gerente  "]},
+        headers=_auth(token),
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["emoji_usage"] == "moderate"
+    assert updated.json()["handoff_rules"] == ["cliente pede gerente"]
+    assert updated.json()["config_version"] == agent["config_version"] + 1
+
+
+def test_patch_rejects_unknown_profile_field_422(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+    agent = _create_agent(client, token, channel["id"])
+
+    response = client.patch(
+        f"/api/v1/agents/{agent['id']}",
+        json={"profile_excluded_fields": ["campo_inexistente"]},
+        headers=_auth(token),
+    )
+
+    assert response.status_code == 422
+
+
+def test_behavior_fields_validate_limits(client: TestClient) -> None:
+    token = _signup(client, "owner@x.com", "Loja A")["access_token"]
+    channel = _create_channel(client, token)
+    agent = _create_agent(client, token, channel["id"])
+
+    for payload in (
+        {"emoji_usage": "many"},
+        {"disclosure": "x" * 601},
+        {"profile_extra_context": "x" * 1501},
+        {"handoff_rules": ["x" * 301]},
+        {"never_promise": [f"item {index}" for index in range(31)]},
+        {"handoff_rules": None},
+    ):
+        response = client.patch(
+            f"/api/v1/agents/{agent['id']}", json=payload, headers=_auth(token)
+        )
+        assert response.status_code == 422, payload

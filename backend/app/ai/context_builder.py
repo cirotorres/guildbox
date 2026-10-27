@@ -3,8 +3,15 @@
 import json
 from dataclasses import dataclass
 
-from app.agents.models import Agent
-from app.ai.schemas import PlaygroundSource
+from app.agents.models import Agent, EmojiUsage
+from app.ai.schemas import PlaygroundSource, PlaygroundSourceKind
+from app.companies.profile import strip_excluded_fields
+
+_EMOJI_USAGE_LABELS = {
+    EmojiUsage.NONE: "não use emojis",
+    EmojiUsage.FEW: "use poucos emojis",
+    EmojiUsage.MODERATE: "uso moderado de emojis",
+}
 
 
 @dataclass(frozen=True)
@@ -44,6 +51,38 @@ def _trim_history(history: list[dict[str, str]], budget: int) -> list[dict[str, 
     return selected
 
 
+def behavior_lines(agent: Agent) -> list[str]:
+    """Linhas de comportamento do Agent para o bloco de maior prioridade."""
+    lines = [f"Uso de emojis: {_EMOJI_USAGE_LABELS[EmojiUsage(agent.emoji_usage)]}"]
+    if agent.disclosure:
+        lines.append(f"Identificação: {agent.disclosure}")
+    if agent.handoff_rules:
+        lines.append(f"Chame humano quando: {'; '.join(agent.handoff_rules)}")
+    if agent.forbidden_topics:
+        lines.append(f"Não responda sobre: {'; '.join(agent.forbidden_topics)}")
+    if agent.never_promise:
+        lines.append(f"Nunca prometa: {'; '.join(agent.never_promise)}")
+    return lines
+
+
+def filter_profile_sources(
+    agent: Agent, sources: list[PlaygroundSource]
+) -> list[PlaygroundSource]:
+    """Tira das fontes do Perfil os campos que este Agent não deve usar (D3)."""
+    excluded = list(agent.profile_excluded_fields or [])
+    if not excluded:
+        return sources
+    filtered: list[PlaygroundSource] = []
+    for source in sources:
+        if source.kind != PlaygroundSourceKind.COMPANY_PROFILE:
+            filtered.append(source)
+            continue
+        excerpt = strip_excluded_fields(source.excerpt, excluded)
+        if excerpt.strip():
+            filtered.append(source.model_copy(update={"excerpt": excerpt}))
+    return filtered
+
+
 def build_agent_context(
     agent: Agent,
     message: str,
@@ -56,7 +95,9 @@ def build_agent_context(
     """Cria prompt comum ao Playground e atendimento operacional."""
     selected_rules = _trim_sources(rules, max_characters // 12)
     # Reserva própria evita que muitas regras eliminem toda a evidência factual.
-    selected_evidence = _trim_sources(evidence, max_characters // 4)
+    selected_evidence = _trim_sources(
+        filter_profile_sources(agent, evidence), max_characters // 4
+    )
     selected = [*selected_rules, *selected_evidence]
     selected_history = _trim_history(history or [], max_characters // 6)
 
@@ -77,6 +118,10 @@ def build_agent_context(
     ]
 
     behavior_rules = json.dumps(agent.behavior_rules, ensure_ascii=False)[:1000]
+    agent_lines = [f"- {line}" for line in behavior_lines(agent)]
+    if agent.profile_extra_context:
+        agent_lines.append(f"- Complemento deste funcionário: {agent.profile_extra_context}")
+    agent_block = "\n".join(agent_lines)
     prompt = f"""Você é o Funcionário Virtual {agent.name}.
 
 INSTRUÇÕES DE MAIOR PRIORIDADE:
@@ -84,6 +129,7 @@ INSTRUÇÕES DE MAIOR PRIORIDADE:
 - Personalidade: {agent.personality[:750]}
 - Tom de comunicação: {agent.communication_tone}
 - Regras de comportamento do Agent: {behavior_rules}
+{agent_block}
 - Responda em português do Brasil, de forma direta e útil.
 - Use somente fatos presentes nos DADOS DE CONHECIMENTO abaixo.
 - Quando a pergunta for sobre preço, valor, disponibilidade ou características

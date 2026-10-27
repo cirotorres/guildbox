@@ -105,6 +105,18 @@ def render_profile_text(profile: Any, fields: tuple[str, ...] = PROFILE_FIELDS) 
     return "\n".join(lines)
 
 
+def strip_excluded_fields(text: str, excluded_fields: list[str] | tuple[str, ...]) -> str:
+    """Remove de um texto renderizado as linhas `Rótulo: valor` dos campos excluídos."""
+    prefixes = tuple(
+        f"{PROFILE_FIELD_LABELS[field]}:"
+        for field in excluded_fields
+        if field in PROFILE_FIELD_LABELS
+    )
+    if not prefixes:
+        return text
+    return "\n".join(line for line in text.splitlines() if not line.startswith(prefixes))
+
+
 def _apply(db: Session, company: Company, values: dict[str, Any]) -> CompanyProfile:
     profile = get_or_create_profile(db, company)
     changed = False

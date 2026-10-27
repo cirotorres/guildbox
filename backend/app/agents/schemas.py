@@ -18,12 +18,18 @@ from pydantic import (
 from app.agents.models import (
     AgentChangeRequestStatus,
     AgentStatus,
+    EmojiUsage,
     OutsideHoursBehavior,
 )
+from app.companies.profile import PROFILE_FIELDS
 
 RuleText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
 ]
+BehaviorItem = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+]
+ProfileFieldName = Annotated[str, StringConstraints(strip_whitespace=True)]
 AvatarId = Annotated[
     str,
     StringConstraints(
@@ -69,6 +75,13 @@ def _validate_timezone(value: str) -> str:
     return value
 
 
+def _validate_profile_fields(fields: list[str]) -> list[str]:
+    unknown = [field for field in fields if field not in PROFILE_FIELDS]
+    if unknown:
+        raise ValueError(f"Campos do Perfil inexistentes: {', '.join(unknown)}.")
+    return list(dict.fromkeys(fields))
+
+
 def _validate_schedule(schedule: WeeklySchedule) -> WeeklySchedule:
     for windows in schedule.values():
         ordered = sorted(windows, key=lambda window: window.start)
@@ -91,11 +104,23 @@ class AgentCreate(BaseModel):
     outside_hours_behavior: OutsideHoursBehavior = OutsideHoursBehavior.IGNORE_MESSAGES
     outside_hours_message: str | None = Field(default=None, min_length=1, max_length=2000)
     appointments_enabled: bool = False
+    emoji_usage: EmojiUsage = EmojiUsage.FEW
+    disclosure: str | None = Field(default=None, min_length=1, max_length=600)
+    handoff_rules: list[BehaviorItem] = Field(default_factory=list, max_length=30)
+    forbidden_topics: list[BehaviorItem] = Field(default_factory=list, max_length=30)
+    never_promise: list[BehaviorItem] = Field(default_factory=list, max_length=30)
+    profile_extra_context: str | None = Field(default=None, min_length=1, max_length=1500)
+    profile_excluded_fields: list[ProfileFieldName] = Field(default_factory=list)
 
     @field_validator("timezone")
     @classmethod
     def validate_timezone(cls, value: str) -> str:
         return _validate_timezone(value)
+
+    @field_validator("profile_excluded_fields")
+    @classmethod
+    def validate_profile_fields(cls, value: list[str]) -> list[str]:
+        return _validate_profile_fields(value)
 
     @field_validator("weekly_schedule")
     @classmethod
@@ -127,11 +152,37 @@ class AgentUpdate(BaseModel):
     outside_hours_behavior: OutsideHoursBehavior | None = None
     outside_hours_message: str | None = Field(default=None, min_length=1, max_length=2000)
     appointments_enabled: bool | None = None
+    emoji_usage: EmojiUsage | None = None
+    disclosure: str | None = Field(default=None, min_length=1, max_length=600)
+    handoff_rules: list[BehaviorItem] | None = Field(default=None, max_length=30)
+    forbidden_topics: list[BehaviorItem] | None = Field(default=None, max_length=30)
+    never_promise: list[BehaviorItem] | None = Field(default=None, max_length=30)
+    profile_extra_context: str | None = Field(default=None, min_length=1, max_length=1500)
+    profile_excluded_fields: list[ProfileFieldName] | None = None
 
     @field_validator("timezone")
     @classmethod
     def validate_timezone(cls, value: str | None) -> str | None:
         return _validate_timezone(value) if value is not None else None
+
+    @field_validator(
+        "emoji_usage",
+        "handoff_rules",
+        "forbidden_topics",
+        "never_promise",
+        "profile_excluded_fields",
+    )
+    @classmethod
+    def reject_null(cls, value):
+        # Colunas NOT NULL: para limpar uma lista, envie `[]`.
+        if value is None:
+            raise ValueError("O valor não pode ser nulo.")
+        return value
+
+    @field_validator("profile_excluded_fields")
+    @classmethod
+    def validate_profile_fields(cls, value: list[str] | None) -> list[str] | None:
+        return _validate_profile_fields(value) if value is not None else None
 
     @field_validator("weekly_schedule")
     @classmethod
@@ -174,6 +225,13 @@ class AgentOut(BaseModel):
     outside_hours_behavior: OutsideHoursBehavior
     outside_hours_message: str | None
     appointments_enabled: bool
+    emoji_usage: EmojiUsage
+    disclosure: str | None
+    handoff_rules: list[str]
+    forbidden_topics: list[str]
+    never_promise: list[str]
+    profile_extra_context: str | None
+    profile_excluded_fields: list[str]
     config_version: int
     status: AgentStatus
     created_at: datetime

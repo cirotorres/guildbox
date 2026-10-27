@@ -620,3 +620,91 @@ def test_playground_uses_vector_documents_only_as_fallback(client, monkeypatch) 
     assert source["kind"] == "document"
     assert source["original_filename"] == "catalogo.csv"
     assert source["source_row_start"] == 2
+
+
+def test_prompt_contains_never_promise_line(client, monkeypatch) -> None:
+    token = _signup(client)["access_token"]
+    base, agent = _base_agent(client, token)
+    assert client.patch(
+        f"/api/v1/agents/{agent['id']}",
+        json={
+            "emoji_usage": "none",
+            "disclosure": "Sou a assistente virtual da Loja A.",
+            "handoff_rules": ["cliente irritado", "pedido de reembolso"],
+            "forbidden_topics": ["política"],
+            "never_promise": ["resultado garantido"],
+            "profile_extra_context": "Atendo somente a unidade Aldeota.",
+        },
+        headers=_auth(token),
+    ).status_code == 200
+    client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/products",
+        json={
+            "name": "Camiseta",
+            "price_mode": "fixed",
+            "price_amount": "49.90",
+            "currency": "BRL",
+            "availability": "available",
+        },
+        headers=_auth(token),
+    )
+    provider = FakeChatProvider()
+    monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+
+    response = client.post(
+        f"/api/v1/ai/agents/{agent['id']}/playground",
+        json={"message": "Qual o preço da camiseta?"},
+        headers=_auth(token),
+    )
+
+    assert response.status_code == 200
+    instructions = provider.prompts[0].split("REGRAS CONFIÁVEIS DA EMPRESA")[0]
+    assert "- Nunca prometa: resultado garantido" in instructions
+    assert "- Chame humano quando: cliente irritado; pedido de reembolso" in instructions
+    assert "- Não responda sobre: política" in instructions
+    assert "- Identificação: Sou a assistente virtual da Loja A." in instructions
+    assert "- Uso de emojis: não use emojis" in instructions
+    assert "- Complemento deste funcionário: Atendo somente a unidade Aldeota." in instructions
+
+
+def test_context_builder_filters_excluded_profile_fields() -> None:
+    import uuid
+
+    from app.agents.models import Agent
+    from app.ai.context_builder import behavior_lines, build_agent_context
+    from app.ai.schemas import PlaygroundSource, PlaygroundSourceKind
+
+    agent = Agent(
+        name="Vendedor",
+        objective="Atender.",
+        personality="Prestativo.",
+        communication_tone="Profissional",
+        behavior_rules=[],
+        emoji_usage="few",
+        handoff_rules=[],
+        forbidden_topics=[],
+        never_promise=[],
+        profile_excluded_fields=["address", "parking_or_access"],
+    )
+    location = PlaygroundSource(
+        kind=PlaygroundSourceKind.COMPANY_PROFILE,
+        source_id=uuid.uuid4(),
+        knowledge_base_id=uuid.uuid4(),
+        knowledge_base_name="Conhecimento principal",
+        title="Perfil da empresa: localização",
+        excerpt="Endereço: Rua A, 10\nPonto de referência: Praça\nEstacionamento ou acesso: Rua",
+    )
+    only_excluded = location.model_copy(
+        update={"source_id": uuid.uuid4(), "excerpt": "Endereço: Rua B, 20"}
+    )
+
+    built = build_agent_context(
+        agent, "Onde fica?", [], [location, only_excluded], max_characters=12_000
+    )
+
+    assert "Ponto de referência: Praça" in built.prompt
+    assert "Rua A" not in built.prompt
+    assert "Rua B" not in built.prompt
+    assert "Estacionamento" not in built.prompt
+    assert [source.excerpt for source in built.sources] == ["Ponto de referência: Praça"]
+    assert behavior_lines(agent) == ["Uso de emojis: use poucos emojis"]
