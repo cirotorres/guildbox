@@ -435,10 +435,26 @@ Variáveis declaradas e sem leitura no código: `AI_API_KEY`, `AI_MODEL`,
 de `DATABASE_URL`, sobrescreve `DATABASE_URL` e `APP_ENV=test` antes de
 importar a aplicação, e trunca `companies` em cascata antes de cada teste
 (marker `no_db` pula). O schema precisa estar em `head` no banco de teste.
-Não há fakes globais: cada módulo faz `monkeypatch` em pontos de injeção
+
+**A suíte não depende do `.env`.** `PINNED_TEST_ENVIRONMENT` em
+`conftest.py` fixa, antes de importar `app`, Ollama falso
+(`http://ollama.test`, `test-key`), classificador/embeddings de intenção e
+extractor desligados, `SCHEDULING_ENGINE_VERSION=v1`,
+`CHANNEL_DELIVERY_MODE=disabled`, `PLAN_LIMITS_ENABLED=false`, Zernio e Resend
+sem chave e `REDIS_URL` numa porta local fechada. Dois fakes globais:
+
+- `block_provider_network` (sessão): `ai.provider.default_transport` devolve
+  um `httpx.MockTransport` que levanta `ConnectError`; qualquer
+  `OllamaProvider` sem transporte injetado falha como `AIProviderError` sem
+  rede (`tests/test_conftest_isolation.py`).
+- `fake_embeddings` (autouse): `retrieval`, `structured_indexing` e
+  `documents.indexing.get_embedding_provider` devolvem vetores unitários
+  determinísticos por hash do texto; o marker `real_embedding_contract`
+  desliga o fake.
+
+Os demais pontos de injeção continuam por `monkeypatch` em cada módulo
 (`ai.engine.get_ai_provider`, `documents.service.get_document_storage`,
-`documents.service.dispatch_processing`, `*.get_embedding_provider`); Zernio é
-coberta por fixtures JSON. `test_vector_retrieval.py` fixa a versão do pgvector
+`documents.service.dispatch_processing`); Zernio é coberta por fixtures JSON. `test_vector_retrieval.py` fixa a versão do pgvector
 em 0.8.4.
 
 Como rodar (dentro do container `api` ou com um venv local apontando para o
@@ -453,32 +469,21 @@ alembic check
 
 ### Estado da suíte e do lint
 
-Execução em 2026-10-08, HEAD `d424130`, PostgreSQL local, `.env` derivado do
-`.env.example`, sem Ollama de chat.
+Baseline verde desde a spec 0002, em 2026-10-27, na branch
+`feat/refactor-0002-0009` (PostgreSQL local, sem Ollama nem Zernio).
 
 | Verificação | Resultado |
 |---|---|
-| `alembic heads` | `b6a4f8d2c913` (head único) |
-| `ruff check .` | 9 avisos: imports não ordenados em 3 migrations e 2 arquivos, dois imports sem uso em `scheduling/conversation.py`, variável sem uso e nome indefinido `selected` em `tests/test_scheduling_core_units.py` |
-| `pytest -q` | 348 aprovados, 26 reprovados |
+| `alembic heads` / `alembic check` | `b6a4f8d2c913` (head único); sem diferenças |
+| `ruff check .` | sem avisos |
+| `pytest -q` (`.env` do exemplo) | 380 aprovados, 0 falhas, ~200 s |
+| `pytest -q` (`.env` de desenvolvimento) | 380 aprovados, 0 falhas, ~245 s, sem chamada externa |
 
-Reprovações por grupo:
-
-- `test_scheduling_core_units.py` (4): parser e resolver da V1 divergem das
-  expectativas, e um `NameError` no próprio teste.
-- `test_scheduling_agent_v2_runtime.py` (3): o texto de oferta de slots mudou
-  de `dd/mm/aaaa` para `dd/mm`.
-- `test_conversation_pipeline.py` (15): textos e ações da agenda V1 mudaram
-  (confirmação direta em vez de lista de horários, `waiting_human` em vez de
-  `appointment_response_pending`), além de casos em que a IA não é chamada.
-- `test_scheduling_api.py` (1): criação manual retorna 422.
-- `test_zernio_adapter.py`, `test_zernio_webhook.py`, `test_ai_playground.py`
-  (1 cada): contagem de prompts ou avisos diferente do esperado.
-
-As falhas se concentram nos arquivos tocados pelos commits `3e42d5d` e
-`8032564` (agendamento "em andamento"). Não foram alteradas aqui; cabe ao
-ciclo da agenda decidir se o teste ou o código está certo. `STATE.md` registra
-apenas "testes focados" aprovados, o que é compatível com este resultado.
+Regra: a suíte não depende do `.env`; as variáveis que mudam roteamento,
+provedores e entrega são fixadas em `tests/conftest.py`. As 26 falhas
+históricas (348/26 em `d424130`) foram resolvidas uma a uma; as decisões
+(teste, ambiente ou código) estão em
+[../planning/specs/0002-baseline-verde/PLANO.md](../planning/specs/0002-baseline-verde/PLANO.md).
 
 ## Dívidas e inconsistências observadas
 

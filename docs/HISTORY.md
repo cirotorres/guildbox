@@ -3,6 +3,19 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — Baseline verde (spec 0002)
+
+- suíte do backend verde: 380 aprovados, 0 falhas (antes 348/26), Ruff sem
+  avisos, `alembic check` limpo;
+- `tests/conftest.py` fixa variáveis de roteamento, provedores e entrega,
+  bloqueia a rede do `OllamaProvider` e usa embeddings determinísticos; o
+  resultado é o mesmo com o `.env` do exemplo e o de desenvolvimento;
+- agenda V1: data numérica e "15 horas" contam como operação, escolher o
+  serviço pela primeira vez preserva a oferta, e serviços que cobrem todos os
+  termos do cliente geram lista em vez de escolha silenciosa;
+- testes de FAQ direta, esclarecimento, agenda V1/V2, Zernio e API alinhados
+  ao comportamento atual, sem `skip`/`xfail`.
+
 ## 2026-08-25 — Documentação técnica Zernio
 
 - `docs/integrations/ZERNIO.md` ganhou mapa técnico de endpoints, variáveis de

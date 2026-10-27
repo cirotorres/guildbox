@@ -400,11 +400,15 @@ Todos localizam a Company pelo e-mail de um usuário (`--email`, padrão
 ## 9. Testes → cobertura
 
 Infra: `tests/conftest.py` carrega `backend/.env`, exige `DATABASE_URL_TEST`
-diferente de `DATABASE_URL`, força `APP_ENV=test`, e faz
-`TRUNCATE companies CASCADE` antes de cada teste (exceto marker `no_db`).
+diferente de `DATABASE_URL`, força `APP_ENV=test`, fixa as variáveis de
+roteamento/provedores/entrega (`PINNED_TEST_ENVIRONMENT`), bloqueia a rede do
+`OllamaProvider`, troca os provedores de embedding por um fake determinístico
+(exceto marker `real_embedding_contract`) e faz `TRUNCATE companies CASCADE`
+antes de cada teste (exceto marker `no_db`).
 
 | Arquivo | Cobre |
 |---|---|
+| `test_conftest_isolation.py` | suíte sem rede e independente do `.env` |
 | `test_health.py` | `/health` e CORS |
 | `test_auth.py` | signup, login, `/me`, um Owner por Company |
 | `test_password_reset.py` | fluxo de reset, hash do token, revogação de sessão |

@@ -5,7 +5,7 @@
 | Spec | [SPEC.md](SPEC.md) |
 | Branch | `fix/0002-baseline-verde` (executada em `feat/refactor-0002-0009`, ver guia mestre) |
 | Iniciado em | 2026-10-27 |
-| Concluído em | |
+| Concluído em | 2026-10-27 (verde na branch de refatoração; sem merge) |
 
 ## Baseline
 
@@ -284,27 +284,28 @@ de intenções, playground): 170 aprovados, 1 falha (item 24, T7).
 
 | Verificação | Comando | Resultado | Data |
 |---|---|---|---|
-| Lint | `ruff check .` | | |
-| Testes (exemplo) | `pytest -q` com `.env` de `.env.example` | | |
-| Testes (dev) | `pytest -q` com `.env` de desenvolvimento | | |
-| Contagem | `pytest -q --co -q \| tail -1` (≥ 374) | | |
-| Schema | `alembic check` | | |
+| Lint | `ruff check .` | All checks passed! | 2026-10-27 |
+| Testes (exemplo) | `pytest -q` com `.env` de `.env.example` | 380 passed, 0 failed, 201,8 s | 2026-10-27 |
+| Testes (dev) | `pytest -q` com `.env` de desenvolvimento | 380 passed, 0 failed, 244,1 s, sem chamada externa | 2026-10-27 |
+| Contagem | `pytest -q --co -q` (≥ 374) | 380 coletados (374 + 5 de isolamento + 1 de policy) | 2026-10-27 |
+| Schema | `alembic check` | No new upgrade operations detected; head `b6a4f8d2c913` | 2026-10-27 |
 
 | Critério | Evidência | Resultado |
 |---|---|---|
-| CA-1 | duas execuções acima | |
-| CA-2 | `test_conftest_isolation.py` | |
-| CA-3 | `ruff check .` | |
-| CA-4 | `alembic check` | |
-| CA-5 | tabela da SPEC §2 + "Desvios do plano" | |
-| CA-6 | `grep -rn "skip\|xfail" tests/` sem adições; contagem | |
-| CA-7 | revisão manual | |
+| CA-1 | duas execuções acima, mesmo resultado (0 falhas) | ✅ (o "em `main` após o merge" fica para a revisão final; o guia mestre proíbe merge neste ciclo) |
+| CA-2 | `test_conftest_isolation.py::test_unmocked_provider_call_fails_fast` (+ embed, settings fixadas, fake de embeddings, marker) | ✅ 5 passed |
+| CA-3 | `ruff check .` | ✅ |
+| CA-4 | `alembic check` | ✅ |
+| CA-5 | 26 itens: 2 ambiente (3, 4), 18 teste (1, 2, 5–13, 15–20, 24, 25, 26), 4 código (14, 21, 22, 23); os três "investigar" (12, 14, 22) registrados em Desvios | ✅ |
+| CA-6 | `git diff 7c7212b HEAD -- backend/tests` sem `skip`/`xfail` adicionados (0); nomes de teste da base todos presentes; 380 ≥ 374 | ✅ |
+| CA-7 | `TECNICO.md`, `DEVELOPMENT.md`, `MAPA.md`, `STATE.md`, `HISTORY.md`, `QUADRO.md` | ✅ |
 
 ## Encerramento
 
-- [ ] `docs/STATE.md` (linha de backend: suíte verde)
-- [ ] `docs/backend/TECNICO.md`
-- [ ] `docs/DEVELOPMENT.md`
-- [ ] entrada em `docs/HISTORY.md`
-- [ ] merge em `main` e branch apagada
-- [ ] `docs/planning/QUADRO.md` atualizado
+- [x] `docs/STATE.md` (linha de backend: suíte verde)
+- [x] `docs/backend/TECNICO.md` (e `MAPA.md`, seção de testes)
+- [x] `docs/DEVELOPMENT.md`
+- [x] entrada em `docs/HISTORY.md`
+- [ ] merge em `main` e branch apagada — **não se aplica neste ciclo** (guia
+      mestre: NO MERGE; integração é decisão posterior à revisão final)
+- [x] `docs/planning/QUADRO.md` atualizado

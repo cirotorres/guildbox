@@ -187,6 +187,18 @@ cd backend
 ./.venv/bin/alembic check
 ```
 
+A suíte exige `DATABASE_URL_TEST` (diferente de `DATABASE_URL`) com o schema
+em `head` (`DATABASE_URL=$DATABASE_URL_TEST ./.venv/bin/alembic upgrade head`)
+e **não** precisa de nenhuma chave de provedor. `tests/conftest.py` fixa,
+antes de importar `app`, as variáveis de roteamento, provedores e entrega
+(Ollama falso, classificadores e extractor desligados, agenda V1, entrega
+`disabled`, Zernio sem chave, Redis numa porta fechada), sobrescrevendo o
+`.env`; o resultado é o mesmo com o `.env` do exemplo ou o de
+desenvolvimento. Chamadas não mockadas ao Ollama falham rápido com
+`AIProviderError` (transporte que recusa a conexão) e os embeddings de
+retrieval/indexação são determinísticos por hash; testes que precisam do
+provedor real de embeddings usam `@pytest.mark.real_embedding_contract`.
+
 Frontend:
 
 ```bash

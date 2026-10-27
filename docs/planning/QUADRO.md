@@ -3,12 +3,14 @@
 Acompanha o ciclo de cada spec. Processo e regras em [README.md](README.md).
 Atualizar sempre que uma spec mudar de status.
 
-**Atualização:** 2026-10-09
+**Atualização:** 2026-10-27
 
 ## Momento atual
 
-- **Spec ativa:** nenhuma em implementação. A próxima a abrir branch é a
-  [0002 — Baseline verde](specs/0002-baseline-verde/SPEC.md).
+- **Operação em curso:** refatoração 0002–0009 em dois ciclos numa única
+  branch isolada, `feat/refactor-0002-0009`, sem merge em `main`
+  ([guia mestre](EXECUCAO_REFATORACAO_0002_0009.md)). Ciclo 1: 0002 → 0003 →
+  0004 → 0007; Ciclo 2: 0005 → 0006 → 0008 → 0009.
 - **Análise concluída:** [0001 — Conhecimento, RAG e roteamento por
   inferência](specs/0001-conhecimento-rag-roteamento/SPEC.md), aprovada em
   2026-10-09 com a observação da D3 (refinamento por Agent fica no Agent) e
@@ -16,15 +18,12 @@ Atualizar sempre que uma spec mudar de status.
   escrito; a ordem de execução está abaixo.
 - **Specs formais anteriores:** nenhuma. Até aqui o planejamento vivia em
   `ROADMAP.md`, `STATE.md` e nos documentos de funcionalidade.
-- **Baseline do backend:** vermelha. `pytest -q` com 348 aprovados e 26
-  reprovados; `ruff check .` com 9 avisos; Alembic em `b6a4f8d2c913`. Detalhe
-  por grupo em
+- **Baseline do backend:** **verde** desde 2026-10-27 (spec 0002, na branch
+  de refatoração): `pytest -q` com 380 aprovados e 0 falhas, igual com o
+  `.env` do exemplo e o de desenvolvimento; `ruff check .` sem avisos;
+  `alembic check` limpo em `b6a4f8d2c913`. Antes: 348 aprovados, 26
+  reprovados, 9 avisos. Detalhe em
   [../backend/TECNICO.md](../backend/TECNICO.md#estado-da-suíte-e-do-lint).
-- **Trabalho em aberto no código:** agenda conversacional V1 e V2. Os commits
-  `3e42d5d` e `8032564` deixaram testes de `scheduling` e do pipeline de
-  conversa divergentes do comportamento atual.
-- **Bloqueio para TDD:** a regra de baseline verde não é atendida. A primeira
-  spec precisa resolver isso.
 
 ## Antes da primeira spec
 
@@ -39,7 +38,7 @@ Pendências de repositório, sem spec:
 
 | Nº | Spec | Status | Branch | Início |
 |---|---|---|---|---|
-| 0002 | [Baseline verde](specs/0002-baseline-verde/SPEC.md) | aprovada | `fix/0002-baseline-verde` | |
+| 0002 | [Baseline verde](specs/0002-baseline-verde/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0003 | [Perfil da Empresa, políticas e comportamento do Agent](specs/0003-perfil-empresa-destinos/SPEC.md) | aprovada | `feat/0003-perfil-empresa-destinos` | |
 | 0004 | [Onboarding dividido](specs/0004-onboarding-dividido/SPEC.md) | aprovada | `feat/0004-onboarding-dividido` | |
 | 0005 | [Prompt e contexto](specs/0005-prompt-e-contexto/SPEC.md) | aprovada | `feat/0005-prompt-e-contexto` | |

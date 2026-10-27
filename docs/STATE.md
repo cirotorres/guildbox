@@ -1,7 +1,7 @@
 # GuildBox — Estado atual
 
-**Atualização:** 2026-08-04
-**Backend:** testes focados de Knowledge/retrieval aprovados; Ruff aprovado; Alembic `b6a4f8d2c913`.
+**Atualização:** 2026-10-27
+**Backend:** suíte completa verde e independente do `.env` (380 aprovados, spec 0002); Ruff aprovado; Alembic `b6a4f8d2c913`.
 **Frontend:** 38 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
