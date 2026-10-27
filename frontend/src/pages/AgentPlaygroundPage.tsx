@@ -9,25 +9,16 @@ import type { Agent, PlaygroundResponse } from "../api/types";
 import { Alert } from "../components/Feedback";
 import { PageHeader, PageSkeleton } from "../components/PageElements";
 import { AgentAvatar } from "../features/agents/agentAvatars";
+import { describeWarning } from "../features/agents/playgroundWarnings";
 
 interface Exchange {
   question: string;
   result: PlaygroundResponse;
 }
 
-const warningLabels: Record<string, string> = {
-  insufficient_knowledge: "Conhecimento insuficiente para uma resposta segura.",
-  human_offer_pending: "O Agent ofereceu chamar um atendente humano.",
-  human_offer_accepted: "O cliente aceitou atendimento humano.",
-  human_offer_declined: "O cliente recusou atendimento humano.",
-  human_requested: "O cliente solicitou atendimento humano.",
-  appointment_guardrail: "Agenda protegida contra simulação pelo modelo.",
-  provider_unavailable: "O provedor de IA está indisponível.",
-  answer_validation_failed: "A resposta não passou pela validação de segurança.",
-};
-
 const sourceLabels: Record<string, string> = {
-  company_rule: "Regra",
+  policy: "Política",
+  company_profile: "Perfil da empresa",
   product: "Produto",
   service: "Serviço",
   faq: "FAQ",
@@ -146,7 +137,7 @@ export function AgentPlaygroundPage() {
                       {exchange.result.warnings.map((warning) => (
                         <span key={warning}>
                           <ShieldAlert size={14} />
-                          {warningLabels[warning] ?? warning}
+                          {describeWarning(warning)}
                         </span>
                       ))}
                     </div>
