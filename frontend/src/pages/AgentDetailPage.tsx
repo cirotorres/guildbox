@@ -21,6 +21,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { agentsApi } from "../api/agents";
 import { ApiError } from "../api/client";
 import { channelsApi } from "../api/channels";
+import { companiesApi } from "../api/companies";
 import { knowledgeApi } from "../api/knowledge";
 import type {
   Agent,
@@ -44,6 +45,9 @@ import {
 import { KnowledgeBasesSelector } from "../features/agents/KnowledgeBasesSelector";
 import { useAgentOnboarding } from "../features/agents/useAgentOnboarding";
 
+// Passos que mais afetam a qualidade da resposta; orientam, não bloqueiam.
+const ACTIVATION_STEPS = ["company_profile", "offers", "playground_tested", "knowledge_indexed"];
+
 export function AgentDetailPage() {
   const { agentId = "" } = useParams();
   const { user } = useAuth();
@@ -62,6 +66,7 @@ export function AgentDetailPage() {
   const [changingStatus, setChangingStatus] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [activationWarning, setActivationWarning] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(
     (location.state as { success?: string } | null)?.success ?? "",
@@ -191,8 +196,49 @@ export function AgentDetailPage() {
     }
   }
 
+  async function createPrimaryBase() {
+    setSaving(true);
+    setError("");
+    try {
+      const created = await knowledgeApi.createPrimaryBase();
+      setBases((current) =>
+        current.some((base) => base.id === created.id) ? current : [...current, created],
+      );
+      setSelectedBaseIds((current) =>
+        current.includes(created.id) ? current : [...current, created.id],
+      );
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Falha ao criar a Base principal.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function requestStatusChange() {
+    if (!agent) return;
+    if (agent.status !== "active") {
+      try {
+        const readiness = await companiesApi.readiness();
+        if (readiness.level === "incomplete" || readiness.level === "testable") {
+          const pending = readiness.steps
+            .filter((step) => ACTIVATION_STEPS.includes(step.code) && step.status !== "done")
+            .map((step) => step.title);
+          setActivationWarning(
+            `${pending.length ? `Ainda faltam: ${pending.join(", ")}. ` : ""}` +
+              "Você pode ativar mesmo assim.",
+          );
+          return;
+        }
+      } catch {
+        // Sem a prontidão, segue o fluxo normal: o checklist só orienta.
+      }
+    }
+    await toggleStatus();
+  }
+
   async function toggleStatus() {
     if (!agent) return;
+    setActivationWarning(null);
     setChangingStatus(true);
     setError("");
     setSuccess("");
@@ -283,7 +329,7 @@ export function AgentDetailPage() {
                 }`}
                 disabled={changingStatus}
                 type="button"
-                onClick={() => void toggleStatus()}
+                onClick={() => void requestStatusChange()}
               >
                 {agent.status === "active" ? <Pause size={17} /> : <Play size={17} />}
                 {changingStatus
@@ -325,6 +371,7 @@ export function AgentDetailPage() {
                   selectedIds={selectedBaseIds}
                   disabled={saving || Boolean(!isOwner && pendingRequest)}
                   onToggle={toggleBase}
+                  onCreatePrimary={isOwner ? () => void createPrimaryBase() : undefined}
                 />
               }
               onChange={setDraft}
@@ -371,6 +418,16 @@ export function AgentDetailPage() {
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={activationWarning !== null}
+        title="A operação ainda não está completa"
+        description={activationWarning ?? ""}
+        confirmLabel="Ativar mesmo assim"
+        busy={changingStatus}
+        onCancel={() => !changingStatus && setActivationWarning(null)}
+        onConfirm={() => void toggleStatus()}
+      />
 
       <ConfirmDialog
         open={confirmDelete}

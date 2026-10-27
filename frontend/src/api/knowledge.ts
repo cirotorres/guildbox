@@ -76,6 +76,10 @@ export const knowledgeApi = {
     });
   },
 
+  createPrimaryBase() {
+    return apiRequest<KnowledgeBase>("/knowledge/bases/primary", { method: "POST" });
+  },
+
   listBases(includeArchived = false) {
     return apiRequest<KnowledgeBase[]>(
       `/knowledge/bases?include_archived=${includeArchived}`,

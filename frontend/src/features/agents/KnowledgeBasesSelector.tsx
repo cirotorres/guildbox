@@ -8,11 +8,13 @@ export function KnowledgeBasesSelector({
   selectedIds,
   disabled,
   onToggle,
+  onCreatePrimary,
 }: {
   bases: KnowledgeBase[];
   selectedIds: string[];
   disabled: boolean;
   onToggle: (baseId: string) => void;
+  onCreatePrimary?: () => void;
 }) {
   // A Base principal não pode ser desmarcada quando é a única Base.
   const lockedId = bases.length === 1 && bases[0].is_primary ? bases[0].id : null;
@@ -33,9 +35,19 @@ export function KnowledgeBasesSelector({
           <div>
             <strong>Nenhuma Base ativa</strong>
             <p>
-              A Base principal é criada automaticamente com o funcionário ou ao publicar o
-              onboarding da empresa.
+              A Base principal guarda o Perfil da Empresa e o conhecimento publicado pelo
+              onboarding.
             </p>
+            {onCreatePrimary && (
+              <button
+                className="button button--primary button--fit"
+                disabled={disabled}
+                type="button"
+                onClick={onCreatePrimary}
+              >
+                Criar Base principal
+              </button>
+            )}
           </div>
         </div>
       ) : (

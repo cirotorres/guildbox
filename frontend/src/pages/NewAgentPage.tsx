@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { agentsApi } from "../api/agents";
 import { ApiError } from "../api/client";
 import { channelsApi } from "../api/channels";
+import { companiesApi } from "../api/companies";
 import { knowledgeApi } from "../api/knowledge";
 import type { Channel, KnowledgeBase } from "../api/types";
 import { Alert } from "../components/Feedback";
@@ -64,6 +65,19 @@ export function NewAgentPage() {
     );
   }
 
+  // Aponta para o próximo passo do checklist em vez de um texto fixo.
+  async function creationMessage() {
+    const fallback =
+      "Funcionário Virtual criado pausado. Teste no Playground antes de ativar.";
+    try {
+      const readiness = await companiesApi.readiness();
+      const next = readiness.steps.find((step) => step.code === readiness.next_step_code);
+      return next ? `Funcionário Virtual criado pausado. Próximo passo: ${next.title}.` : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const validation = validateAgentDraft(draft);
@@ -82,10 +96,7 @@ export function NewAgentPage() {
       });
       navigate(`/app/funcionarios/${agent.id}`, {
         replace: true,
-        state: {
-          success:
-            "Funcionário Virtual criado pausado. Revise o conhecimento e use o Playground antes de ativar.",
-        },
+        state: { success: await creationMessage() },
       });
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Falha ao criar funcionário.");
