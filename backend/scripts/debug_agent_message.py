@@ -1,4 +1,4 @@
-"""Depura uma mensagem sem persistir resposta nem enviar por canal.
+"""Depura uma mensagem sem persistir resposta, enviar por canal ou chamar o modelo.
 
 Uso no container:
     python /app/scripts/debug_agent_message.py --email ciro@ciro.com --message "Legal"
@@ -11,8 +11,9 @@ from sqlalchemy import func, select
 from app.agent_runtime.intent_classifier import classify_intent_decision
 from app.agent_runtime.intents import detect_intent
 from app.agents.models import Agent
-from app.ai import instant_responses, retrieval
-from app.companies.models import User
+from app.ai import context_builder, instant_responses, retrieval
+from app.companies.models import CompanyProfile, User
+from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.scheduling import policy as scheduling_policy
 
@@ -30,14 +31,28 @@ def debug(email: str, message: str, agent_name: str | None) -> None:
         if agent is None:
             raise RuntimeError("Nenhum Agent encontrado para essa Company.")
 
+        settings = get_settings()
+        company = user.company
         decision = classify_intent_decision(message)
         instant = instant_responses.answer_if_instant(agent, message)
-        structured = retrieval.search_structured_knowledge(
-            db,
-            user.company,
-            agent.id,
+        try:
+            found = retrieval.search_knowledge(
+                db, company, agent, message, limit=settings.ai_structured_max_items
+            )
+            sources, warnings = found.sources, found.warnings
+        except retrieval.RetrievalUnavailableError:
+            sources, warnings = [], ["retrieval_unavailable"]
+        profile = db.get(CompanyProfile, company.id)
+        built = context_builder.build_agent_messages(
+            agent,
+            profile,
             message,
-            limit=5,
+            sources,
+            [],
+            budgets=context_builder.ContextBudgets.from_total(
+                settings.ai_context_max_characters
+            ),
+            company_name=company.name,
         )
 
         print(f"Company: {user.company_id}")
@@ -72,14 +87,24 @@ def debug(email: str, message: str, agent_name: str | None) -> None:
         if instant:
             print(f"- {instant}")
         print()
-        print("Fontes estruturadas")
-        if not structured.evidence:
+        print("Fontes (search_knowledge)")
+        if warnings:
+            print(f"- avisos: {', '.join(warnings)}")
+        if not sources:
             print("- nenhuma")
-        for source in structured.evidence:
+        for source in sources:
             print(
                 f"- {source.kind} | {source.title} | "
                 f"score={source.score if source.score is not None else 0:.3f}"
             )
+        print()
+        print("System (blocos)")
+        for block in built.messages[0].content.split("\n\n"):
+            print(f"  {block.splitlines()[0]} ({len(block)} caracteres)")
+        if built.warnings:
+            print(f"- avisos de contexto: {', '.join(built.warnings)}")
+        print()
+        print(built.messages[0].content)
 
 
 def main() -> None:
