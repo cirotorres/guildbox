@@ -12,8 +12,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, inspect, or_, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.ai.provider import EmbeddingProvider, build_embedding_provider
 from app.companies.models import Company, CompanyProfile
@@ -342,8 +343,22 @@ def request_reindex(db: Session, knowledge_base: KnowledgeBase) -> None:
 
 
 def bump_index_version(db: Session, knowledge_base: KnowledgeBase) -> None:
-    """O conteúdo indexável da Base mudou: nova versão e pedido de reindexação."""
-    knowledge_base.content_version += 1
+    """O conteúdo indexável da Base mudou: nova versão e pedido de reindexação.
+
+    O incremento é feito no banco (`content_version + 1 ... RETURNING`): o
+    objeto em memória pode ter sido lido antes de outra mudança, e somar sobre
+    ele perderia aquela versão (R1-F2). O UPDATE trava a linha até o commit.
+    """
+    if knowledge_base.id is None or inspect(knowledge_base).pending:
+        db.flush()
+    version = db.execute(
+        update(KnowledgeBase)
+        .where(KnowledgeBase.id == knowledge_base.id)
+        .values(content_version=KnowledgeBase.content_version + 1)
+        .returning(KnowledgeBase.content_version)
+        .execution_options(synchronize_session=False)
+    ).scalar_one()
+    set_committed_value(knowledge_base, "content_version", version)
     request_reindex(db, knowledge_base)
 
 

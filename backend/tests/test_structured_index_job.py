@@ -428,3 +428,85 @@ def test_worker_boot_triggers_recovery_sweep(monkeypatch) -> None:
     tasks.StructuredIndexRecovery().after_worker_boot(broker=None, worker=None)
 
     assert calls == ["sweep"]
+
+
+# --- R1-F2: content_version sem lost update --------------------------------
+
+
+def _primary_with_stale_session(client: TestClient, token: str):
+    """Base principal carregada numa sessão paralela antes de outra mudança."""
+    from app.companies.models import Company
+    from app.core.database import SessionLocal
+
+    client.put(
+        "/api/v1/companies/me/profile", json={"public_name": "Loja"}, headers=_auth(token)
+    )
+    primary = client.post("/api/v1/knowledge/bases/primary", headers=_auth(token))
+    assert primary.status_code in (200, 201), primary.text
+    base = primary.json()
+    stale = SessionLocal()
+    company = stale.get(Company, uuid.UUID(base["company_id"]))
+    loaded = stale.get(KnowledgeBase, uuid.UUID(base["id"]))
+    # Referência forte: o mapa de identidade da sessão guarda o objeto lido.
+    stale.info["r1_loaded_base"] = loaded
+    return base, stale, company, loaded.content_version
+
+
+def _profile_change(stale, company, name: str) -> None:
+    from app.companies import profile as company_profile
+    from app.companies.schemas import CompanyProfileUpdate
+
+    company_profile.update_profile(stale, company, CompanyProfileUpdate(public_name=name))
+
+
+def test_concurrent_profile_and_faq_changes_both_advance_version(
+    client: TestClient, sent
+) -> None:
+    token = _signup(client)
+    other_token = _signup(client, "b@example.com", "Loja B")
+    other = client.post("/api/v1/knowledge/bases/primary", headers=_auth(other_token)).json()
+    base, stale, company, initial = _primary_with_stale_session(client, token)
+    try:
+        # Alteração A (FAQ) comita enquanto B já tinha lido a versão N.
+        created = client.post(
+            f"/api/v1/knowledge/bases/{base['id']}/faqs",
+            json={"question": "Tem Wi-Fi?", "answer": "Sim."},
+            headers=_auth(token),
+        )
+        assert created.status_code == 201
+        # Alteração B (Perfil) parte da versão N lida antes.
+        _profile_change(stale, company, "Loja Concorrente")
+    finally:
+        stale.close()
+
+    assert _base_row(base["id"])["content_version"] == initial + 2
+    assert _base_row(other["id"])["content_version"] == other["content_version"]
+
+
+def test_job_does_not_end_ready_when_concurrent_change_lands_during_embedding(
+    client: TestClient, sent, monkeypatch
+) -> None:
+    token = _signup(client)
+    base, stale, company, _initial = _primary_with_stale_session(client, token)
+    try:
+        client.post(
+            f"/api/v1/knowledge/bases/{base['id']}/faqs",
+            json={"question": "Tem Wi-Fi?", "answer": "Sim."},
+            headers=_auth(token),
+        )
+        sent.clear()
+        started_version = _base_row(base["id"])["content_version"]
+        provider = CountingEmbeddings(
+            on_embed=lambda: _profile_change(stale, company, "Mudou durante o embedding")
+        )
+        monkeypatch.setattr(structured_indexing, "get_embedding_provider", lambda: provider)
+
+        structured_indexing.index_structured_knowledge_base_by_id(uuid.UUID(base["id"]))
+    finally:
+        stale.close()
+
+    row = _base_row(base["id"])
+    assert row["content_version"] == started_version + 1
+    assert row["structured_index_version"] == started_version
+    assert row["structured_index_status"] == "queued"
+    assert sent == [base["id"]]
