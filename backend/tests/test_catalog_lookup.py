@@ -335,3 +335,9 @@ def test_query_from_message_uses_catalog_terms_as_signal() -> None:
     assert query_from_message("e barba?") is None
     query = query_from_message("e barba?", catalog_terms=["Barba completa", "Barba"])
     assert query is not None and query.text == "barba"
+
+
+@pytest.mark.no_db
+def test_query_from_message_keeps_accents_in_text() -> None:
+    query = query_from_message("Quanto custa o corte clássico?")
+    assert query is not None and query.text == "corte clássico"

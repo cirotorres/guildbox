@@ -3,7 +3,6 @@
 import re
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal
 from unicodedata import normalize
 
 from sqlalchemy import select
@@ -46,6 +45,7 @@ from app.knowledge.models import (
     StructuredSourceKind,
     agent_knowledge_bases,
 )
+from app.knowledge.structured_indexing import catalog_index_text
 
 
 class RetrievalUnavailableError(DomainError):
@@ -88,17 +88,6 @@ _STOP_WORDS = {
     "tem", "um", "uma", "vcs", "voce", "voces", "vou",
 }
 
-_PRICE_QUERY_TERMS = {
-    "custa",
-    "custam",
-    "custo",
-    "preco",
-    "precos",
-    "quanto",
-    "tabela",
-    "valor",
-    "valores",
-}
 _SCHEDULING_INFO_QUERY_TERMS = {
     "agenda",
     "agendamento",
@@ -148,11 +137,6 @@ def _relevance(query_tokens: set[str], *fields: str | None) -> float:
     return min(1.0, len(overlap) / len(query_tokens) + 0.25)
 
 
-def looks_like_price_query(query: str) -> bool:
-    """Indica pergunta comercial sobre preço sem decidir a resposta final."""
-    return bool(_tokens(query) & _PRICE_QUERY_TERMS)
-
-
 def looks_like_scheduling_info_query(query: str) -> bool:
     """Indica pergunta informativa sobre agenda/ordem de chegada."""
     return bool(_tokens(query) & _SCHEDULING_INFO_QUERY_TERMS)
@@ -165,23 +149,6 @@ def _scheduling_faq_boost(query_tokens: set[str], question: str) -> float:
     if question_tokens & _SCHEDULING_INFO_QUERY_TERMS:
         return 0.28
     return 0.0
-
-
-def _price_catalog_boost(query_tokens: set[str], item: CatalogItem) -> float:
-    if not query_tokens & _PRICE_QUERY_TERMS:
-        return 0.0
-    if item.price_amount is not None:
-        return 0.12
-    if str(item.price_mode) == "on_request":
-        return 0.04
-    return 0.0
-
-
-def _price(mode: str, amount: Decimal | None, currency: str) -> str:
-    if mode == "on_request" or amount is None:
-        return "sob consulta"
-    prefix = "a partir de " if mode == "starting_at" else ""
-    return f"{prefix}{currency} {amount:.2f}"
 
 
 _STRUCTURED_SOURCE_KINDS: dict[StructuredSourceKind, PlaygroundSourceKind] = {
@@ -453,24 +420,16 @@ def _structured_candidates(
             score = _relevance(
                 query_tokens, knowledge.name, item.description, item.category, item.notes
             )
-            score = min(1.0, score + _price_catalog_boost(query_tokens, item))
             if score:
-                fields = [
-                    f"Nome: {knowledge.name}",
-                    f"Descrição: {item.description or 'não informada'}",
-                    f"Categoria: {item.category or 'não informada'}",
-                    f"Preço: {_price(str(item.price_mode), item.price_amount, item.currency)}",
-                    f"Disponibilidade: {item.availability}",
-                ]
-                if item.notes:
-                    fields.append(f"Observações: {item.notes}")
                 candidates.append(PlaygroundSource(
                     kind=source_kind,
                     source_id=knowledge.id,
                     knowledge_base_id=base.id,
                     knowledge_base_name=base.name,
                     title=knowledge.name or source_kind.value,
-                    excerpt="\n".join(fields),
+                    excerpt=catalog_index_text(
+                        kind, knowledge.name, item.category, item.description, item.notes
+                    ),
                     score=score,
                 ))
 

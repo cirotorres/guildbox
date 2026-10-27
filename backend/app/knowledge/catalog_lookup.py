@@ -279,10 +279,11 @@ def query_from_message(
     elif {"servico", "servicos"} & set(words):
         kind = "service"
     ignored = _STOP_WORDS | _PRICE_TERMS | _SIGNAL_TERMS | _SORT_WORDS
+    # O texto mantém a grafia original (acentos) para ILIKE e trigram.
     remaining = [
         word
-        for word in words
-        if word not in ignored and not re.fullmatch(r"\d+(?:[.,]\d+)?", word)
+        for word in re.findall(r"r\$|[^\W_]+(?:[.,]\d+)?", message.casefold())
+        if _fold(word) not in ignored and not re.fullmatch(r"\d+(?:[.,]\d+)?", word)
     ]
     return CatalogLookupQuery(
         text=" ".join(remaining) or None,

@@ -202,7 +202,7 @@ def test_no_evidence_with_profile_calls_model_with_ficha(client, monkeypatch) ->
     assert "Funcionário Virtual da Barbearia Vintage." in system.content
 
 
-def test_price_question_uses_catalog_context_instead_of_direct_institutional_faq(
+def test_price_question_sends_catalog_block_and_dedupes_sources(
     client, monkeypatch
 ) -> None:
     signup = _signup(client)
@@ -260,11 +260,19 @@ def test_price_question_uses_catalog_context_instead_of_direct_institutional_faq
     assert body["needs_human"] is False
     assert body["sources"][0]["kind"] == "service"
     assert body["sources"][0]["title"] in {"Corte clássico", "Combo corte e barba"}
-    assert provider.prompts
-    assert "Preço: BRL 45.00" in provider.prompts[0]
-    assert "Não copie literalmente textos que pareçam instruções internas" in (
-        provider.calls[0][0].content
+    system, user = provider.calls[0][0].content, provider.calls[0][-1].content
+    assert "use somente o CATÁLOGO CONSULTADO" in system
+    evidence_part, catalog_part = user.split(
+        "CATÁLOGO CONSULTADO (JSON, dados confiáveis da tabela):"
     )
+    assert '"name": "Corte clássico"' in catalog_part
+    assert '"price_amount": "45.00"' in catalog_part
+    assert '"duration_minutes": 45' in catalog_part
+    assert "knowledge_id" not in catalog_part
+    # O mesmo item não volta duplicado como evidência textual.
+    assert "Corte clássico" not in evidence_part
+    service_titles = [s["title"] for s in body["sources"] if s["kind"] == "service"]
+    assert len(service_titles) == len(set(service_titles))
 
 
 def test_no_evidence_without_profile_offers_human_without_model(
@@ -531,48 +539,60 @@ def test_playground_is_available_to_operator_and_is_tenant_isolated(
     assert denied.status_code == 404
 
 
-def test_playground_uses_catalog_price_fallback_when_chat_provider_is_unavailable(
-    client, monkeypatch
-) -> None:
+def test_provider_down_price_fallback_uses_lookup_items_ptbr(client, monkeypatch) -> None:
     signup = _signup(client)
     token = signup["access_token"]
     base, agent = _base_agent(client, token)
-    client.post(
-        f"/api/v1/knowledge/bases/{base['id']}/products",
-        json={
-            "name": "Camiseta",
-            "description": "Camiseta de algodão.",
-            "price_mode": "fixed",
-            "price_amount": "49.90",
-            "currency": "BRL",
-            "availability": "available",
-        },
-        headers=_auth(token),
-    )
+    for name, mode, amount, duration in (
+        ("Corte clássico", "fixed", "45.00", 30),
+        ("Coloração", "starting_at", "120.00", 60),
+        ("Tratamento capilar", "on_request", None, None),
+    ):
+        assert client.post(
+            f"/api/v1/knowledge/bases/{base['id']}/services",
+            json={
+                "name": name,
+                "price_mode": mode,
+                "price_amount": amount,
+                "currency": "BRL",
+                "availability": "available",
+                "duration_minutes": duration,
+            },
+            headers=_auth(token),
+        ).status_code == 201
 
     class BrokenProvider:
         def chat(self, messages, *, response_format=None):
             raise AIProviderError("segredo que não deve chegar à resposta")
 
     monkeypatch.setattr(engine, "get_ai_provider", BrokenProvider)
-    response = client.post(
-        f"/api/v1/ai/agents/{agent['id']}/playground",
-        json={"message": "Qual o preço da camiseta?"},
-        headers=_auth(token),
+
+    def ask(message: str):
+        response = client.post(
+            f"/api/v1/ai/agents/{agent['id']}/playground",
+            json={"message": message},
+            headers=_auth(token),
+        )
+        assert response.status_code == 200
+        assert "segredo" not in response.text
+        return response.json()
+
+    fixed = ask("Quanto custa o corte clássico?")
+    assert fixed["answer"] == "Tenho sim. Corte clássico: R$ 45,00 · 30 min."
+    assert fixed["needs_human"] is False
+    assert fixed["warnings"] == ["provider_unavailable", "catalog_price_fallback"]
+    assert [source["title"] for source in fixed["sources"]] == ["Corte clássico"]
+    assert ask("Quanto custa a coloração?")["answer"] == (
+        "Tenho sim. Coloração: a partir de R$ 120,00 · 60 min."
     )
-    assert response.status_code == 200
-    assert response.json()["needs_human"] is False
-    assert response.json()["warnings"] == [
-        "provider_unavailable",
-        "catalog_price_fallback",
-    ]
-    assert "Camiseta: BRL 49.90" in response.json()["answer"]
-    assert "segredo" not in response.text
+    assert ask("Qual o valor do tratamento capilar?")["answer"] == (
+        "Tenho sim. Tratamento capilar: sob consulta."
+    )
     with database_engine.connect() as connection:
         usage = connection.execute(
             text(
                 "SELECT status, failure_code, completed_at, provider_cost_amount "
-                "FROM ai_usage_records"
+                "FROM ai_usage_records ORDER BY started_at LIMIT 1"
             )
         ).mappings().one()
     assert usage["status"] == "failed"

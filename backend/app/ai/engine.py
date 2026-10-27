@@ -19,7 +19,13 @@ from app.ai.schemas import (
 from app.companies.models import Company, CompanyProfile
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
+from app.knowledge import catalog_lookup
+from app.knowledge import repository as knowledge_repository
+from app.knowledge.pricing import format_price
 from app.scheduling import policy as scheduling_policy
+
+_CATALOG_KINDS = {PlaygroundSourceKind.PRODUCT, PlaygroundSourceKind.SERVICE}
+_FALLBACK_ITEMS = 3
 
 
 def get_ai_provider() -> AIProvider:
@@ -104,9 +110,20 @@ def run_for_agent(
     evidence = found.sources
     warnings = list(found.warnings)
 
+    # Spec 0006 §4: preço, duração e disponibilidade saem da tabela.
+    catalog_query = catalog_lookup.query_from_message(
+        message, catalog_terms=catalog_lookup.catalog_terms(db, company, agent)
+    )
+    catalog_items = (
+        catalog_lookup.lookup(db, company, agent, catalog_query) if catalog_query else []
+    )
+    if catalog_items:
+        evidence = [source for source in evidence if source.kind not in _CATALOG_KINDS]
+    catalog_sources = _catalog_item_sources(db, company, catalog_items)
+
     # Spec 0005 §4.4-5: o Perfil publicado conta como evidência institucional.
     has_ficha = bool(context_builder.render_ficha(agent, profile))
-    if not evidence and not has_ficha:
+    if not evidence and not catalog_items and not has_ficha:
         result = validator.validate_answer(
             "", has_evidence=False, max_characters=settings.ai_answer_max_characters
         )
@@ -125,7 +142,9 @@ def run_for_agent(
         history,
         budgets=context_builder.ContextBudgets.from_total(settings.ai_context_max_characters),
         company_name=company.name,
+        catalog_items=catalog_items,
     )
+    sources = [*catalog_sources, *built.sources]
     warnings.extend(built.warnings)
     usage_record = usage.start(
         db,
@@ -137,7 +156,7 @@ def run_for_agent(
         conversation_id=conversation_id,
         inbound_message_id=inbound_message_id,
         prompt_characters=sum(len(item.content) for item in built.messages),
-        evidence_count=len(built.sources),
+        evidence_count=len(sources),
     )
     started_ns = monotonic_ns()
     try:
@@ -150,7 +169,7 @@ def run_for_agent(
             measured_duration_ms=_elapsed_ms(started_ns),
         )
         return _provider_unavailable_result(
-            message, evidence, built.sources, warnings, usage_record.id
+            evidence, catalog_items, catalog_sources, sources, warnings, usage_record.id
         )
 
     usage.succeed(
@@ -169,15 +188,16 @@ def run_for_agent(
     return AIEngineResult(
         answer=result.answer,
         needs_human=result.needs_human,
-        sources=built.sources,
+        sources=sources,
         warnings=[*warnings, result.warning] if result.warning else warnings,
         usage_record_id=usage_record.id,
     )
 
 
 def _provider_unavailable_result(
-    message: str,
     evidence: list[PlaygroundSource],
+    catalog_items: list[catalog_lookup.CatalogLookupItem],
+    catalog_sources: list[PlaygroundSource],
     sources: list[PlaygroundSource],
     warnings: list[str],
     usage_record_id: uuid.UUID,
@@ -193,13 +213,12 @@ def _provider_unavailable_result(
             warnings=[*warnings, "provider_unavailable", "faq_direct_fallback"],
             usage_record_id=usage_record_id,
         )
-    price_fallback = _catalog_price_fallback(message, evidence)
+    price_fallback = _catalog_price_fallback(catalog_items)
     if price_fallback is not None:
-        answer, fallback_sources = price_fallback
         return AIEngineResult(
-            answer=answer,
+            answer=price_fallback,
             needs_human=False,
-            sources=fallback_sources,
+            sources=catalog_sources[:_FALLBACK_ITEMS],
             warnings=[*warnings, "provider_unavailable", "catalog_price_fallback"],
             usage_record_id=usage_record_id,
         )
@@ -232,50 +251,41 @@ def _faq_literal_fallback(
     return (answer, source) if answer else None
 
 
-def _catalog_price_fallback(
-    message: str,
-    evidence: list[PlaygroundSource],
-) -> tuple[str, list[PlaygroundSource]] | None:
-    if not retrieval.looks_like_price_query(message):
+def _catalog_price_fallback(items: list[catalog_lookup.CatalogLookupItem]) -> str | None:
+    """Itens tipados da consulta, sem parse de texto (spec 0006 §4)."""
+    lines = [_catalog_item_line(item) for item in items[:_FALLBACK_ITEMS]]
+    if not lines:
         return None
+    if len(lines) == 1:
+        return f"Tenho sim. {lines[0]}."
+    return "Tenho sim. " + " ".join(f"{index + 1}. {line}." for index, line in enumerate(lines))
 
-    catalog_sources = [
-        source for source in evidence
-        if source.kind in {PlaygroundSourceKind.PRODUCT, PlaygroundSourceKind.SERVICE}
-        and (source.score or 0) >= 0.60
-    ][:3]
-    if not catalog_sources:
-        return None
 
-    items = [
-        _catalog_price_line(source)
-        for source in catalog_sources
-    ]
-    items = [item for item in items if item]
+def _catalog_item_line(item: catalog_lookup.CatalogLookupItem) -> str:
+    line = f"{item.name}: {format_price(item.price_mode, item.price_amount, item.currency)}"
+    if item.kind == "service" and item.duration_minutes:
+        line += f" · {item.duration_minutes} min"
+    return line
+
+
+def _catalog_item_sources(
+    db: Session, company: Company, items: list[catalog_lookup.CatalogLookupItem]
+) -> list[PlaygroundSource]:
     if not items:
-        return None
-
-    if len(items) == 1:
-        answer = f"Tenho sim. {items[0]}."
-    else:
-        answer = "Tenho sim. " + " ".join(
-            f"{index + 1}. {item}." for index, item in enumerate(items)
+        return []
+    base_names = {
+        base.id: base.name
+        for base in knowledge_repository.list_by_company(db, company.id)
+    }
+    return [
+        PlaygroundSource(
+            kind=PlaygroundSourceKind(item.kind),
+            source_id=item.knowledge_id,
+            knowledge_base_id=item.knowledge_base_id,
+            knowledge_base_name=base_names.get(item.knowledge_base_id, "Base associada"),
+            title=item.name,
+            excerpt=_catalog_item_line(item),
+            score=item.score,
         )
-    return answer, catalog_sources
-
-
-def _catalog_price_line(source: PlaygroundSource) -> str | None:
-    price = _excerpt_field(source.excerpt, "Preço")
-    if not price:
-        return None
-    name = _excerpt_field(source.excerpt, "Nome") or source.title
-    return f"{name}: {price}"
-
-
-def _excerpt_field(excerpt: str, field: str) -> str | None:
-    prefix = f"{field}:"
-    for line in excerpt.splitlines():
-        if line.startswith(prefix):
-            value = line.removeprefix(prefix).strip()
-            return value or None
-    return None
+        for item in items
+    ]

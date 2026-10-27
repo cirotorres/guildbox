@@ -10,7 +10,6 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 
 from sqlalchemy import and_, delete, inspect, or_, select, update
 from sqlalchemy.orm import Session
@@ -30,8 +29,6 @@ from app.knowledge.models import (
     KnowledgeBaseStatus,
     KnowledgeKind,
     KnowledgeStatus,
-    ProductDetails,
-    ServiceDetails,
     StructuredKnowledgeEmbedding,
     StructuredKnowledgeIndexStatus,
     StructuredSourceKind,
@@ -68,11 +65,28 @@ def get_embedding_provider() -> EmbeddingProvider:
     return build_embedding_provider()
 
 
-def _price(mode: str, amount: Decimal | None, currency: str) -> str:
-    if mode == "on_request" or amount is None:
-        return "sob consulta"
-    prefix = "a partir de " if mode == "starting_at" else ""
-    return f"{prefix}{currency} {amount:.2f}"
+def catalog_index_text(
+    kind: KnowledgeKind | str,
+    name: str | None,
+    category: str | None,
+    description: str | None,
+    notes: str | None,
+) -> str:
+    """Texto descritivo de produto/serviço para índice e busca lexical (spec 0006).
+
+    Preço, disponibilidade, duração, SKU e unidade ficam de fora: saem sempre
+    da tabela pela consulta de catálogo, nunca de texto possivelmente antigo.
+    """
+    fields = ["Tipo: produto" if str(kind) == KnowledgeKind.PRODUCT else "Tipo: serviço"]
+    for label, value in (
+        ("Nome", name),
+        ("Categoria", category),
+        ("Descrição", description),
+        ("Observações", notes),
+    ):
+        if value and value.strip():
+            fields.append(f"{label}: {value.strip()}")
+    return "\n".join(fields)
 
 
 def _content_hash(content: str) -> str:
@@ -153,39 +167,13 @@ def _drafts_for_base(
             )
         )
 
-    for kind, source_kind, details_model, extra_fields in (
-        (
-            KnowledgeKind.PRODUCT,
-            StructuredSourceKind.PRODUCT,
-            ProductDetails,
-            lambda details: [
-                f"SKU: {details.sku or 'não informado'}",
-                f"Unidade: {details.unit or 'não informada'}",
-            ],
-        ),
-        (
-            KnowledgeKind.SERVICE,
-            StructuredSourceKind.SERVICE,
-            ServiceDetails,
-            lambda details: [
-                (
-                    "Duração: "
-                    f"{details.duration_minutes} minutos"
-                    if details.duration_minutes
-                    else "Duração: não informada"
-                ),
-                (
-                    "Exige agendamento: sim"
-                    if details.requires_scheduling
-                    else "Exige agendamento: não"
-                ),
-            ],
-        ),
+    for kind, source_kind in (
+        (KnowledgeKind.PRODUCT, StructuredSourceKind.PRODUCT),
+        (KnowledgeKind.SERVICE, StructuredSourceKind.SERVICE),
     ):
         rows = db.execute(
-            select(Knowledge, CatalogItem, details_model)
+            select(Knowledge, CatalogItem)
             .join(CatalogItem, CatalogItem.knowledge_id == Knowledge.id)
-            .join(details_model, details_model.knowledge_id == Knowledge.id)
             .where(
                 Knowledge.company_id == company.id,
                 Knowledge.knowledge_base_id == base.id,
@@ -194,18 +182,7 @@ def _drafts_for_base(
             )
             .order_by(Knowledge.name)
         ).all()
-        for knowledge, catalog, details in rows:
-            content_fields = [
-                "Tipo: produto" if kind == KnowledgeKind.PRODUCT else "Tipo: serviço",
-                f"Nome: {knowledge.name}",
-                f"Descrição: {catalog.description or 'não informada'}",
-                f"Categoria: {catalog.category or 'não informada'}",
-                f"Preço: {_price(str(catalog.price_mode), catalog.price_amount, catalog.currency)}",
-                f"Disponibilidade: {catalog.availability}",
-                *extra_fields(details),
-            ]
-            if catalog.notes:
-                content_fields.append(f"Observações: {catalog.notes}")
+        for knowledge, catalog in rows:
             drafts.append(
                 StructuredKnowledgeDraft(
                     knowledge_id=knowledge.id,
@@ -213,7 +190,9 @@ def _drafts_for_base(
                     kind=source_kind,
                     title=knowledge.name
                     or ("produto" if kind == KnowledgeKind.PRODUCT else "serviço"),
-                    content="\n".join(content_fields),
+                    content=catalog_index_text(
+                        kind, knowledge.name, catalog.category, catalog.description, catalog.notes
+                    ),
                 )
             )
 

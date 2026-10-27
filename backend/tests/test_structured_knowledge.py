@@ -1,5 +1,7 @@
 """Políticas e FAQ estruturadas dentro das Knowledge Bases."""
 
+import uuid
+
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -625,3 +627,87 @@ def test_structured_index_endpoint_runs_sync_when_auto_disabled(
     assert response.status_code == 200
     assert response.json()["indexed"] == 1
     assert _base(client, token, base["id"])["structured_index_status"] == "ready"
+
+
+# --- Catálogo sem campos operacionais no índice (spec 0006 §3, CA-5) ---------
+
+_OPERATIONAL_LABELS = ("Preço", "Disponibilidade", "Duração", "SKU", "Unidade")
+
+
+def _catalog_fixture(client: TestClient, token: str, base_id: str) -> None:
+    assert client.post(
+        f"/api/v1/knowledge/bases/{base_id}/services",
+        json={
+            "name": "Barba completa",
+            "category": "Barba",
+            "description": "Toalha quente e navalha.",
+            "notes": "Inclui hidratação.",
+            "price_mode": "fixed",
+            "price_amount": "35.00",
+            "currency": "BRL",
+            "availability": "available",
+            "duration_minutes": 30,
+            "requires_scheduling": True,
+        },
+        headers=_auth(token),
+    ).status_code == 201
+    assert client.post(
+        f"/api/v1/knowledge/bases/{base_id}/products",
+        json={
+            "name": "Pomada para barba",
+            "category": "Produtos",
+            "price_mode": "fixed",
+            "price_amount": "39.90",
+            "currency": "BRL",
+            "availability": "available",
+            "sku": "POM-1",
+            "unit": "un",
+        },
+        headers=_auth(token),
+    ).status_code == 201
+
+
+def test_catalog_drafts_exclude_operational_fields(client: TestClient, db_session) -> None:
+    from app.knowledge import structured_indexing
+
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base = _create_base(client, token)
+    _catalog_fixture(client, token, base["id"])
+
+    _base, drafts = structured_indexing._drafts_for_base(
+        db_session, _company(db_session), uuid.UUID(base["id"])
+    )
+
+    catalog = {
+        draft.title: draft.content for draft in drafts if draft.kind in {"product", "service"}
+    }
+    assert catalog["Barba completa"] == (
+        "Tipo: serviço\nNome: Barba completa\nCategoria: Barba\n"
+        "Descrição: Toalha quente e navalha.\nObservações: Inclui hidratação."
+    )
+    assert catalog["Pomada para barba"] == (
+        "Tipo: produto\nNome: Pomada para barba\nCategoria: Produtos"
+    )
+    for content in catalog.values():
+        assert not any(label in content for label in _OPERATIONAL_LABELS)
+        assert "35" not in content and "39,90" not in content and "39.90" not in content
+
+
+def test_lexical_catalog_excerpt_excludes_operational_fields(
+    client: TestClient, db_session
+) -> None:
+    from app.ai import retrieval
+
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base = _create_base(client, token)
+    _catalog_fixture(client, token, base["id"])
+    agent = _agent_for(client, token, [base["id"]])
+
+    result = retrieval.search_structured_knowledge(
+        db_session, _company(db_session), agent["id"], "barba", limit=10
+    )
+
+    catalog = [source for source in result.evidence if source.kind.value in {"product", "service"}]
+    assert {source.title for source in catalog} == {"Barba completa", "Pomada para barba"}
+    for source in catalog:
+        assert not any(label in source.excerpt for label in _OPERATIONAL_LABELS), source.excerpt
