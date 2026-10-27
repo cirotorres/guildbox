@@ -88,6 +88,9 @@ export function DashboardPage() {
           <p className="eyebrow">{data?.company.name ?? "Seu espaço de trabalho"}</p>
           <h1>Olá, {greetingName(user?.name)}!</h1>
           <p>Acompanhe a base real da sua operação enquanto configuramos os próximos módulos.</p>
+          <Link className="inline-action" to="/app/conhecimento/onboarding">
+            Contar sobre a empresa
+          </Link>
         </div>
         <button className="icon-button" type="button" onClick={() => void refresh()}>
           <RefreshCw size={19} />

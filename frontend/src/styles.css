@@ -6074,3 +6074,45 @@ p {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Onboarding da Empresa em etapas (spec 0004). */
+.onboarding-steps {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.onboarding-steps p {
+  margin: 0;
+  color: #5b6475;
+  font-size: 0.875rem;
+}
+
+.onboarding-steps ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onboarding-steps button {
+  border: 1px solid #d8dde8;
+  border-radius: 999px;
+  background: #fff;
+  padding: 0.35rem 0.85rem;
+  cursor: pointer;
+}
+
+.onboarding-steps button.onboarding-steps__current {
+  border-color: #4f46e5;
+  background: #eef0ff;
+  font-weight: 600;
+}
+
+.onboarding-preview__empty p {
+  color: #b45309;
+  font-style: italic;
+}
+

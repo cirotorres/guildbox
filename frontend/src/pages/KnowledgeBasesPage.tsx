@@ -1,4 +1,4 @@
-import { Archive, ArrowRight, BookOpen, Plus, RotateCcw } from "lucide-react";
+import { Archive, ArrowRight, BookOpen, ClipboardList, Plus, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 
@@ -100,17 +100,22 @@ export function KnowledgeBasesPage() {
       <PageHeader
         eyebrow="Conhecimento"
         title="Bases de Conhecimento"
-        description="Organize regras, perguntas, catálogo e documentos que fundamentam seus Funcionários Virtuais."
+        description="Organize políticas, perguntas, catálogo e documentos que fundamentam seus Funcionários Virtuais."
         actions={
-          isOwner ? (
-            <button
-              className="button button--primary"
-              type="button"
-              onClick={() => setShowCreate((current) => !current)}
-            >
-              <Plus size={18} /> Nova Base
-            </button>
-          ) : undefined
+          <>
+            <Link className="button button--primary" to="/app/conhecimento/onboarding">
+              <ClipboardList size={18} /> Contar sobre a empresa
+            </Link>
+            {isOwner && (
+              <button
+                className="button button--secondary"
+                type="button"
+                onClick={() => setShowCreate((current) => !current)}
+              >
+                <Plus size={18} /> Nova Base
+              </button>
+            )}
+          </>
         }
       />
       {error && <Alert>{error}</Alert>}

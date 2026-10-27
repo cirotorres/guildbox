@@ -104,9 +104,14 @@ export function useOnboardingRun() {
   const lastStep = sections.length; // o passo final é a Revisão
 
   async function goToStep(index: number) {
+    const target = Math.max(0, Math.min(index, lastStep));
     await guarded(async () => {
-      await saveDraft();
-      setStep(Math.max(0, Math.min(index, lastStep)));
+      const saved = await saveDraft();
+      // A Revisão mostra sempre o preview do rascunho recém-salvo.
+      if (target === lastStep && saved && isOpenDraft(saved)) {
+        setPreview(await knowledgeApi.previewCompanyOnboardingRun(saved.id));
+      }
+      setStep(target);
     }, "Falha ao salvar o rascunho.");
   }
 

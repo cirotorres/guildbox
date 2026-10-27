@@ -15,7 +15,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 
 import { ApiError } from "../api/client";
 import { knowledgeApi } from "../api/knowledge";
@@ -91,7 +91,10 @@ export function KnowledgeBasePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const location = useLocation();
+  const [success, setSuccess] = useState(
+    (location.state as { success?: string } | null)?.success ?? "",
+  );
   const isOwner = user?.role === "owner";
   const baseActive = base?.status === "active";
 

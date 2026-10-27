@@ -22,6 +22,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { NewChannelPage } from "./pages/NewChannelPage";
 import { NewAgentPage } from "./pages/NewAgentPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { OnboardingCompanyPage } from "./pages/OnboardingCompanyPage";
 import { OutboxPage } from "./pages/OutboxPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -79,6 +80,7 @@ export function App() {
         />
         <Route path="aprovacoes" element={<ApprovalsPage />} />
         <Route path="conhecimento" element={<KnowledgeBasesPage />} />
+        <Route path="conhecimento/onboarding" element={<OnboardingCompanyPage />} />
         <Route path="conhecimento/:baseId" element={<KnowledgeBasePage />} />
         <Route path="conversas" element={<ConversationsPage />} />
         <Route path="agendamentos" element={<AppointmentsPage />} />
