@@ -190,25 +190,6 @@ class Knowledge(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     )
 
 
-class CompanyRule(Base):
-    """Legado da spec 0003: tabela mantida só até a migration B (`68a3dc740060`).
-
-    Nenhum código da aplicação lê ou grava aqui; o model existe para o
-    `alembic check` refletir o schema enquanto a tabela não é removida.
-    """
-
-    __tablename__ = "company_rules"
-
-    knowledge_id: Mapped[uuid.UUID] = mapped_column(
-        PG_UUID(as_uuid=True),
-        ForeignKey("knowledge.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    title: Mapped[str] = mapped_column(String(255), nullable=False)
-    instruction: Mapped[str] = mapped_column(Text, nullable=False)
-    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
-
-
 class CustomerPolicy(Base):
     """Política dizível ao cliente (cancelamento, troca, atraso...), fonte de resposta."""
 

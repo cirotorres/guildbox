@@ -340,6 +340,52 @@ Strings são aparadas; string vazia vira nulo e itens vazios saem da lista.
   e `target` por pergunta, que o frontend usa para renderizar só as seções
   `company` (T12).
 
+### T9 — migration B: decisões de dados
+
+- **Regras de comportamento arquivadas também viram políticas arquivadas.**
+  A SPEC manda arquivar a regra no passo 3 e converter no passo 4 só as
+  "não tratadas". Depois do `DROP TABLE company_rules`, uma linha
+  `knowledge.kind='company_rule'` ficaria órfã (o enum não tem mais esse
+  valor) e o texto se perderia. Ela vira política `other` **arquivada**:
+  invisível ao Agent, texto preservado. As publicações seguem a SPEC
+  (`agent_behavior`/`archived`/`target_id` nulo).
+- **"Não ofereça:" vai para `not_served` do Perfil em qualquer caso**, não
+  só quando a Base tem um único Agent. É fato da Company, e no cenário (b)
+  se perderia com a regra arquivada.
+- **"Run publicado mais recente" = o mais recente entre os runs que geraram
+  as FAQs sintéticas da Company.** O primeiro ensaio expôs a ambiguidade: o
+  run mais recente da Company podia ser de outra Base, sem respostas de
+  identidade.
+- União de `not_served` em ordem determinística (`created_at` da Base).
+- Publicações `company_rule` restantes (alvo convertido ou nulo) viram
+  `policy`, ou `agent_behavior` quando `agent.*` sem alvo. Nenhum
+  `target_kind='company_rule'` sobra.
+- Valores copiados respeitam os limites da API (Perfil e Agent).
+- O `downgrade()` recria `company_rules` vazia e apaga políticas e
+  publicações `policy`/`agent_behavior`, deixando o schema anterior
+  consistente para o downgrade da migration A (perda de dados aceita pela
+  SPEC).
+- A lógica é autocontida: não importa código da aplicação. O parsing
+  (`parse_legacy_rule`, `split_items`, `emoji_usage`) tem teste isolado.
+
+Validação:
+
+- `tests/test_migration_0003.py`: `pré-A → A` (dados intactos) `→ B →
+  head`, cenários (a)–(d), segunda Company sem dados, índice e
+  `alembic check` (`command.check`); `finally` restaura o head.
+- **Cópia do banco de dev** (`pg_dump` do `guildbox` para um banco
+  descartável): 2 Companies, 1 regra `agent.tone`, 4 publicações de regra,
+  9 de FAQ sintética. Resultado: tom copiado para o único Agent da Base,
+  regra virou política arquivada, publicações regravadas, FAQs arquivadas,
+  Perfil preenchido, uma principal por Company, 4 embeddings apagados com
+  Bases `pending`, `alembic check` limpo; `downgrade` até antes da 0003 e
+  `upgrade` de novo limpos. A cópia foi apagada; o banco de dev não foi
+  alterado.
+- Imutabilidade (E2): a revision foi iterada só no banco de teste e na
+  cópia descartável, antes do commit e da aplicação ao `guildbox_elm`. O
+  ensaio corrigiu a escolha do run e a ordem de `not_served`. Depois de
+  aplicada, ela não foi mais editada.
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |
