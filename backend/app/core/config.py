@@ -50,21 +50,6 @@ class Settings(BaseSettings):
     ollama_embedding_model: str = "embeddinggemma"
     ollama_timeout_seconds: float = 30.0
 
-    # Classificador opcional de intenção. Quando desativado, o Agent Runtime usa
-    # somente o roteador determinístico. Quando ativado, falhas ou baixa
-    # confiança voltam automaticamente para o fallback determinístico.
-    intent_classifier_enabled: bool = False
-    intent_classifier_provider: str = "ollama"
-    intent_classifier_model: str = "qwen3.5:4b"
-    intent_classifier_base_url: str = ""
-    intent_classifier_api_key: str = ""
-    intent_classifier_timeout_seconds: float = Field(default=5.0, ge=1.0, le=30.0)
-    intent_classifier_confidence_threshold: float = Field(default=0.70, ge=0.0, le=1.0)
-    intent_embeddings_enabled: bool = False
-    intent_embeddings_min_similarity: float = Field(default=0.72, ge=-1.0, le=1.0)
-    intent_embeddings_margin: float = Field(default=0.05, ge=0.0, le=1.0)
-    intent_decision_min_score: float = Field(default=0.70, ge=0.0, le=1.0)
-    intent_decision_margin: float = Field(default=0.04, ge=0.0, le=1.0)
     scheduling_agent_v2_provider: str = "ollama"
     scheduling_agent_v2_model: str = "qwen3.5:4b"
     scheduling_agent_v2_base_url: str = ""

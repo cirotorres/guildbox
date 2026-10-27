@@ -320,28 +320,6 @@ def build_embedding_provider(settings: Settings | None = None) -> EmbeddingProvi
     return provider
 
 
-def build_intent_provider(settings: Settings | None = None) -> AIProvider:
-    """Retorna um provedor dedicado ao classificador de intenção."""
-    current_settings = settings or get_settings()
-    if current_settings.intent_classifier_provider.lower() != "ollama":
-        raise ValueError(
-            "Provedor de intenção ainda não implementado: "
-            f"{current_settings.intent_classifier_provider}"
-        )
-
-    return OllamaProvider(
-        api_key=current_settings.intent_classifier_api_key
-        or current_settings.ollama_api_key,
-        base_url=current_settings.intent_classifier_base_url
-        or current_settings.ollama_base_url,
-        chat_model=current_settings.intent_classifier_model,
-        embedding_base_url=current_settings.ollama_embedding_base_url,
-        embedding_api_key=current_settings.ollama_embedding_api_key,
-        embedding_model=current_settings.ollama_embedding_model,
-        timeout_seconds=current_settings.intent_classifier_timeout_seconds,
-    )
-
-
 def build_router_provider(settings: Settings | None = None) -> AIProvider:
     """Provedor do planner do roteador (spec 0008); vazio reutiliza o Ollama padrão."""
     current_settings = settings or get_settings()

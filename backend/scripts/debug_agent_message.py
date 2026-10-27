@@ -13,10 +13,8 @@ import argparse
 from sqlalchemy import func, select
 
 from app.agent_runtime import planner
-from app.agent_runtime.intent_classifier import classify_intent_decision
-from app.agent_runtime.intents import detect_intent
 from app.agents.models import Agent
-from app.ai import context_builder, instant_responses, retrieval
+from app.ai import context_builder, retrieval
 from app.companies.models import CompanyProfile, User
 from app.core.config import get_settings
 from app.core.database import SessionLocal
@@ -39,8 +37,6 @@ def debug(email: str, message: str, agent_name: str | None, use_planner: bool = 
 
         settings = get_settings()
         company = user.company
-        decision = classify_intent_decision(message)
-        instant = instant_responses.answer_if_instant(agent, message)
         try:
             found = retrieval.search_knowledge(
                 db, company, agent, message, limit=settings.ai_structured_max_items
@@ -71,26 +67,7 @@ def debug(email: str, message: str, agent_name: str | None, use_planner: bool = 
         print(f"Company: {user.company_id}")
         print(f"Agent: {agent.name} ({agent.id})")
         print(f"Mensagem: {message}")
-        print()
-        print("Intenção")
-        print(f"- determinística: {detect_intent(message)}")
-        print(
-            "- decisão final: "
-            f"{decision.intent} via {decision.source} "
-            f"(score={decision.score:.3f}, margin={decision.margin:.3f})"
-        )
-        for candidate in decision.candidates:
-            margin = "" if candidate.margin is None else f", margin={candidate.margin:.3f}"
-            raw = (
-                ""
-                if candidate.raw_score is None
-                else f" raw={candidate.raw_score:.3f}, calibrated="
-            )
-            print(
-                f"  - {candidate.intent} via {candidate.source}: "
-                f"{raw}{candidate.score:.3f}{margin}"
-            )
-        if use_planner or settings.agent_router == "llm":
+        if use_planner or settings.agent_router in ("llm", "tools"):
             outcome = planner.plan_turn(
                 planner.PlannerInput(
                     message=message,
@@ -118,11 +95,6 @@ def debug(email: str, message: str, agent_name: str | None, use_planner: bool = 
                     exclude={"route", "confidence", "reason"}, exclude_none=True
                 )
                 print(f"- campos: {extracted}")
-        print()
-        print("Resposta instantânea")
-        print(f"- {'sim' if instant else 'não'}")
-        if instant:
-            print(f"- {instant}")
         print()
         print("Fontes (search_knowledge)")
         if warnings:

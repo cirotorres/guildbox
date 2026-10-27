@@ -37,15 +37,3 @@ def test_fixed_texts_are_unchanged() -> None:
     )
     assert replies.CLARIFICATION_MESSAGE.startswith("Só para eu não entender errado")
 
-
-def test_instant_responses_delegate_to_replies() -> None:
-    from app.ai import instant_responses
-
-    agent = SimpleNamespace(name="Bia")
-    assert instant_responses.answer_if_instant(agent, "Bom dia") == replies.social_reply(
-        "greeting", agent
-    )
-    assert instant_responses.answer_if_instant(agent, "Você é uma IA?") == (
-        replies.social_reply("identity", agent)
-    )
-    assert instant_responses.answer_if_instant(agent, "Qual o endereço?") is None

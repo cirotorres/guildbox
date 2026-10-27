@@ -33,8 +33,6 @@ def test_routing_and_provider_settings_are_pinned_for_tests() -> None:
 
     assert settings.ollama_base_url == "http://ollama.test"
     assert settings.ollama_embedding_base_url == "http://ollama.test"
-    assert settings.intent_classifier_enabled is False
-    assert settings.intent_embeddings_enabled is False
     assert settings.agent_router == "llm"
     assert settings.agent_router_base_url == ""
     assert settings.agent_router_api_key == ""

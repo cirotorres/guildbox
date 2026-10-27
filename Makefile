@@ -1,10 +1,9 @@
 LOCAL_COMPOSE := docker compose --env-file docker/.env -f docker/docker-compose.yml
 PROD_COMPOSE := docker compose --env-file docker/.env.prod -f docker/docker-compose-prod.yml
-INTENT_EVAL_ARGS ?= --only-failures
 
 .PHONY: help local-init local-up local-down local-restart local-ps local-logs \
 	local-seed-scheduling-demo local-seed-barbershop-knowledge-demo \
-	local-index-structured-knowledge-demo local-debug-agent-message local-eval-intents local-eval-router \
+	local-index-structured-knowledge-demo local-debug-agent-message local-eval-router \
 	prod-init prod-up prod-down prod-restart \
 	prod-ps prod-logs
 
@@ -19,9 +18,7 @@ help:
 	@echo "  make local-seed-scheduling-demo  repõe a agenda demo de ciro@ciro.com"
 	@echo "  make local-seed-barbershop-knowledge-demo  repõe barbearia demo e agenda básica"
 	@echo "  make local-index-structured-knowledge-demo  indexa FAQ/regras/produtos/serviços"
-	@echo "  make local-debug-agent-message MESSAGE='texto'  depura intenção e fontes"
-	@echo "  make local-eval-intents  avalia 50 frases versionadas de intenção"
-	@echo "  make local-eval-intents ARGS='--id general_002 --show-candidates'  avalia 1 frase"
+	@echo "  make local-debug-agent-message MESSAGE='texto'  depura planner, fontes e prompt"
 	@echo "  make local-eval-router  avalia o planner do roteador (router_cases.json, provider real)"
 	@echo "  make local-eval-router ARGS='--json --check'  JSON e código 1 fora da meta"
 	@echo "  make prod-init   cria modelos de configuração de produção"
@@ -75,10 +72,6 @@ local-debug-agent-message:
 		python /app/scripts/debug_agent_message.py \
 			--email ciro@ciro.com \
 			--message "$(MESSAGE)"
-
-local-eval-intents:
-	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
-		python /app/scripts/evaluate_intents.py $(INTENT_EVAL_ARGS) $(ARGS)
 
 local-eval-router:
 	$(LOCAL_COMPOSE) exec -T -e PYTHONPATH=/app api \
