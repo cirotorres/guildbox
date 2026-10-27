@@ -49,4 +49,5 @@ select = ["E", "F", "I", "UP", "B"]
 testpaths = ["tests"]
 markers = [
     "no_db: teste unitário puro que não precisa limpar o banco de dados",
+    "real_embedding_contract: usa o provedor real de embeddings (que falha sem rede nos testes)",
 ]

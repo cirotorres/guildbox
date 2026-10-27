@@ -41,6 +41,11 @@ class AICompletion:
     usage: AICompletionUsage
 
 
+def default_transport() -> httpx.BaseTransport | None:
+    """Transporte usado quando nenhum é injetado; os testes o trocam por um que falha."""
+    return None
+
+
 class AIProvider(Protocol):
     """Contrato mínimo de um provedor de IA."""
 
@@ -197,7 +202,7 @@ class OllamaProvider:
                 base_url=base_url or self.base_url,
                 headers=headers,
                 timeout=self.timeout_seconds,
-                transport=self.transport,
+                transport=self.transport or default_transport(),
             ) as client:
                 response = client.post(path, json=payload)
                 response.raise_for_status()

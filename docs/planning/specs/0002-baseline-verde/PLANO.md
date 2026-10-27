@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Spec | [SPEC.md](SPEC.md) |
-| Branch | `fix/0002-baseline-verde` |
-| Iniciado em | |
+| Branch | `fix/0002-baseline-verde` (executada em `feat/refactor-0002-0009`, ver guia mestre) |
+| Iniciado em | 2026-10-27 |
 | Concluído em | |
 
 ## Baseline
@@ -17,6 +17,24 @@ Esta spec **é** a baseline; a tabela registra o estado vermelho de partida.
 | Testes | `pytest -q` (`.env` de `.env.example` + `DATABASE_URL*` locais) | 26 falhas, 348 aprovados, 200 s | 2026-10-09 |
 | Testes | `pytest -q` (`.env` de desenvolvimento) | 36 falhas, 338 aprovados, 349 s, chamadas reais ao Ollama | 2026-10-09 |
 | Schema | `alembic check` | sem diferenças | 2026-10-09 |
+
+### Re-medição no HEAD real (emenda E1 do guia mestre)
+
+HEAD `7c7212b` (árvore limpa), worktree dedicada com bancos próprios
+`guildbox_elm`/`guildbox_elm_test` no `guildbox-pg-dev`, venv local com as
+mesmas versões da venv da raiz, `.env` derivado de `.env.example`.
+
+| Verificação | Comando | Resultado | Data |
+|---|---|---|---|
+| Lint | `ruff check .` | 9 avisos | 2026-10-27 |
+| Contagem | `pytest -q --co -q` | 374 coletados | 2026-10-27 |
+| Testes | `pytest -q` (`.env` de `.env.example`) | 26 falhas, 348 aprovados, 246 s; mesmos 26 da SPEC §2 | 2026-10-27 |
+| Schema | `alembic check` | sem diferenças; head `b6a4f8d2c913` | 2026-10-27 |
+
+A baseline histórica continua válida; nenhuma diferença numérica. A
+execução com `.env` de desenvolvimento **não** foi re-medida antes de T1
+para não disparar chamadas reais pagas ao Ollama Cloud; ela é medida depois
+de T1, quando a suíte já não acessa a rede.
 
 ## Ordem
 
@@ -129,7 +147,31 @@ T2 é obrigatório: depois de T1, a tabela da SPEC §2 pode encolher (itens 3 e
 
 ## Desvios do plano
 
-(Preencher em T2 e nos itens "investigar".)
+### T1 — lista de variáveis fixadas ampliada
+
+Além da lista da SPEC §1, `conftest.py` fixa também chaves/URLs dos
+provedores dedicados (classificador, extractor, V2), `ZERNIO_API_KEY`,
+`ZERNIO_WEBHOOK_SECRET`, `ZERNIO_SEND_ENABLED`, `ZERNIO_CONNECT_CALLBACK_URL`
+e `RESEND_API_KEY` com os valores do `.env.example`, e `REDIS_URL` numa porta
+local fechada. Motivo: o `.env` de desenvolvimento tem `zernio_auto`,
+`ZERNIO_SEND_ENABLED=true` e chave real da Zernio; sem fixar, um teste não
+mockado poderia alcançar a Zernio ou publicar jobs num Redis/worker real.
+O transporte que falha é resolvido em `OllamaProvider._post`
+(`self.transport or default_transport()`), de modo que provedores
+construídos antes da fixture também ficam cobertos.
+
+### T2 — reclassificação após T1
+
+| Execução | Resultado |
+|---|---|
+| `.env` de `.env.example` | 24 falhas, 355 aprovados (379 coletados = 374 + 5 de isolamento), 248 s |
+| `.env` de desenvolvimento | 24 falhas, 355 aprovados, 257 s, **mesmo conjunto de falhas**, sem chamadas reais |
+
+- Itens 3 e 4 passaram com `fake_embeddings` (decisão "ambiente" confirmada).
+- Os outros 24 itens continuam falhando pela causa da SPEC §2; nenhum teste
+  antes verde quebrou com os embeddings determinísticos, então nenhum teste
+  precisou do marcador `real_embedding_contract` além do próprio teste de
+  isolamento.
 
 ## Verificação final
 
