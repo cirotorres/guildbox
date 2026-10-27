@@ -85,11 +85,11 @@ backend/
     ├── ai/                     AI Engine: provider, retrieval, contexto, validação
     │   ├── router.py           playground e knowledge-search
     │   ├── engine.py           run_for_agent / run_playground
-    │   ├── provider.py         OllamaProvider (chat e embed) + builders por papel
-    │   ├── retrieval.py        busca estruturada (semântica+lexical) e vetorial
-    │   ├── context_builder.py  montagem do prompt com orçamentos de caracteres
+    │   ├── provider.py         OllamaProvider (chat(messages) e embed) + builders por papel
+    │   ├── retrieval.py        search_knowledge: estruturado (semântico+lexical) + documentos
+    │   ├── context_builder.py  build_agent_messages: system/histórico/turno com orçamentos
     │   ├── instant_responses.py respostas fixas sem LLM
-    │   ├── validator.py        SAFE_FALLBACK, HUMAN_OFFER_FALLBACK, [NEEDS_HUMAN]
+    │   ├── validator.py        SAFE_FALLBACK, HUMAN_OFFER_FALLBACK, [NEEDS_HUMAN], leak_check
     │   ├── usage.py            AIUsageRecord (telemetria do chat principal)
     │   └── models.py           ai_usage_records
     ├── knowledge/              Bases (principal), políticas, FAQ, produtos, serviços, onboarding

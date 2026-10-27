@@ -647,6 +647,12 @@ Scheduling Core/Agent e precisam ser consultadas no momento da conversa.
 
 ## Como a resposta deve ser montada
 
+**K6 implementado (spec 0005, 2026-10-27):** o modelo sempre escreve a
+resposta quando há provedor (FAQ literal só como fallback de provedor
+indisponível); o `system` leva a Ficha da Empresa; políticas são evidência;
+documentos entram sempre na busca. Detalhes em
+[CONVERSATION_FLOW.md](CONVERSATION_FLOW.md#busca-de-conhecimento-no-ai-engine).
+
 Fluxo desejado para perguntas gerais:
 
 ```text

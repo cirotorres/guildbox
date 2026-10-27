@@ -3,6 +3,23 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — Prompt e contexto: Ficha da Empresa e resposta natural (spec 0005)
+
+- provider baseado em mensagens (`AIProvider.chat(messages, response_format)`);
+  `complete()` fica como wrapper até a 0009;
+- `build_agent_messages`: `system` com plataforma, Funcionário e Ficha da
+  Empresa; histórico como turnos `user`/`assistant`; evidência no último
+  `user`; orçamentos 35/25/40 com avisos `context_truncated:<bloco>`;
+- `search_knowledge` único: políticas viram evidência, documentos sempre
+  buscados, desempate por tipo, `retrieval_degraded` na falha do embedding;
+  saem os três ajustes institucionais;
+- o modelo sempre escreve; FAQ literal só com provedor indisponível
+  (`faq_direct_fallback`); Perfil publicado conta como evidência
+  institucional; `leak_check` (`instruction_leak`);
+- `ai_usage_records.prompt_characters` e `evidence_count` (migration
+  `c5d1e2f3a4b5`); Playground traduz os avisos novos;
+- validação: suíte backend e frontend verdes (números no PLANO da 0005).
+
 ## 2026-10-27 — Pipeline do novato e reindexação automática (spec 0007)
 
 - `GET /companies/me/readiness`: checklist de prontidão (canal, Perfil,

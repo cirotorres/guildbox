@@ -29,7 +29,9 @@ Prioridade:
    fontes semânticas; **concluído no schema K2; destinos executáveis no
    template v2 (spec 0003)**
 3. planejar a evolução do AI Engine para usar fontes estruturadas como contexto
-   do modelo, reduzindo respostas secas de FAQ;
+   do modelo, reduzindo respostas secas de FAQ; **concluído na spec 0005
+   (K6): system com Ficha da Empresa, histórico como turnos, modelo sempre
+   escreve a resposta**
 4. manter agendamento fora deste corte, como skill/transação separada.
 
 Critério: existir um contrato claro para uma empresa alimentar o Agent por

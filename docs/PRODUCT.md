@@ -114,6 +114,9 @@ IA e humano não respondem simultaneamente.
 12. Operator não altera silenciosamente configuração publicada; usa proposta.
 13. Conhecimento arquivado não participa da resposta.
 14. Ausência de evidência suficiente gera resposta conservadora e handoff.
+    "Ausência de evidência" significa sem fontes recuperadas e sem Perfil: o
+    Perfil da Empresa publicado conta como evidência institucional para
+    perguntas sobre a empresa.
 15. Personalidade modifica o tom, nunca remove proteções da plataforma.
 16. Playground não persiste conversa nem envia mensagem externa.
 

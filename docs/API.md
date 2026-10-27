@@ -667,10 +667,18 @@ Playground:
 A resposta inclui `answer`, `needs_human`, `sources`, `warnings`,
 `persisted=false` e `channel_message_sent=false`. Exiba fontes e avisos.
 
+Códigos de aviso adicionados na spec 0005 (sem mudança de contrato; também
+gravados em `warning_codes` das mensagens): `context_truncated:system`,
+`context_truncated:history`, `context_truncated:evidence`,
+`retrieval_degraded`, `faq_direct_fallback`, `instruction_leak`. `sources`
+pode trazer `kind=policy` e `kind=company_profile`.
+
 Handoff por conhecimento insuficiente é regra da plataforma, não uma
 configuração que o cliente precise repetir nas instruções do Agent:
 
-- sem evidência recuperada, o backend usa fallback seguro e `needs_human=true`;
+- sem evidência recuperada **e** sem Perfil da Empresa publicado, o backend
+  oferece atendimento humano sem chamar o modelo; com Perfil publicado, o
+  modelo responde usando a Ficha da Empresa (spec 0005);
 - se o modelo admitir que não possui informação segura mesmo havendo uma fonte
   parcialmente relacionada, o validador também marca `needs_human=true`;
 - a resposta informa que solicitará atendimento humano e a Conversation passa

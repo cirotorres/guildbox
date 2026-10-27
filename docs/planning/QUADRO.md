@@ -13,7 +13,7 @@ Atualizar sempre que uma spec mudar de status.
   0004 → 0007; Ciclo 2: 0005 → 0006 → 0008 → 0009.
 - **Ciclo 1 concluído (2026-10-27):** `CYCLE1_GREEN_READY_FOR_CYCLE2`;
   evidências em [handoffs/CYCLE1_FOUNDATION_HANDOFF.md](handoffs/CYCLE1_FOUNDATION_HANDOFF.md).
-  Próxima: 0005.
+  Ciclo 2 em execução: 0005 verde (2026-10-27).
 - **Análise concluída:** [0001 — Conhecimento, RAG e roteamento por
   inferência](specs/0001-conhecimento-rag-roteamento/SPEC.md), aprovada em
   2026-10-09 com a observação da D3 (refinamento por Agent fica no Agent) e
@@ -44,7 +44,7 @@ Pendências de repositório, sem spec:
 | 0002 | [Baseline verde](specs/0002-baseline-verde/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0003 | [Perfil da Empresa, políticas e comportamento do Agent](specs/0003-perfil-empresa-destinos/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0004 | [Onboarding dividido](specs/0004-onboarding-dividido/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
-| 0005 | [Prompt e contexto](specs/0005-prompt-e-contexto/SPEC.md) | aprovada | `feat/0005-prompt-e-contexto` | |
+| 0005 | [Prompt e contexto](specs/0005-prompt-e-contexto/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0006 | [Catálogo como consulta](specs/0006-catalogo-consulta/SPEC.md) | aprovada | `feat/0006-catalogo-consulta` | |
 | 0007 | [Pipeline do novato](specs/0007-pipeline-novato/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0008 | [Roteador por inferência, fase 1](specs/0008-roteador-inferencia-f1/SPEC.md) | aprovada | `feat/0008-roteador-inferencia-f1` | |

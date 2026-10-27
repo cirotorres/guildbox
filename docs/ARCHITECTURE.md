@@ -119,8 +119,14 @@ pipeline de Conversations.
 Detalhes operacionais de intenção, ordem de parada e busca de conhecimento ficam
 em `docs/features/CONVERSATION_FLOW.md`.
 
-O prompt final é construção interna. Regras do Agent não substituem regras da
-plataforma. Quando a evidência é insuficiente, o pipeline informa o cliente e
+O prompt final é construção interna (spec 0005): um `system` com as regras da
+plataforma, o bloco do Funcionário (identidade, objetivo, tom, emojis,
+"chame um atendente quando", "não responda sobre", "nunca prometa", regras
+livres), o complemento do Agent e a Ficha da Empresa; o histórico como turnos
+reais `user`/`assistant`; e um último `user` com os dados recuperados
+(marcados como não instruções) e a mensagem do cliente. O provider recebe
+essas mensagens por `AIProvider.chat(messages, response_format=...)`. Regras
+do Agent não substituem regras da plataforma. Quando a evidência é insuficiente, o pipeline informa o cliente e
 move a Conversation para `waiting_human`.
 
 ## Documentos e RAG

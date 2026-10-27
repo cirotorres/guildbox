@@ -49,6 +49,13 @@ produto ainda não é um SaaS de produção autônomo.
 - classificador opcional de intenção por modelo pequeno antes das capabilities;
 - classificador opcional por embeddings de intenção antes do LLM pequeno;
 - respostas instantâneas para cumprimentos simples sem chamada ao modelo;
+- prompt em mensagens reais (spec 0005): `system` com plataforma,
+  Funcionário e Ficha da Empresa, histórico como turnos e evidência como
+  dados do turno; o modelo sempre escreve a resposta (FAQ literal só com o
+  provedor indisponível) e o Perfil publicado conta como evidência;
+- busca unificada de conhecimento (estruturado + documentos sempre), com
+  degradação para lexical quando o embedding falha;
+- detecção de vazamento de instrução (`instruction_leak`);
 - fallback seguro e handoff por conhecimento insuficiente;
 - telemetria técnica das chamadas de modelo.
 
