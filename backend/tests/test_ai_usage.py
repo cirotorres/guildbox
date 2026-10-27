@@ -112,3 +112,63 @@ def test_usage_records_prompt_metrics_on_provider_failure(client, monkeypatch) -
     assert row["status"] == "failed"
     assert row["prompt_characters"] == provider.sizes[0]
     assert row["evidence_count"] == 2
+
+
+def test_router_call_is_recorded_with_origin_router(client, db_session) -> None:
+    import json as _json
+
+    from app.agent_runtime.planner import (
+        PlannerInput,
+        PlannerState,
+        PlannerUsageContext,
+        plan_turn,
+    )
+    from app.agents.models import Agent
+
+    _token, agent_data = _setup(client)
+    agent = db_session.get(Agent, agent_data["id"])
+
+    class _Router:
+        def __init__(self, content=None, error=None):
+            self.content, self.error = content, error
+
+        def chat(self, messages, *, response_format=None):
+            if self.error:
+                raise self.error
+            return AICompletion(
+                content=self.content, provider="ollama", model="router-small",
+                usage=AICompletionUsage(input_tokens=7, output_tokens=2, total_tokens=9),
+            )
+
+    planner_input = PlannerInput(
+        message="oi", history=[], state=PlannerState(False, None, None),
+        business_name="Loja A", catalog_hint=[], appointments_enabled=False,
+    )
+    context = PlannerUsageContext(db=db_session, company_id=agent.company_id, agent_id=agent.id)
+    ok = plan_turn(
+        planner_input,
+        provider=_Router(_json.dumps({"route": "social", "confidence": 0.9})),
+        usage_context=context,
+    )
+    failed = plan_turn(planner_input, provider=_Router("não é json"), usage_context=context)
+    down = plan_turn(
+        planner_input, provider=_Router(error=AIProviderError("x")), usage_context=context
+    )
+
+    assert (ok.source, failed.error_code, down.error_code) == (
+        "llm", "invalid_json", "provider_error"
+    )
+    with database_engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT origin, status, model, total_tokens, failure_code, "
+                "measured_duration_ms, prompt_characters FROM ai_usage_records "
+                "ORDER BY started_at"
+            )
+        ).mappings().all()
+    assert [row["origin"] for row in rows] == ["router", "router", "router"]
+    assert [row["status"] for row in rows] == ["succeeded", "failed", "failed"]
+    assert [row["failure_code"] for row in rows] == [None, "invalid_json", "provider_error"]
+    assert rows[0]["model"] == "router-small" and rows[0]["total_tokens"] == 9
+    assert all(row["measured_duration_ms"] is not None for row in rows)
+    assert all(row["prompt_characters"] > 0 for row in rows)

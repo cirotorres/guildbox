@@ -15,6 +15,7 @@ from app.shared.models.base import Base, TenantMixin, TimestampMixin, UUIDPrimar
 class AIUsageOrigin(StrEnum):
     PLAYGROUND = "playground"
     CONVERSATION = "conversation"
+    ROUTER = "router"
 
 
 class AIUsageStatus(StrEnum):
