@@ -60,7 +60,7 @@ A ordem segue a fase do ROADMAP; a primeira linha é pré-requisito das demais.
 
 | Ordem | Candidata | Origem | Fase do ROADMAP |
 |---|---|---|---|
-| 2 | Agenda S4.2: reoferta quando o horário fica indisponível, preview no Playground sem persistir, profissional por nome, períodos naturais, testes de conversa simulada da V2 e validação E2E Instagram/Zernio | [SCHEDULING.md](../features/SCHEDULING.md), [SCHEDULING_AGENT_V2.md](../features/SCHEDULING_AGENT_V2.md) | Agora |
+| 2 | Agenda S4.2: reoferta quando o horário fica indisponível, preview no Playground sem persistir, profissional por nome (inclui a lacuna da V1 registrada na 0002: sem horários ofertados, "pode ser com a Ana" vira assunto paralelo), períodos naturais, testes de conversa simulada da V2 e validação E2E Instagram/Zernio | [SCHEDULING.md](../features/SCHEDULING.md), [SCHEDULING_AGENT_V2.md](../features/SCHEDULING_AGENT_V2.md) | Agora |
 | 3 | Edição item a item do preview do onboarding com diff contra a Base (K4 item 10) | ROADMAP K4; fora do escopo da 0004 | Depois da 0007 |
 | 5 | Drainer periódico do outbox e alerta de dead-letter | [TECNICO.md](../backend/TECNICO.md#dívidas-e-inconsistências-observadas), ROADMAP | Depois do S4 |
 | 6 | Paginação de Conversations e Messages | ROADMAP, STATE | Depois do S4 |

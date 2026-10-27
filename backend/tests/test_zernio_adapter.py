@@ -13,7 +13,11 @@ from app.ai import engine as ai_engine
 from app.channels.adapters import zernio
 from app.channels.models import Channel, ChannelEvent
 from app.conversations.models import Message
-from tests.test_conversation_pipeline import FakeChatProvider, _setup
+from tests.test_conversation_pipeline import (
+    FakeChatProvider,
+    _message_without_faq_match,
+    _setup,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "zernio"
 
@@ -115,7 +119,11 @@ def test_resolves_tenant_from_linked_account_and_deduplicates(
     db_session.commit()
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
-    parsed = zernio.parse_message_received(_fixture("message_received.json"))
+    payload = _fixture("message_received.json")
+    # O texto da fixture cai em `clarification_required` sem modelo; aqui o
+    # objetivo é provar que a IA roda uma única vez apesar da duplicata.
+    payload["message"]["text"] = _message_without_faq_match()
+    parsed = zernio.parse_message_received(payload)
 
     first = zernio.ingest_authenticated_inbound(db_session, parsed)
     duplicate = zernio.ingest_authenticated_inbound(db_session, parsed)

@@ -78,6 +78,24 @@ class UncertainDeliveryAdapter:
 
 FIXTURES = Path(__file__).parent / "fixtures" / "channel_events"
 
+FAQ_DIRECT_MESSAGE = "Qual é o horário de atendimento?"
+# Casam a FAQ de `_setup` só lexicalmente, abaixo de 0,70, e por isso chegam
+# ao modelo com a FAQ como evidência.
+_MESSAGES_WITHOUT_FAQ_MATCH = (
+    "Vocês abrem na sexta-feira?",
+    "Até que horas vocês ficam abertos na sexta?",
+)
+
+
+def _message_without_faq_match(variant: int = 0) -> str:
+    """Pergunta geral que chega ao modelo.
+
+    "Qual é o horário?" cai em `clarification_required` e
+    `FAQ_DIRECT_MESSAGE` é respondida pela FAQ sem modelo; nenhuma das duas
+    serve para provar que o modelo foi chamado.
+    """
+    return _MESSAGES_WITHOUT_FAQ_MATCH[variant]
+
 
 def _fixture(name: str) -> dict[str, object]:
     return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
@@ -267,23 +285,26 @@ def test_pipeline_persists_ai_response_and_uses_recent_history(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
 
+    # O primeiro turno é respondido pela FAQ sem modelo; o segundo chega ao
+    # modelo e precisa receber o primeiro no histórico.
     first = process_inbound_message(
-        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+        db_session, company, _inbound(channel["id"], 1, FAQ_DIRECT_MESSAGE)
     )
     second = process_inbound_message(
         db_session,
         company,
-        _inbound(channel["id"], 2, "Esse horário também vale na sexta?"),
+        _inbound(channel["id"], 2, _message_without_faq_match(1)),
     )
 
     assert first.action == second.action == ProcessingAction.AI_RESPONSE_PENDING
     assert first.ai_called is True
+    assert second.ai_called is True
     assert first.channel_message_sent is False
     assert first.outbound_message.delivery_status == "pending"
     assert first.outbound_message.in_reply_to_message_id == first.inbound_message.id
     assert first.inbound_message.automation_action == "ai_response_pending"
     assert len(provider.prompts) == 1
-    assert "Qual é o horário?" in provider.prompts[0]
+    assert FAQ_DIRECT_MESSAGE in provider.prompts[0]
     assert "HISTÓRICO RECENTE NÃO CONFIÁVEL" in provider.prompts[0]
     messages = client.get(
         f"/api/v1/conversations/{first.conversation.id}/messages",
@@ -501,7 +522,9 @@ def test_pipeline_keeps_open_appointment_draft_for_followup_details(
     assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
     assert "serviço" in first.outbound_message.content.casefold()
     assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "horário ou período" in second.outbound_message.content.casefold()
+    # Com serviço e data, a V1 já oferece horários agrupados por período (8032564).
+    assert "encontrei estes horários" in second.outbound_message.content.casefold()
+    assert "qual opção você prefere" in second.outbound_message.content.casefold()
     assert third.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
     assert third.outbound_message.needs_human is False
     assert third.outbound_message.warning_codes == []
@@ -894,9 +917,16 @@ def test_pipeline_combines_professional_and_time_preferences(
     )
 
     assert "Para qual data" in first.outbound_message.content
-    assert "Encontrei estes horários" in second.outbound_message.content
-    assert "12:00" in third.outbound_message.content
-    assert "com Ana" in fourth.outbound_message.content
+    # Serviço, data e hora completos: a V1 confirma direto em vez de listar.
+    assert "Posso confirmar" in second.outbound_message.content
+    assert "às 15:00" in second.outbound_message.content
+    # 15h já é tarde: a V1 mantém a proposta em vez de listar a tarde.
+    assert "Posso confirmar" in third.outbound_message.content
+    assert "às 15:00" in third.outbound_message.content
+    # TODO 0002: ver QUADRO (candidata de agenda). Sem horários ofertados, a
+    # V1 não reconhece o profissional já proposto e trata "Pode ser com a Ana"
+    # como assunto paralelo.
+    assert "cancelar essa tentativa" in fourth.outbound_message.content
     assert "com Rafael" not in fourth.outbound_message.content
     assert "Posso confirmar" in fifth.outbound_message.content
     assert "com Ana" in fifth.outbound_message.content
@@ -936,10 +966,12 @@ def test_pipeline_handles_another_appointment_without_general_ai(
     assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
     assert "Qual serviço" in first.outbound_message.content
     assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "Encontrei estes horários" in second.outbound_message.content
+    # Serviço, data, hora e "sem preferência": a V1 confirma direto.
+    assert "Posso confirmar" in second.outbound_message.content
+    assert "às 15:00" in second.outbound_message.content
     assert db_session.scalar(select(func.count()).select_from(Appointment)) == 0
     draft = db_session.scalar(select(AppointmentDraft))
-    assert draft.status == "awaiting_slot"
+    assert draft.status == "awaiting_confirmation"
 
 
 def test_pipeline_answers_existing_customer_appointment_status(
@@ -1001,7 +1033,7 @@ def test_pipeline_cancels_appointment_draft_and_returns_to_general_ai(
     third = process_inbound_message(
         db_session,
         company,
-        _inbound(channel["id"], 3, "Qual é o horário de atendimento?"),
+        _inbound(channel["id"], 3, _message_without_faq_match()),
     )
 
     assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
@@ -1074,7 +1106,7 @@ def test_pipeline_pauses_active_appointment_draft_on_off_topic_message(
     fourth = process_inbound_message(
         db_session,
         company,
-        _inbound(channel["id"], 4, "Qual é o horário de atendimento?"),
+        _inbound(channel["id"], 4, _message_without_faq_match()),
     )
 
     assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
@@ -1131,7 +1163,7 @@ def test_duplicate_inbound_does_not_call_ai_or_create_second_response(
     _token, company, channel, _agent = _setup(client, db_session)
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
-    inbound = _inbound(channel["id"], 1, "Qual é o horário?")
+    inbound = _inbound(channel["id"], 1, _message_without_faq_match())
 
     first = process_inbound_message(db_session, company, inbound)
     duplicate = process_inbound_message(db_session, company, inbound)
@@ -1149,7 +1181,7 @@ def test_pipeline_stops_ai_while_waiting_or_under_human_service(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
     first = process_inbound_message(
-        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+        db_session, company, _inbound(channel["id"], 1, _message_without_faq_match())
     )
     assert (
         client.post(
@@ -1228,7 +1260,7 @@ def test_memory_reset_excludes_old_history_and_closed_duplicate_stays_closed(
     token, company, channel, _agent = _setup(client, db_session)
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
-    first_inbound = _inbound(channel["id"], 1, "Qual é o horário?")
+    first_inbound = _inbound(channel["id"], 1, _message_without_faq_match())
     first = process_inbound_message(db_session, company, first_inbound)
     assert (
         client.post(
@@ -1252,11 +1284,13 @@ def test_memory_reset_excludes_old_history_and_closed_duplicate_stays_closed(
     reopened = process_inbound_message(
         db_session,
         company,
-        _inbound(channel["id"], 2, "O horário vale na sexta?"),
+        _inbound(channel["id"], 2, _message_without_faq_match(1)),
     )
     assert reopened.action == ProcessingAction.AI_RESPONSE_PENDING
     assert reopened.conversation.status == "open"
-    assert "Qual é o horário?" not in provider.prompts[-1]
+    assert len(provider.prompts) == 2
+    assert _message_without_faq_match(1) in provider.prompts[-1]
+    assert _message_without_faq_match() not in provider.prompts[-1]
 
 
 def test_processing_lease_defers_next_message_and_retry_resumes(
@@ -1266,7 +1300,7 @@ def test_processing_lease_defers_next_message_and_retry_resumes(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
     first = process_inbound_message(
-        db_session, company, _inbound(channel["id"], 1, "Qual é o horário?")
+        db_session, company, _inbound(channel["id"], 1, _message_without_faq_match())
     )
     assert (
         service.claim_ai_processing(
@@ -1282,7 +1316,7 @@ def test_processing_lease_defers_next_message_and_retry_resumes(
     deferred = process_inbound_message(
         db_session,
         company,
-        _inbound(channel["id"], 2, "Esse horário vale na sexta?"),
+        _inbound(channel["id"], 2, _message_without_faq_match(1)),
     )
     assert deferred.action == ProcessingAction.PROCESSING_DEFERRED
     assert len(provider.prompts) == 1
@@ -1656,6 +1690,9 @@ def test_local_channel_gateway_deduplicates_inbound_fixture(
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
     payload = _fixture("inbound_message.json")
     payload["channel_id"] = channel["id"]
+    # O texto da fixture é respondido pela FAQ sem modelo; aqui o objetivo é
+    # provar que a IA roda uma única vez apesar do evento duplicado.
+    payload["content"] = _message_without_faq_match()
     event = gateway.parse_simulated_event(payload)
 
     first = gateway.ingest_event(db_session, company, event)
@@ -1770,7 +1807,7 @@ def test_failure_after_inbound_is_recoverable_without_duplicate_message(
     client, db_session, monkeypatch
 ) -> None:
     _token, company, channel, _agent = _setup(client, db_session)
-    inbound = _inbound(channel["id"], 1, "Qual é o horário?")
+    inbound = _inbound(channel["id"], 1, _message_without_faq_match())
 
     def fail_once(*args, **kwargs):
         raise RuntimeError("falha interna simulada")

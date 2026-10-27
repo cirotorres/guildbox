@@ -173,7 +173,7 @@ def test_appointment_capability_v2_executes_offer_slots_action(monkeypatch) -> N
 
     assert result is not None
     assert result.kind == AgentTurnKind.APPOINTMENT_RESPONSE
-    assert "10/08/2026 às 15:00 com Ana" in result.answer
+    assert "10/08 às 15:00 com Ana" in result.answer
     assert updated["state"] == SchedulingAgentSessionState.OFFERING_SLOTS
     assert updated["memory"].offered_slots[0]["service_id"] == str(service_id)
     assert updated["memory"].offered_slots[0]["professional_name"] == "Ana"
@@ -706,8 +706,8 @@ def test_appointment_capability_v2_forces_offer_slots_when_memory_is_ready(
     )
 
     assert result is not None
-    assert "05/08/2026 às 15:00 com Rafael" in result.answer
-    assert "05/08/2026 às 08:00 com Ana" not in result.answer
+    assert "05/08 às 15:00 com Rafael" in result.answer
+    assert "05/08 às 08:00 com Ana" not in result.answer
     assert updated["state"] == SchedulingAgentSessionState.OFFERING_SLOTS
     assert updated["memory"].service_id == str(service_id)
     assert updated["memory"].service_name == "Combo corte e barba"
@@ -838,7 +838,7 @@ def test_appointment_capability_v2_offers_other_period_when_requested_period_has
 
     assert result is not None
     assert "Não encontrei horários à tarde" in result.answer
-    assert "05/08/2026 às 08:00 com Ana" in result.answer
+    assert "05/08 às 08:00 com Ana" in result.answer
     assert updated["state"] == SchedulingAgentSessionState.OFFERING_SLOTS
 
 

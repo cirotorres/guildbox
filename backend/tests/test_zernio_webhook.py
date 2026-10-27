@@ -24,6 +24,7 @@ from tests.test_conversation_pipeline import (
     FakeChatProvider,
     FakeDeliveryAdapter,
     _inbound,
+    _message_without_faq_match,
     _setup,
 )
 
@@ -119,6 +120,9 @@ def test_worker_processes_persisted_message_after_ack(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
     payload = _payload()
+    # O texto da fixture cai em `clarification_required` sem modelo; aqui o
+    # objetivo é provar que o modelo só roda no worker, depois do ACK.
+    payload["message"]["text"] = _message_without_faq_match()
     raw = _raw(payload)
 
     response = client.post(

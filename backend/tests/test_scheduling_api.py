@@ -296,6 +296,8 @@ def test_confirmed_appointment_blocks_same_professional_for_other_service(
             "professional_id": professional["id"],
             "starts_at": slot["starts_at"],
             "customer_name": "Cliente",
+            # Obrigatório no contrato (API.md, criação manual, passo 4).
+            "idempotency_key": "5d0c8f7e-2b1a-4c3d-9e8f-7a6b5c4d3e21",
         },
         headers=_auth(token),
     )
@@ -320,6 +322,7 @@ def test_confirmed_appointment_blocks_same_professional_for_other_service(
             "professional_id": professional["id"],
             "starts_at": slot["starts_at"],
             "customer_name": "Outro cliente",
+            "idempotency_key": "9e2a4b6c-8d0f-4a1b-b3c5-d7e9f1a2b4c6",
         },
         headers=_auth(token),
     )

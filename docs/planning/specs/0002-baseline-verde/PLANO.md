@@ -173,6 +173,49 @@ construídos antes da fixture também ficam cobertos.
   precisou do marcador `real_embedding_contract` além do próprio teste de
   isolamento.
 
+### T3 — causa real diferente da SPEC em parte do grupo "teste"
+
+A SPEC atribui os itens 2, 7–11, 25 e 26 à FAQ direta. A causa observada é
+outra: "Qual é o horário?", "Esse horário também vale na sexta?" e o texto
+da fixture Zernio ("Olá, gostaria de saber o horário.") contêm "horário",
+caem em `appointment_ambiguous` e são convertidos em
+`clarification_required`; o runtime responde a pergunta de esclarecimento
+sem chamar `run_for_agent`. Comportamento documentado
+(`TECNICO.md`, limiar 1.01 de `appointment_ambiguous`, commit `8032564`),
+portanto a decisão continua **teste**. Só os itens 5 e 6 ("…horário de
+atendimento?") e a fixture de `channel_events` (item 11) são FAQ direta.
+
+Aplicação:
+
+- helper `_message_without_faq_match()` com duas perguntas que casam a FAQ
+  de `_setup` só lexicalmente (0,583 e 0,536, abaixo de 0,70) e por isso
+  chegam ao modelo; o objetivo original (IA chamada, histórico no prompt,
+  sem duplicata, lease, reset de memória) continua asserido;
+- item 2: primeiro turno usa `FAQ_DIRECT_MESSAGE` (FAQ direta, sem modelo) e
+  o segundo chega ao modelo com o primeiro no histórico, preservando as
+  asserções originais de 1 prompt e 1 `AIUsageRecord`;
+- itens 11, 25 e 26: o texto do payload é trocado dentro do teste; as
+  fixtures compartilhadas não mudam;
+- item 1: modelo chamado uma vez, FAQ institucional como primeira fonte e
+  presente no prompt;
+- item 13: segundo turno espera a oferta agrupada;
+- item 16: além de "Posso confirmar", o rascunho termina em
+  `awaiting_confirmation` (antes `awaiting_slot`), consequência direta da
+  confirmação direta;
+- item 15: com a confirmação direta no 2º turno, o 3º ("Tem horário de
+  tarde?") mantém a proposta de 15:00 e o 4º ("Pode ser com a Ana") cai no
+  aviso de assunto paralelo, porque `resolver.extract_professional_name` só
+  procura o nome em `offered_slots`. A SPEC classifica o item como teste e
+  exclui mudança de produto fora da tabela; o teste reflete o comportamento
+  atual com `# TODO 0002: ver QUADRO` e a lacuna foi registrada na candidata
+  de agenda (QUADRO, ordem 2). O objetivo do teste (profissional + hora no
+  5º turno) continua verificado;
+- itens 17–19: só as linhas da lista de oferta passam para `dd/mm`; a
+  confirmação continua em `dd/mm/aaaa`;
+- item 20: `API.md` (criação manual, passo 4 e exemplo) trata
+  `idempotency_key` como obrigatório → teste; incluído também na segunda
+  requisição do mesmo teste (a de sobreposição), que daria 422 em vez de 409.
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |

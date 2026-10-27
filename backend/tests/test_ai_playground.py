@@ -221,7 +221,10 @@ def test_playground_uses_institutional_faq_for_company_overview(
     assert body["sources"][0]["kind"] == "faq"
     assert body["sources"][0]["title"] == "Quem é a Barbearia Vintage?"
     assert "cuidados masculinos" in body["answer"]
-    assert provider.prompts == []
+    # A FAQ institucional fica abaixo de 0,70 para "a respeito da empresa":
+    # o modelo é chamado com ela como primeira evidência (a 0005 torna isso o padrão).
+    assert len(provider.prompts) == 1
+    assert "Quem é a Barbearia Vintage?" in provider.prompts[0]
 
 
 def test_price_question_uses_catalog_context_instead_of_direct_institutional_faq(
