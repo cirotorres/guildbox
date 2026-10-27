@@ -1,6 +1,5 @@
 """Orquestra uma resposta do Agent sem conhecer entrega por canal."""
 
-import re
 from dataclasses import replace
 from decimal import Decimal
 
@@ -13,8 +12,9 @@ from app.agent_runtime.capabilities import (
     AgentTurnKind,
     AgentTurnResult,
 )
+from app.agent_runtime.guardrails import is_explicit_human_request
 from app.agent_runtime.intent_classifier import classify_intent
-from app.agent_runtime.intents import HUMAN_PATTERNS, AgentIntent, normalize_message
+from app.agent_runtime.intents import AgentIntent
 from app.agent_runtime.planner import (
     PlannerDecision,
     PlannerInput,
@@ -335,12 +335,6 @@ def _run_ai_turn(
         usage_record_id=ai_result.usage_record_id,
         ai_called=True,
     )
-
-
-def is_explicit_human_request(message: str) -> bool:
-    """Guardrail pré-planner: pedido explícito de pessoa (`HUMAN_PATTERNS`)."""
-    normalized = normalize_message(message)
-    return any(re.search(pattern, normalized) for pattern in HUMAN_PATTERNS)
 
 
 def planner_history(history: list[dict[str, str]]) -> list[ChatMessage]:

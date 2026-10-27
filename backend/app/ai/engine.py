@@ -43,19 +43,130 @@ def run_playground(
     if agent is None:
         raise NotFoundError("Funcionário Virtual não encontrado.")
 
-    result = run_for_agent(
-        db,
-        company,
-        agent,
-        message,
-        history=[],
-        usage_origin=AIUsageOrigin.PLAYGROUND,
-    )
+    if get_settings().agent_router == "llm":
+        result = _run_playground_with_planner(db, company, agent, message)
+    else:
+        result = run_for_agent(
+            db,
+            company,
+            agent,
+            message,
+            history=[],
+            usage_origin=AIUsageOrigin.PLAYGROUND,
+        )
     return PlaygroundResponse(
         answer=result.answer,
         needs_human=result.needs_human,
         sources=result.sources,
         warnings=result.warnings,
+    )
+
+
+def _run_playground_with_planner(
+    db: Session, company: Company, agent: Agent, message: str
+) -> AIEngineResult:
+    """Playground com AGENT_ROUTER=llm: mesma decisão de rota, sem conversa nem reserva.
+
+    Sem histórico nem estado (o Playground é efêmero). A rota `scheduling`
+    não abre agenda aqui: responde com o guardrail de agenda.
+    """
+    from decimal import Decimal
+
+    from app.agent_runtime import planner, replies
+    from app.agent_runtime.guardrails import is_explicit_human_request
+    from app.agent_runtime.planner import PlannerRoute
+
+    if is_explicit_human_request(message):
+        return _fixed_result(replies.HUMAN_HANDOFF_MESSAGE, ["human_requested"], needs_human=True)
+    profile = db.get(CompanyProfile, company.id)
+    outcome = planner.plan_turn(
+        planner.PlannerInput(
+            message=message,
+            history=[],
+            state=planner.PlannerState(False, None, None),
+            business_name=(profile.public_name if profile is not None else None)
+            or company.name,
+            catalog_hint=catalog_lookup.catalog_terms(db, company, agent),
+            appointments_enabled=agent.appointments_enabled,
+        ),
+        usage_context=planner.PlannerUsageContext(
+            db=db, company_id=company.id, agent_id=agent.id
+        ),
+    )
+    decision = outcome.decision
+    if decision is None:
+        result = run_for_agent(
+            db, company, agent, message, history=[], usage_origin=AIUsageOrigin.PLAYGROUND
+        )
+        return result.model_copy(
+            update={
+                "warnings": [
+                    *result.warnings,
+                    "router_source:fallback",
+                    f"router_fallback:{outcome.error_code}",
+                ]
+            }
+        )
+
+    route_warnings = [f"router:{decision.route.value}", "router_source:llm"]
+    signal = decision.scheduling_signal
+    if decision.route in (PlannerRoute.HUMAN, PlannerRoute.HUMAN_OFFER_REPLY):
+        result = _fixed_result(replies.HUMAN_HANDOFF_MESSAGE, ["human_requested"], True)
+    elif decision.route == PlannerRoute.SOCIAL:
+        result = _fixed_result(replies.social_reply(decision.social_kind or "greeting", agent))
+    elif decision.route == PlannerRoute.CLARIFY:
+        result = _fixed_result(replies.CLARIFICATION_MESSAGE, ["intent_clarification_required"])
+    elif decision.route == PlannerRoute.SCHEDULING and (
+        signal is None or signal.operation != "info"
+    ):
+        result = (
+            _fixed_result(
+                scheduling_policy.APPOINTMENT_AI_GUARDRAIL_MESSAGE, ["appointment_guardrail"]
+            )
+            if agent.appointments_enabled
+            else _fixed_result(
+                scheduling_policy.APPOINTMENT_DISABLED_MESSAGE, ["appointment_disabled"], True
+            )
+        )
+    else:
+        payload = decision.catalog_query if decision.route == PlannerRoute.CATALOG else None
+        catalog_query = None
+        if decision.route == PlannerRoute.CATALOG:
+            catalog_query = catalog_lookup.CatalogLookupQuery(
+                text=payload.text if payload else None,
+                kind=payload.kind if payload else None,
+                category=payload.category if payload else None,
+                max_price=(
+                    Decimal(str(payload.max_price))
+                    if payload and payload.max_price is not None
+                    else None
+                ),
+                min_price=(
+                    Decimal(str(payload.min_price))
+                    if payload and payload.min_price is not None
+                    else None
+                ),
+                sort=(payload.sort if payload and payload.sort else "relevance"),
+            )
+        result = run_for_agent(
+            db,
+            company,
+            agent,
+            message,
+            history=[],
+            usage_origin=AIUsageOrigin.PLAYGROUND,
+            retrieval_query=decision.retrieval_query,
+            catalog_query=catalog_query,
+            planner_routed=True,
+        )
+    return result.model_copy(update={"warnings": [*result.warnings, *route_warnings]})
+
+
+def _fixed_result(
+    answer: str, warnings: list[str] | None = None, needs_human: bool = False
+) -> AIEngineResult:
+    return AIEngineResult(
+        answer=answer, needs_human=needs_human, sources=[], warnings=warnings or []
     )
 
 

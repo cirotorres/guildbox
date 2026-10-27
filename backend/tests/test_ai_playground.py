@@ -861,3 +861,64 @@ def test_engine_uses_planner_queries_when_provided(client, db_session, monkeypat
     assert catalog_part.index("Barba completa") < catalog_part.index("Combo corte e barba")
     assert provider.calls[0][-1].content.endswith("MENSAGEM DO CLIENTE:\noi, e o mais barato?")
     assert result.answer == "A barba completa é a mais em conta."
+
+
+def test_playground_routes_through_planner_in_llm_mode(client, monkeypatch) -> None:
+    import json as _json
+
+    from app.agent_runtime import planner as planner_module
+    from app.core.config import get_settings
+
+    token = _signup(client)["access_token"]
+    base, agent = _base_agent(client, token)
+    client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/faqs",
+        json={"question": "Qual o horário?", "answer": "Das 8h às 18h."},
+        headers=_auth(token),
+    )
+    decisions = {
+        "fala aí": {"route": "social", "confidence": 0.9, "social_kind": "greeting"},
+        "e que horas vocês abrem?": {"route": "answer", "confidence": 0.9,
+                                     "retrieval_query": "qual o horário"},
+        "bora marcar pra amanhã": {"route": "scheduling", "confidence": 0.9,
+                                   "scheduling_signal": {"operation": "create"}},
+    }
+
+    class Router:
+        def chat(self, messages, *, response_format=None):
+            return AICompletion(
+                content=_json.dumps(decisions.get(messages[-1].content)),
+                provider="fake", model="router", usage=AICompletionUsage(),
+            )
+
+    monkeypatch.setattr(get_settings(), "agent_router", "llm")
+    monkeypatch.setattr(planner_module, "build_router_provider", lambda _s: Router())
+    provider = FakeChatProvider("Abrimos às 8h.")
+    monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+
+    def ask(message: str) -> dict:
+        response = client.post(
+            f"/api/v1/ai/agents/{agent['id']}/playground",
+            json={"message": message},
+            headers=_auth(token),
+        )
+        assert response.status_code == 200
+        return response.json()
+
+    social = ask("fala aí")
+    answer = ask("e que horas vocês abrem?")
+    scheduling = ask("bora marcar pra amanhã")
+    fallback = ask("mensagem que o planner não sabe")
+    human = ask("quero falar com atendente")
+
+    assert social["answer"].startswith("Olá! Tudo bem? Eu sou Vendedor.")
+    assert social["warnings"] == ["router:social", "router_source:llm"]
+    assert answer["answer"] == "Abrimos às 8h."
+    assert answer["warnings"] == ["router:answer", "router_source:llm"]
+    assert "Das 8h às 18h." in provider.calls[0][-1].content
+    assert scheduling["needs_human"] is True
+    assert scheduling["warnings"][0] == "appointment_disabled"
+    assert "router_fallback:schema_violation" in fallback["warnings"]
+    assert human["needs_human"] is True and human["warnings"] == ["human_requested"]
+    # Só a rota answer chega ao modelo; o fallback sem evidência oferece humano.
+    assert len(provider.calls) == 1
