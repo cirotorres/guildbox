@@ -363,8 +363,8 @@ class ServiceOut(CatalogOutBase):
 
 
 class KnowledgeOnboardingRunCreate(BaseModel):
-    template_code: str = Field(default="default_business_v1", min_length=1, max_length=100)
-    template_version: int = Field(default=1, ge=1)
+    template_code: str = Field(default="default_business_v2", min_length=1, max_length=100)
+    template_version: int = Field(default=2, ge=1)
     answers: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -444,6 +444,8 @@ class KnowledgeOnboardingPublishOut(BaseModel):
     updated: int
     skipped: int
     target_ids: list[uuid.UUID]
+    # Respostas de comportamento ficam no run; quem aplica é o formulário do Agent.
+    agent_behavior_pending: bool = False
 
 
 class KnowledgeStructuredIndexOut(BaseModel):

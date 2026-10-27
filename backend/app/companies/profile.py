@@ -84,6 +84,14 @@ def update_profile(db: Session, company: Company, data: Any) -> CompanyProfile:
     return _apply(db, company, data.model_dump())
 
 
+def merge_profile(db: Session, company: Company, values: dict[str, Any]) -> CompanyProfile:
+    """Preenche o Perfil sem apagar o que já existe (publicação do onboarding).
+
+    Campo ausente, nulo, vazio ou lista vazia não sobrescreve o valor atual.
+    """
+    return _apply(db, company, values, merge=True)
+
+
 def profile_completion(profile: Any) -> int:
     """Pontuação de 0 a 100 pelos pesos da spec 0003 §1."""
     return sum(
@@ -117,11 +125,15 @@ def strip_excluded_fields(text: str, excluded_fields: list[str] | tuple[str, ...
     return "\n".join(line for line in text.splitlines() if not line.startswith(prefixes))
 
 
-def _apply(db: Session, company: Company, values: dict[str, Any]) -> CompanyProfile:
+def _apply(
+    db: Session, company: Company, values: dict[str, Any], *, merge: bool = False
+) -> CompanyProfile:
     profile = get_or_create_profile(db, company)
     changed = False
     for field in PROFILE_FIELDS:
         new_value = _normalized(field, values.get(field))
+        if merge and not _is_filled(new_value):
+            continue
         if getattr(profile, field) != new_value:
             setattr(profile, field, new_value)
             changed = True

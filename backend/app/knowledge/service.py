@@ -1,6 +1,8 @@
 """Regras das Bases de Conhecimento e associações publicadas dos Agents."""
 
 import uuid
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -11,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.agents import repository as agent_repository
 from app.agents.models import Agent
+from app.companies import profile as company_profile
 from app.companies.models import Company
 from app.core.exceptions import DomainError, NotFoundError
 from app.knowledge import repository
@@ -33,7 +36,11 @@ from app.knowledge.models import (
     ServiceDetails,
     StructuredKnowledgeIndexStatus,
 )
-from app.knowledge.onboarding import build_onboarding_preview
+from app.knowledge.onboarding import (
+    DEFAULT_TEMPLATE_CODE,
+    DEFAULT_TEMPLATE_VERSION,
+    build_onboarding_preview,
+)
 from app.knowledge.onboarding_templates import (
     OnboardingTemplateDefinition,
     OnboardingTemplateNotFoundError,
@@ -80,6 +87,10 @@ class KnowledgeOnboardingConflictError(DomainError):
 
 class KnowledgeOnboardingTemplateNotFoundError(NotFoundError):
     pass
+
+
+class OutdatedOnboardingTemplateError(DomainError):
+    status_code = 422
 
 
 def _get_owned(
@@ -846,9 +857,16 @@ def create_onboarding_run(
 ) -> KnowledgeOnboardingRunOut:
     knowledge_base = _get_owned(db, company, knowledge_base_id)
     _require_active_base(knowledge_base)
+    # Explícito e antes de carregar o template: v1 continua legível, mas não
+    # gera novas execuções.
+    if (data.template_code, data.template_version) != (
+        DEFAULT_TEMPLATE_CODE,
+        DEFAULT_TEMPLATE_VERSION,
+    ):
+        raise OutdatedOnboardingTemplateError(
+            f"Template de onboarding desatualizado. Use {DEFAULT_TEMPLATE_CODE}."
+        )
     template = _onboarding_template(data.template_code)
-    if template.version != data.template_version:
-        raise NotFoundError("Versão do template de onboarding não encontrada.")
     preview = build_onboarding_preview(data.answers, template)
     run = KnowledgeOnboardingRun(
         company_id=company.id,
@@ -1099,40 +1117,32 @@ def _find_catalog_id_by_name(
     return db.scalar(stmt)
 
 
-def publish_onboarding_run(
+@dataclass
+class _PublishTally:
+    created: int = 0
+    updated: int = 0
+    target_ids: list[uuid.UUID] = dataclass_field(default_factory=list)
+
+    def record(self, target_id: uuid.UUID, action: KnowledgeOnboardingPublicationAction) -> None:
+        self.target_ids.append(target_id)
+        if action == KnowledgeOnboardingPublicationAction.CREATED:
+            self.created += 1
+        else:
+            self.updated += 1
+
+
+def _publish_policies(
     db: Session,
     company: Company,
-    knowledge_base_id: uuid.UUID,
-    run_id: uuid.UUID,
-) -> KnowledgeOnboardingPublishOut:
-    _get_owned(db, company, knowledge_base_id, for_update=True)
-    run = _get_onboarding_run(
-        db,
-        company,
-        knowledge_base_id,
-        run_id,
-        for_update=True,
-    )
-    if run.status == KnowledgeOnboardingRunStatus.PUBLISHED:
-        raise KnowledgeOnboardingConflictError("Este onboarding já foi publicado.")
-
-    preview = build_onboarding_preview(run.answers, _onboarding_template(run.template_code))
-    run.generated_preview = preview.model_dump(mode="json")
-    run.completion_score = preview.completion_score
-    db.add(run)
-    db.commit()
-    db.refresh(run)
-
-    created = 0
-    updated = 0
-    skipped = 0
-    target_ids: list[uuid.UUID] = []
-
+    run: KnowledgeOnboardingRun,
+    preview: KnowledgeOnboardingPreviewOut,
+    tally: _PublishTally,
+) -> None:
     for policy in preview.policies:
         publication = _latest_publication_for_source(
             db,
             company,
-            knowledge_base_id,
+            run.knowledge_base_id,
             policy.source_code,
             KnowledgeOnboardingPublicationTargetKind.POLICY,
         )
@@ -1149,21 +1159,15 @@ def publish_onboarding_run(
                 ),
             )
             action = KnowledgeOnboardingPublicationAction.UPDATED
-            updated += 1
         else:
             output = create_policy(
                 db,
                 company,
-                knowledge_base_id,
-                PolicyCreate(
-                    title=policy.title,
-                    content=policy.content,
-                    category=policy.category,
-                ),
+                run.knowledge_base_id,
+                PolicyCreate(title=policy.title, content=policy.content, category=policy.category),
             )
             action = KnowledgeOnboardingPublicationAction.CREATED
-            created += 1
-        target_ids.append(output.id)
+        tally.record(output.id, action)
         _record_publication(
             db,
             company,
@@ -1174,11 +1178,19 @@ def publish_onboarding_run(
             action=action,
         )
 
+
+def _publish_faqs(
+    db: Session,
+    company: Company,
+    run: KnowledgeOnboardingRun,
+    preview: KnowledgeOnboardingPreviewOut,
+    tally: _PublishTally,
+) -> None:
     for faq in preview.faqs:
         publication = _latest_publication_for_source(
             db,
             company,
-            knowledge_base_id,
+            run.knowledge_base_id,
             faq.source_code,
             KnowledgeOnboardingPublicationTargetKind.FAQ,
         )
@@ -1187,24 +1199,18 @@ def publish_onboarding_run(
                 db,
                 company,
                 publication.target_id,
-                FAQUpdate(
-                    question=faq.question,
-                    answer=faq.answer,
-                    status=KnowledgeStatus.ACTIVE,
-                ),
+                FAQUpdate(question=faq.question, answer=faq.answer, status=KnowledgeStatus.ACTIVE),
             )
             action = KnowledgeOnboardingPublicationAction.UPDATED
-            updated += 1
         else:
             output = create_faq(
                 db,
                 company,
-                knowledge_base_id,
+                run.knowledge_base_id,
                 FAQCreate(question=faq.question, answer=faq.answer),
             )
             action = KnowledgeOnboardingPublicationAction.CREATED
-            created += 1
-        target_ids.append(output.id)
+        tally.record(output.id, action)
         _record_publication(
             db,
             company,
@@ -1215,48 +1221,38 @@ def publish_onboarding_run(
             action=action,
         )
 
+
+def _publish_catalog(
+    db: Session,
+    company: Company,
+    run: KnowledgeOnboardingRun,
+    preview: KnowledgeOnboardingPreviewOut,
+    tally: _PublishTally,
+) -> None:
     for item in [*preview.products, *preview.services]:
+        is_product = item.kind == "product"
         target_kind = (
             KnowledgeOnboardingPublicationTargetKind.PRODUCT
-            if item.kind == "product"
+            if is_product
             else KnowledgeOnboardingPublicationTargetKind.SERVICE
         )
-        target_id = _find_catalog_id_by_name(db, company, knowledge_base_id, item)
+        target_id = _find_catalog_id_by_name(db, company, run.knowledge_base_id, item)
         if target_id:
-            if item.kind == "product":
-                output = update_product(
-                    db,
-                    company,
-                    target_id,
-                    _catalog_update_schema(item),  # type: ignore[arg-type]
-                )
-            else:
-                output = update_service(
-                    db,
-                    company,
-                    target_id,
-                    _catalog_update_schema(item),  # type: ignore[arg-type]
-                )
+            update_item = update_product if is_product else update_service
+            output = update_item(
+                db, company, target_id, _catalog_update_schema(item)  # type: ignore[arg-type]
+            )
             action = KnowledgeOnboardingPublicationAction.UPDATED
-            updated += 1
         else:
-            if item.kind == "product":
-                output = create_product(
-                    db,
-                    company,
-                    knowledge_base_id,
-                    _catalog_create_schema(item),  # type: ignore[arg-type]
-                )
-            else:
-                output = create_service(
-                    db,
-                    company,
-                    knowledge_base_id,
-                    _catalog_create_schema(item),  # type: ignore[arg-type]
-                )
+            create_item = create_product if is_product else create_service
+            output = create_item(
+                db,
+                company,
+                run.knowledge_base_id,
+                _catalog_create_schema(item),  # type: ignore[arg-type]
+            )
             action = KnowledgeOnboardingPublicationAction.CREATED
-            created += 1
-        target_ids.append(output.id)
+        tally.record(output.id, action)
         _record_publication(
             db,
             company,
@@ -1267,7 +1263,45 @@ def publish_onboarding_run(
             action=action,
         )
 
-    skipped += len(preview.skipped)
+
+def publish_onboarding_run(
+    db: Session,
+    company: Company,
+    knowledge_base_id: uuid.UUID,
+    run_id: uuid.UUID,
+) -> KnowledgeOnboardingPublishOut:
+    _get_owned(db, company, knowledge_base_id, for_update=True)
+    run = _get_onboarding_run(
+        db,
+        company,
+        knowledge_base_id,
+        run_id,
+        for_update=True,
+    )
+    if run.status == KnowledgeOnboardingRunStatus.PUBLISHED:
+        raise KnowledgeOnboardingConflictError("Este onboarding já foi publicado.")
+    if (run.template_code, run.template_version) != (
+        DEFAULT_TEMPLATE_CODE,
+        DEFAULT_TEMPLATE_VERSION,
+    ):
+        raise KnowledgeOnboardingConflictError("Template desatualizado. Crie uma nova revisão.")
+
+    preview = build_onboarding_preview(run.answers, _onboarding_template(run.template_code))
+    run.generated_preview = preview.model_dump(mode="json")
+    run.completion_score = preview.completion_score
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    # O Perfil é da Company: vale mesmo quando a Base do run não é a principal.
+    company_profile.merge_profile(db, company, preview.company_profile)
+    ensure_primary_base(db, company)
+
+    tally = _PublishTally()
+    _publish_policies(db, company, run, preview, tally)
+    _publish_faqs(db, company, run, preview, tally)
+    _publish_catalog(db, company, run, preview, tally)
+
     run.status = KnowledgeOnboardingRunStatus.PUBLISHED
     run.published_at = datetime.now(UTC)
     db.add(run)
@@ -1275,10 +1309,11 @@ def publish_onboarding_run(
     db.refresh(run)
     return KnowledgeOnboardingPublishOut(
         run=KnowledgeOnboardingRunOut.model_validate(run),
-        created=created,
-        updated=updated,
-        skipped=skipped,
-        target_ids=target_ids,
+        created=tally.created,
+        updated=tally.updated,
+        skipped=len(preview.skipped),
+        target_ids=tally.target_ids,
+        agent_behavior_pending=bool(preview.agent_behavior),
     )
 
 
