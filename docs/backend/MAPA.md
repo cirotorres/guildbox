@@ -38,7 +38,7 @@ backend/
 │   └── intent_cases_50.json    50 frases versionadas para regressão de intenção
 ├── migrations/
 │   ├── env.py                  importa todos os models; URL = settings.database_url
-│   └── versions/               36 revisões lineares; head 68a3dc740060
+│   └── versions/               37 revisões lineares; head 298487d00b28
 ├── scripts/                    utilitários de operação local (sem HTTP/auth)
 ├── tests/                      pytest contra PostgreSQL real (DATABASE_URL_TEST)
 │   └── fixtures/               payloads Zernio e eventos de canal
@@ -72,6 +72,7 @@ backend/
     │       ├── zernio_delivery.py     cliente httpx: envio de DM
     │       └── instagram.py    stub sem implementação (código morto)
     ├── agents/                 Funcionário Virtual: CRUD, ativação, change requests
+    │   └── suggestions.py      sugestões determinísticas a partir do Perfil
     │   └── availability.py     is_available(agent, at) pelo weekly_schedule
     ├── agent_runtime/          turno do Agent: intenção → capabilities → IA
     │   ├── runtime.py          run_agent_turn
@@ -198,6 +199,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 |---|---|---|---|
 | POST | `/agents` | Owner | `create_agent` (201) |
 | GET | `/agents?channel_id=` | autenticado | `list_agents` |
+| GET | `/agents/suggestions` | autenticado | `get_agent_suggestions` (antes de `/{agent_id}`) |
 | GET | `/agents/change-requests?request_status=&agent_id=` | autenticado (Operator vê só as suas) | `list_change_requests` |
 | GET | `/agents/change-requests/{request_id}` | autenticado | `get_change_request` |
 | POST | `/agents/{agent_id}/change-requests` | Operator | `create_change_request` (201) |
@@ -221,12 +223,13 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | GET | `/knowledge/bases?include_archived=` | autenticado | `list_knowledge_bases` |
 | GET | `/knowledge/bases/{knowledge_base_id}` | autenticado | `get_knowledge_base` |
 | PATCH | `/knowledge/bases/{knowledge_base_id}` | Owner | `update_knowledge_base` (inclui `is_primary: true`) |
-| POST | `/knowledge/bases/{id}/onboarding-runs` | Owner | `create_knowledge_onboarding_run` (201) |
-| GET | `/knowledge/bases/{id}/onboarding-runs` | autenticado | `list_knowledge_onboarding_runs` |
-| GET | `/knowledge/bases/{id}/onboarding-runs/{run_id}` | autenticado | `get_knowledge_onboarding_run` |
-| PATCH | `/knowledge/bases/{id}/onboarding-runs/{run_id}` | Owner | `update_knowledge_onboarding_run` |
-| POST | `/knowledge/bases/{id}/onboarding-runs/{run_id}/preview` | Owner | `preview_knowledge_onboarding_run` |
-| POST | `/knowledge/bases/{id}/onboarding-runs/{run_id}/publish` | Owner | `publish_knowledge_onboarding_run` |
+| POST | `/knowledge/onboarding-runs` | Owner | `create_knowledge_onboarding_run` (201; 409 com `draft_run_id`) |
+| GET | `/knowledge/onboarding-runs` | autenticado | `list_knowledge_onboarding_runs` |
+| GET | `/knowledge/onboarding-runs/{run_id}` | autenticado | `get_knowledge_onboarding_run` |
+| PATCH | `/knowledge/onboarding-runs/{run_id}` | Owner | `update_knowledge_onboarding_run` |
+| POST | `/knowledge/onboarding-runs/{run_id}/preview` | Owner | `preview_knowledge_onboarding_run` |
+| POST | `/knowledge/onboarding-runs/{run_id}/revisions` | Owner | `create_knowledge_onboarding_revision` (201) |
+| POST | `/knowledge/onboarding-runs/{run_id}/publish` | Owner | `publish_knowledge_onboarding_run` (Base principal) |
 | POST | `/knowledge/bases/{id}/structured-index` | Owner | `index_structured_knowledge_base` (síncrono) |
 | POST | `/knowledge/bases/{id}/policies` | Owner | `create_policy` (201) |
 | GET | `/knowledge/bases/{id}/policies?include_archived=` | autenticado | `list_policies` |
@@ -425,7 +428,7 @@ antes de cada teste (exceto marker `no_db`).
 | `test_zernio_webhook.py` | HMAC, replay, limite de corpo, ciclo de conta, worker pós-ACK |
 | `test_zernio_adapter.py` | parsing de payloads, dedupe, tenant por conta vinculada |
 | `test_zernio_delivery.py` | payload de envio e classificação de falhas |
-| `test_agents.py` | CRUD, ativação única por canal, troca de canal, permissões |
+| `test_agents.py` | CRUD, ativação única por canal, troca de canal, permissões, comportamento, Base principal padrão, `apply_onboarding_run_id` |
 | `test_agent_change_requests.py` | propostas Operator → Owner, staleness, uma pendente por Agent |
 | `test_agent_intent_classifier.py` | roteador determinístico, embeddings, LLM pequeno, fallbacks |
 | `test_intent_evaluation_cases.py` | os 50 casos versionados continuam passando |
@@ -436,7 +439,10 @@ antes de cada teste (exceto marker `no_db`).
 | `test_structured_knowledge.py` | políticas e FAQ, `content_version`, validações, Perfil no índice e no retrieval |
 | `test_knowledge_policies.py` | CRUD de políticas, ordenação, isolamento, rotas `/rules` removidas |
 | `test_company_profile.py` | Perfil da Empresa: leitura, PUT, completude, isolamento |
-| `test_knowledge_onboarding_api.py` | publicação v2 por destino, merge do Perfil, v1 bloqueado |
+| `test_knowledge_onboarding_api.py` | runs da Company, rascunho único, revisões, publicação na Base principal, merge do Perfil, v1 bloqueado |
+| `test_agent_suggestions.py` | sugestões a partir do Perfil |
+| `test_schema_0004.py` | colunas e índice de rascunho único |
+| `test_migration_0004.py` | rascunhos legados arquivados antes do índice (marker `migration`) |
 | `test_schema_0003.py` | schema aditivo da 0003 |
 | `test_migration_0003.py` | migração de dados pré-A → A → B → head (marker `migration`) |
 | `test_seed_scripts.py` | seed da barbearia com Perfil e políticas |

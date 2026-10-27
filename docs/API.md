@@ -245,7 +245,8 @@ específico do WhatsApp.
 | Método e endpoint | Permissão | Uso na interface |
 |---|---|---|
 | `GET /agents?channel_id=` | autenticado | lista geral ou por canal |
-| `POST /agents` | Owner | cria Agent pausado |
+| `GET /agents/suggestions` | autenticado | sugestões de nome, objetivo, personalidade e identificação a partir do Perfil |
+| `POST /agents` | Owner | cria Agent pausado (associado à Base principal por padrão) |
 | `GET /agents/{agent_id}` | autenticado | detalhe/configuração |
 | `PATCH /agents/{agent_id}` | Owner | publica alterações diretamente |
 | `DELETE /agents/{agent_id}` | Owner | remove |
@@ -291,6 +292,22 @@ Comportamento e refinamento (todos opcionais, também aceitos em `PATCH` e em
 - `profile_extra_context`: texto dizível que só este Agent conhece, até 1500;
 - `profile_excluded_fields`: campos do Perfil que este Agent não usa; só
   nomes de campos do Perfil (§4), valor desconhecido responde 422.
+
+Criação e onboarding (spec 0004):
+
+- `knowledge_base_ids` (só em `POST`, não persistido no Agent): omitido ou
+  nulo associa a Base principal, criando "Conhecimento principal" se a
+  Company não tiver Base; lista explícita é respeitada (inclusive `[]`); Base
+  de outra Company responde 404.
+- `apply_onboarding_run_id` (em `POST` e `PATCH`, não persistido): id do run
+  de onboarding publicado cujas respostas de comportamento o formulário
+  aplicou. O backend marca `agent_behavior_applied_at` no run e
+  `agent_behavior_pending` passa a `false`. Sem o campo a pendência não muda;
+  run de outra Company responde 404 (sem criar o Agent); run não publicado,
+  409. Não é aceito em change requests.
+- `GET /agents/suggestions` responde `{available, objective, personality,
+  disclosure, name_examples}` gerados por templates fixos a partir do Perfil,
+  sem modelo de IA; Perfil vazio responde `available=false`.
 
 Agenda `{}` significa disponível 24/7. Para um dia explicitamente fechado, use
 esse dia com lista vazia. `automatic_reply` exige `outside_hours_message`.
@@ -393,12 +410,28 @@ antes da publicação.
 |---|---|---|
 | `GET /knowledge/onboarding-templates` | autenticado | lista templates editáveis disponíveis |
 | `GET /knowledge/onboarding-templates/{template_code}` | autenticado | retorna seções (`scope`), perguntas, tipos e `target` de cada pergunta |
-| `POST /knowledge/bases/{base_id}/onboarding-runs` | Owner | cria rascunho; só `default_business_v2`/versão 2 (padrão), outro valor responde 422 |
-| `GET /knowledge/bases/{base_id}/onboarding-runs` | autenticado | lista execuções de onboarding da base |
-| `GET /knowledge/bases/{base_id}/onboarding-runs/{run_id}` | autenticado | consulta rascunho, preview e estado |
-| `PATCH /knowledge/bases/{base_id}/onboarding-runs/{run_id}` | Owner | substitui respostas e recalcula preview |
-| `POST /knowledge/bases/{base_id}/onboarding-runs/{run_id}/preview` | Owner | recalcula preview sem publicar |
-| `POST /knowledge/bases/{base_id}/onboarding-runs/{run_id}/publish` | Owner | grava o Perfil da Empresa e cria/atualiza Políticas, FAQ, Produtos e Serviços |
+| `POST /knowledge/onboarding-runs` | Owner | cria o rascunho da Company; só `default_business_v2`/versão 2 (padrão), outro valor responde 422 |
+| `GET /knowledge/onboarding-runs` | autenticado | lista runs da Company (inclui os antigos, com `knowledge_base_id`) |
+| `GET /knowledge/onboarding-runs/{run_id}` | autenticado | consulta rascunho, preview e estado |
+| `PATCH /knowledge/onboarding-runs/{run_id}` | Owner | substitui respostas e recalcula preview |
+| `POST /knowledge/onboarding-runs/{run_id}/preview` | Owner | recalcula preview sem publicar |
+| `POST /knowledge/onboarding-runs/{run_id}/publish` | Owner | grava o Perfil e publica Políticas, FAQ, Produtos e Serviços na Base principal |
+| `POST /knowledge/onboarding-runs/{run_id}/revisions` | Owner | cria novo rascunho a partir de um run publicado |
+
+Desde a spec 0004 o onboarding pertence à Company, não a uma Base. As rotas
+`/knowledge/bases/{id}/onboarding-runs*` foram removidas (404).
+
+- Há no máximo **um rascunho por Company** (`draft` ou `ready_to_publish`).
+  `POST` com rascunho aberto responde 409 com
+  `{"detail": {"message": "...", "draft_run_id": "<uuid>"}}`.
+- `KnowledgeOnboardingRunOut` traz `knowledge_base_id` (nulo nos runs da
+  Company), `published_base_id` (onde foi publicado) e
+  `agent_behavior_pending` (publicado com respostas de comportamento ainda não
+  aplicadas a um Agent).
+- Publicar usa a Base principal (criada se faltar). Um rascunho legado que
+  ainda tenha `knowledge_base_id` publica nessa Base.
+- `POST /revisions` em run não publicado responde 409; as respostas são
+  copiadas (códigos que o template atual não conhece são descartados).
 
 Publicar onboarding também altera o conteúdo estruturado da Base e deixa
 `structured_index_status=pending` até uma nova indexação.
@@ -483,7 +516,7 @@ Na publicação:
   (uma nova revisão atualiza em vez de duplicar);
 - `agent_behavior` não é aplicado a nenhum Agent: o run guarda as respostas e
   o retorno traz `agent_behavior_pending: true`; quem aplica é o formulário do
-  Agent (`PATCH /agents/{id}`);
+  Agent, que envia `apply_onboarding_run_id` (§6);
 - publicar um rascunho v1 responde 409 "Template desatualizado. Crie uma nova
   revisão.";
 - uma execução publicada não pode ser republicada; crie nova execução para
@@ -491,8 +524,13 @@ Na publicação:
 
 Estado da UI atual:
 
-- existe aba `Onboarding` dentro do detalhe da Base de Conhecimento;
-- a tela lê o template por API, salva rascunho, gera preview e publica;
+- o onboarding da empresa fica em `/app/conhecimento/onboarding` ("Contar
+  sobre a empresa"), uma seção por passo, rascunho salvo a cada troca de
+  passo e Revisão com o preview; publicar leva à Base principal;
+- na Base principal, a aba `Onboarding` é só um cartão com o link;
+- o comportamento é respondido na etapa 2 do formulário do Funcionário, com as
+  mesmas perguntas (`scope=agent`), sugestões do Perfil e pré-preenchimento
+  pelo run publicado pendente;
 - campos `services`, `products` e `faqs` usam componentes repetíveis na UI,
   embora sejam enviados como listas no mesmo payload da API;
 - a UI bloqueia salvar, gerar preview e publicar enquanto existirem campos

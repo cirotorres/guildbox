@@ -954,7 +954,32 @@ Funcionário Virtual.
 Pendências visuais pós-K4.4:
 
 - mostrar diff entre preview e conteúdo já existente;
-- melhorar preview para edição item a item antes de publicar.
+- melhorar preview para edição item a item antes de publicar (K4 item 10,
+  candidata futura no QUADRO).
+
+### K4.5 implementado — onboarding dividido (spec 0004)
+
+O onboarding saiu da aba de uma Base e virou dois fluxos com o mesmo motor de
+template, run, preview e publicação:
+
+- **Onboarding da Empresa** (`/app/conhecimento/onboarding`, "Contar sobre a
+  empresa"): seções `scope=company`, uma por passo, com indicador de
+  progresso, rascunho salvo por `PATCH` a cada troca de passo e Revisão com o
+  preview (Perfil campo a campo com "vazio" destacado, Políticas, FAQ,
+  Catálogo, lacunas e faixa de completude). Publicar grava o Perfil e publica
+  na Base principal, criada se faltar.
+- **Onboarding do Funcionário**: o formulário do Agent tem três etapas
+  (Identidade, Comportamento, Conhecimento e agenda). A etapa 2 usa as
+  perguntas `scope=agent` do mesmo template e grava direto nos campos do
+  Agent. Há sugestões determinísticas a partir do Perfil
+  (`GET /agents/suggestions`) e, se o último run publicado tiver
+  comportamento pendente, a etapa 2 abre pré-preenchida e o salvamento envia
+  `apply_onboarding_run_id`.
+- Runs são da Company (`/knowledge/onboarding-runs*`), com um rascunho por
+  Company e revisão pelo backend (`/revisions`). O painel antigo dentro da
+  Base foi removido.
+- Todo Agent nasce associado à Base principal quando o formulário não escolhe
+  Bases.
 
 ### Fase K5 — Indexação semântica de fontes estruturadas
 
@@ -971,9 +996,10 @@ Pendências visuais pós-K4.4:
 
 ### Fase K4 — Interface de onboarding
 
-- criar tela guiada na área de Conhecimento;
-- mostrar completude da base;
-- sugerir lacunas antes de ativar o Agent em canal real.
+- criar tela guiada na área de Conhecimento; **concluído (K4.5, spec 0004)**
+- mostrar completude da base; **concluído na Revisão do onboarding**
+- sugerir lacunas antes de ativar o Agent em canal real (checklist de
+  prontidão na Home: spec 0007).
 
 ## Fora do escopo deste documento
 

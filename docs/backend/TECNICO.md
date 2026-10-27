@@ -137,7 +137,7 @@ Agregados por domínio (tabela → classe está no [MAPA.md](MAPA.md#5-tabelas--
 
 ### Migrations
 
-Cadeia linear com head único `68a3dc740060`:
+Cadeia linear com head único `298487d00b28`:
 
 ```text
 50cacaa28acc companies/users → bae514ece66e channels → 834da0591610 invitations
@@ -156,6 +156,7 @@ Cadeia linear com head único `68a3dc740060`:
 → f9b1c3d4e5a6 embeddings estruturados → b6a4f8d2c913 structured_index_status
 → b141b129d766 Perfil, políticas e comportamento do Agent (schema, 0003-A)
 → 68a3dc740060 regras → políticas/Agent/Perfil e DROP company_rules (dados, 0003-B)
+→ 298487d00b28 runs de onboarding da Company e rascunho único (0004)
 ```
 
 Migrations alteram schema e índices; nunca semeiam dados. Exceção registrada:
@@ -385,7 +386,9 @@ seções; cada pergunta com `target` executável e cada seção com `scope`) e �
 validado ao carregar: `target` precisa apontar para campo do Perfil, campo de
 comportamento do Agent, `faq`/`policy` com categoria válida ou catálogo, e ser
 coerente com o `scope`. O v1 continua carregável só para leitura. Um
-`KnowledgeOnboardingRun` guarda `answers` e `generated_preview`;
+`KnowledgeOnboardingRun` pertence à Company (`knowledge_base_id` nulo desde a
+0004; um rascunho por Company por índice parcial) e guarda `answers`,
+`generated_preview`, `published_base_id` e `agent_behavior_applied_at`;
 `knowledge/onboarding.build_onboarding_preview(answers, template)` é pura e
 roteia cada resposta pelo `target` para `company_profile`, `policies`, FAQ,
 produtos, serviços e `agent_behavior`. Publicar (só v2) faz merge no Perfil,

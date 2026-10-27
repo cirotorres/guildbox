@@ -40,7 +40,7 @@ Pendências de repositório, sem spec:
 |---|---|---|---|---|
 | 0002 | [Baseline verde](specs/0002-baseline-verde/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0003 | [Perfil da Empresa, políticas e comportamento do Agent](specs/0003-perfil-empresa-destinos/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
-| 0004 | [Onboarding dividido](specs/0004-onboarding-dividido/SPEC.md) | aprovada | `feat/0004-onboarding-dividido` | |
+| 0004 | [Onboarding dividido](specs/0004-onboarding-dividido/SPEC.md) | verde na branch de refatoração; aguarda revisão final (sem merge) | `feat/refactor-0002-0009` | 2026-10-27 |
 | 0005 | [Prompt e contexto](specs/0005-prompt-e-contexto/SPEC.md) | aprovada | `feat/0005-prompt-e-contexto` | |
 | 0006 | [Catálogo como consulta](specs/0006-catalogo-consulta/SPEC.md) | aprovada | `feat/0006-catalogo-consulta` | |
 | 0007 | [Pipeline do novato](specs/0007-pipeline-novato/SPEC.md) | aprovada | `feat/0007-pipeline-novato` | |

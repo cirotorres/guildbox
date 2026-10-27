@@ -5,7 +5,7 @@
 | Spec | [SPEC.md](SPEC.md) |
 | Branch | `feat/0004-onboarding-dividido` (executada em `feat/refactor-0002-0009`, ver guia mestre) |
 | Iniciado em | 2026-10-27 |
-| Concluído em | |
+| Concluído em | 2026-10-27 (verde na branch de refatoração; sem merge) |
 
 ## Baseline
 
@@ -222,38 +222,57 @@ idênticas (CA-4).
   mantendo o objetivo (isolamento entre Companies, bloqueio de arquivamento,
   proposta aplicada só após aprovação).
 
+### T7–T10 — frontend
+
+- `useOnboardingRun` gera o preview ao entrar na Revisão dentro do próprio
+  `goToStep`, com o run recém-salvo, e não num efeito da página: um efeito
+  com closure antiga poderia criar um segundo rascunho.
+- Pré-preenchimento do comportamento no formulário do Agent roda em
+  `useLayoutEffect`. O primeiro desenho com `useEffect` deixava uma janela em
+  que um clique (no teste, o chip de nome) enviava o draft sem as respostas
+  do onboarding e sobrescrevia o tom; o teste da `NewAgentPage` expôs a
+  corrida. Na página de detalhe, "pré-preenchido" e "já aplicado" são
+  estados separados, para não reaplicar o mesmo run depois de salvar.
+- `AgentBehaviorStep` mantém um tom personalizado (fora das opções do
+  template) como opção do select.
+- O formulário mantém os campos manuais de comportamento como fallback se o
+  template não carregar.
+- `KnowledgeBasesSelector` compartilhado: Base principal marcada por padrão
+  na criação e travada quando é a única Base.
+- Atalho "Contar sobre a empresa" também na Home (a 0007 refina).
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |
 |---|---|---|---|
-| Lint | `ruff check .` | | |
-| Testes | `pytest -q` | | |
-| Schema | `alembic check` | | |
-| Frontend | `npm run lint && npm test -- --run && npm run build` | | |
+| Lint | `ruff check .` | All checks passed! | 2026-10-27 |
+| Testes | `pytest -q` | 479 passed, 0 failed | 2026-10-27 |
+| Schema | `alembic check` | No new upgrade operations detected; head `298487d00b28` | 2026-10-27 |
+| Frontend | `npm run lint && npm test -- --run && npm run build` | lint 0 erros (2 avisos pré-existentes); 68 passed; build ok | 2026-10-27 |
 
 | Critério | Evidência | Resultado |
 |---|---|---|
-| CA-1 | `test_create_company_run_without_base`, `test_second_draft_is_rejected_with_draft_id` | |
-| CA-2 | `test_publish_creates_primary_base_when_missing` | |
-| CA-3 | `test_publish_reuses_existing_primary_base` | |
-| CA-4 | `test_revision_*` | |
-| CA-5 | `test_base_scoped_run_routes_are_gone`, `test_list_includes_legacy_runs_with_base_id` | |
-| CA-6 | `test_agent_suggestions.py` | |
-| CA-7 | `test_create_agent_associates_primary_base_by_default`, `..._rejects_foreign` | |
-| CA-8 | `test_apply_onboarding_run_id_*`, `test_saving_agent_without_apply_keeps_pending` | |
-| CA-1b | `test_migration_0004.py` | |
-| CA-9 | testes de componente T8/T9 | |
-| CA-10 | `useOnboardingRun.test.ts` | |
-| CA-11 | frontend verde, arquivo removido | |
-| CA-12 | revisão manual | |
+| CA-1 | `test_create_company_run_without_base`, `test_second_draft_is_rejected_with_draft_id` | ✅ |
+| CA-2 | `test_publish_creates_primary_base_when_missing` | ✅ |
+| CA-3 | `test_publish_reuses_existing_primary_base` | ✅ |
+| CA-4 | `test_revision_copies_answers_from_published_run`, `test_revision_of_unpublished_run_is_409`, `..._legacy_v1_run_keeps_compatible_answers` | ✅ |
+| CA-5 | `test_base_scoped_run_routes_are_gone`, `test_list_includes_legacy_runs_with_base_id` | ✅ |
+| CA-6 | `test_agent_suggestions.py` (3) | ✅ |
+| CA-7 | `test_create_agent_associates_primary_base_by_default`, `..._respects_explicit_bases_and_rejects_foreign` | ✅ |
+| CA-8 | `test_apply_onboarding_run_id_marks_behavior_applied`, `test_patch_with_apply_...`, `test_saving_agent_without_apply_keeps_pending`, `..._foreign_company_is_404`, `..._unpublished_..._409` | ✅ |
+| CA-1b | `test_migration_0004.py` | ✅ |
+| CA-9 | `OnboardingCompanyPage.test.tsx` ("renderiza só seções da empresa"), `NewAgentPage.test.tsx` ("renderiza perguntas scope=agent na etapa 2…"), `AgentBehaviorStep.test.tsx` | ✅ |
+| CA-10 | `useOnboardingRun.test.tsx` ("salva rascunho com PATCH ao avançar de passo") | ✅ |
+| CA-11 | `KnowledgeOnboardingPanel.tsx` removido; `KnowledgeBasePage.test.tsx`; lint/test/build verdes | ✅ |
+| CA-12 | `API.md` §6/§7, `KNOWLEDGE_ONBOARDING_AND_RAG.md` (K4.5), `STATE.md`, `HISTORY.md`, `MAPA.md`, `TECNICO.md`, `ROADMAP.md`, `QUADRO.md` | ✅ |
 
 ## Encerramento
 
-- [ ] `docs/STATE.md`
-- [ ] documento da funcionalidade
-- [ ] `docs/API.md`
-- [ ] `docs/backend/MAPA.md`
-- [ ] `docs/ROADMAP.md` (K4 itens 8–9)
-- [ ] entrada em `docs/HISTORY.md`
-- [ ] merge em `main` e branch apagada
-- [ ] `docs/planning/QUADRO.md` atualizado
+- [x] `docs/STATE.md`
+- [x] documento da funcionalidade (`KNOWLEDGE_ONBOARDING_AND_RAG.md`)
+- [x] `docs/API.md`
+- [x] `docs/backend/MAPA.md` (e `TECNICO.md`)
+- [x] `docs/ROADMAP.md` (K4 itens 1 e 9; item 8 já concluído na 0003)
+- [x] entrada em `docs/HISTORY.md`
+- [ ] merge em `main` e branch apagada — **não se aplica neste ciclo** (guia mestre: NO MERGE)
+- [x] `docs/planning/QUADRO.md` atualizado

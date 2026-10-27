@@ -53,7 +53,8 @@ estruturado editável sem indexação semântica ainda.
 
 0. manter perguntas/categorias em arquivo editável e expor template por API;
    **concluído em K4.0**
-1. criar tela guiada dentro de Conhecimento; **concluído em K4.1 inicial**
+1. criar tela guiada dentro de Conhecimento; **concluído em K4.1 inicial;
+   onboarding da Empresa em passos e do Funcionário em etapas na spec 0004**
 2. salvar rascunho em `onboarding-runs`; **concluído**
 3. exibir preview antes de publicar; **concluído**
 4. publicar conteúdo gerado na Base; **concluído**
@@ -63,7 +64,8 @@ estruturado editável sem indexação semântica ainda.
 8. permitir editar/remover itens gerados depois da publicação; **concluído na
    spec 0003: políticas, FAQ e catálogo nas abas da Base, Perfil em
    Configurações, comportamento no formulário do Agent**
-9. mostrar completude e lacunas da base com validação visual; **parcial**
+9. mostrar completude e lacunas da base com validação visual; **concluído na
+   spec 0004: Revisão do onboarding com completude, faixa textual e lacunas**
 10. preparar preview para edição item a item antes de publicar; **pendente**
 
 Critério: uma empresa consegue alimentar o Funcionário Virtual pelo GuildBox sem

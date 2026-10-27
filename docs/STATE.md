@@ -1,8 +1,8 @@
 # GuildBox — Estado atual
 
 **Atualização:** 2026-10-27
-**Backend:** suíte completa verde e independente do `.env` (457 aprovados após a spec 0003); Ruff aprovado; Alembic `68a3dc740060`.
-**Frontend:** 48 testes; ESLint e build de produção aprovados.
+**Backend:** suíte completa verde e independente do `.env` (479 aprovados após a spec 0004); Ruff aprovado; Alembic `298487d00b28`.
+**Frontend:** 68 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
 [PRODUCT.md](PRODUCT.md); sequência futura em [ROADMAP.md](ROADMAP.md).
@@ -63,6 +63,11 @@ produto ainda não é um SaaS de produção autônomo.
   Perfil);
 - onboarding guiado (template v2) com preview/publicação por destino: Perfil,
   políticas, FAQ e catálogo; comportamento fica pendente para o Agent;
+- onboarding da Empresa em passos (`/app/conhecimento/onboarding`), com um
+  rascunho por Company, revisão pelo backend e publicação na Base principal;
+- formulário do Funcionário em três etapas, com as perguntas de comportamento
+  do template, sugestões a partir do Perfil, pré-preenchimento pelo onboarding
+  publicado e Base principal associada por padrão;
 - embeddings semânticos próprios para políticas, FAQ, produtos, serviços e o
   Perfil (Base principal);
 - status de reindexação por Base e botão manual de reindexação para Owner;

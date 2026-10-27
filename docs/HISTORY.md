@@ -3,6 +3,18 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — Onboarding dividido: Empresa e Funcionário (spec 0004)
+
+- runs de onboarding no escopo da Company (`/knowledge/onboarding-runs*`),
+  um rascunho por Company, revisões pelo backend e publicação na Base
+  principal (migration `298487d00b28`);
+- `GET /agents/suggestions`, Base principal associada por padrão ao criar
+  Agent e `apply_onboarding_run_id` para aplicar o comportamento do
+  onboarding;
+- frontend: página "Contar sobre a empresa" em passos, componentes
+  compartilhados de onboarding, formulário do Funcionário em etapas; painel
+  antigo de onboarding da Base removido.
+
 ## 2026-10-27 — Perfil da Empresa, políticas e comportamento do Agent (spec 0003)
 
 - Perfil da Empresa (`company_profiles`, `GET/PUT /companies/me/profile`) com
