@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     # Roteador por inferência. `llm` (padrão desde a 0009) usa o planner;
     # `tools` deixa o modelo principal planejar com ferramentas, caindo no
     # `llm` quando o modelo não as suporta.
-    agent_router: Literal["deterministic", "llm", "tools"] = "llm"
+    agent_router: Literal["llm", "tools"] = "llm"
     agent_router_provider: str = "ollama"
     agent_router_model: str = "qwen3.5:4b"
     agent_router_base_url: str = ""

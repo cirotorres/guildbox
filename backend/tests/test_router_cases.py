@@ -116,7 +116,6 @@ def test_each_route_reaches_expected_capability_with_fake_planner(case, monkeypa
     elif route == PlannerRoute.CATALOG:
         assert called == ["ai"]
         kwargs = calls[0][1]
-        assert kwargs["planner_routed"] is True
         assert kwargs["catalog_query"] is not None
         expected_sort = (case["expected"].get("catalog_query") or {}).get("sort")
         if expected_sort:
@@ -125,4 +124,3 @@ def test_each_route_reaches_expected_capability_with_fake_planner(case, monkeypa
         assert route == PlannerRoute.ANSWER
         assert called == ["ai"]
         assert calls[0][1]["catalog_query"] is None
-        assert calls[0][1]["planner_routed"] is True

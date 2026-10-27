@@ -31,6 +31,27 @@ class FakeEmbeddingProvider:
         return [[1.0] + [0.0] * 767 for _ in values]
 
 
+def _route(monkeypatch, decision: dict) -> None:
+    """Planner fake que devolve sempre `decision` (o padrão da suíte é `answer`)."""
+    import json as _json
+
+    from app.agent_runtime import planner as planner_module
+
+    class Planner:
+        def chat(self, messages, *, response_format=None, tools=None):
+            return AICompletion(
+                content=_json.dumps({"confidence": 1.0, **decision}),
+                provider="fake", model="planner", usage=AICompletionUsage(),
+            )
+
+    monkeypatch.setattr(planner_module, "build_router_provider", lambda _s: Planner())
+
+
+def _own(warnings: list[str]) -> list[str]:
+    """Avisos do turno sem os do roteador (`router:*`, `router_source:*`)."""
+    return [code for code in warnings if not code.startswith(("router:", "router_source:"))]
+
+
 def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
@@ -131,6 +152,7 @@ def test_playground_prefers_structured_knowledge_and_returns_sources(
 
     provider = FakeChatProvider()
     monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+    _route(monkeypatch, {"route": "catalog", "catalog_query": {"text": "camiseta"}})
     response = client.post(
         f"/api/v1/ai/agents/{agent['id']}/playground",
         json={"message": "Qual o preço da camiseta?"},
@@ -152,7 +174,8 @@ def test_playground_prefers_structured_knowledge_and_returns_sources(
         usage = connection.execute(
             text(
                 "SELECT origin, status, input_tokens, output_tokens, total_tokens, "
-                "provider_cost_amount, credits_charged FROM ai_usage_records"
+                "provider_cost_amount, credits_charged FROM ai_usage_records "
+                "WHERE origin <> 'router'"
             )
         ).mappings().one()
     assert usage == {
@@ -249,6 +272,8 @@ def test_price_question_sends_catalog_block_and_dedupes_sources(
 
     provider = FakeChatProvider("O corte clássico custa BRL 45.00.")
     monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+    _route(monkeypatch, {"route": "catalog", "catalog_query": {"text": "corte"},
+                         "retrieval_query": "valores do corte masculino"})
     response = client.post(
         f"/api/v1/ai/agents/{agent['id']}/playground",
         json={"message": "Você tem os valores do corte masculino?"},
@@ -294,12 +319,12 @@ def test_no_evidence_without_profile_offers_human_without_model(
     assert response.status_code == 200
     body = response.json()
     assert body["needs_human"] is False
-    assert body["warnings"] == ["human_offer_pending"]
+    assert _own(body["warnings"]) == ["human_offer_pending"]
     assert "quer que eu chame um atendente humano" in body["answer"].casefold()
     assert provider.prompts == []
     with database_engine.connect() as connection:
         assert connection.execute(
-            text("SELECT count(*) FROM ai_usage_records")
+            text("SELECT count(*) FROM ai_usage_records WHERE origin <> 'router'")
         ).scalar_one() == 0
 
 
@@ -311,6 +336,7 @@ def test_playground_answers_simple_greeting_without_calling_chat(
     _base, agent = _base_agent(client, token)
     provider = FakeChatProvider()
     monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+    _route(monkeypatch, {"route": "social", "social_kind": "greeting"})
 
     response = client.post(
         f"/api/v1/ai/agents/{agent['id']}/playground",
@@ -321,13 +347,13 @@ def test_playground_answers_simple_greeting_without_calling_chat(
     assert response.status_code == 200
     body = response.json()
     assert body["needs_human"] is False
-    assert body["warnings"] == []
+    assert _own(body["warnings"]) == []
     assert body["sources"] == []
     assert "como posso te ajudar" in body["answer"].casefold()
     assert provider.prompts == []
     with database_engine.connect() as connection:
         assert connection.execute(
-            text("SELECT count(*) FROM ai_usage_records")
+            text("SELECT count(*) FROM ai_usage_records WHERE origin <> 'router'")
         ).scalar_one() == 0
 
 
@@ -339,6 +365,7 @@ def test_playground_answers_agent_identity_without_calling_chat(
     _base, agent = _base_agent(client, token)
     provider = FakeChatProvider()
     monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+    _route(monkeypatch, {"route": "social", "social_kind": "identity"})
 
     response = client.post(
         f"/api/v1/ai/agents/{agent['id']}/playground",
@@ -349,7 +376,7 @@ def test_playground_answers_agent_identity_without_calling_chat(
     assert response.status_code == 200
     body = response.json()
     assert body["needs_human"] is False
-    assert body["warnings"] == []
+    assert _own(body["warnings"]) == []
     assert "sou um assistente virtual" in body["answer"].casefold()
     assert "não humano" in body["answer"].casefold()
     assert provider.prompts == []
@@ -391,14 +418,17 @@ def test_playground_rewrites_strong_faq_with_model(
     assert response.status_code == 200
     body = response.json()
     assert body["needs_human"] is False
-    assert body["warnings"] == []
+    assert _own(body["warnings"]) == []
     assert body["sources"][0]["kind"] == "faq"
     assert body["answer"].startswith("Temos sim! São duas vagas rotativas")
     assert len(provider.calls) == 1
     assert "convênio com estacionamento" in provider.calls[0][-1].content
     with database_engine.connect() as connection:
         assert connection.execute(
-            text("SELECT count(*) FROM ai_usage_records WHERE status = 'succeeded'")
+            text(
+                "SELECT count(*) FROM ai_usage_records "
+                "WHERE status = 'succeeded' AND origin <> 'router'"
+            )
         ).scalar_one() == 1
 
 
@@ -431,7 +461,7 @@ def test_provider_down_with_strong_faq_answers_faq_literally(client, monkeypatch
     body = response.json()
     assert body["answer"] == "Temos duas vagas rotativas na frente da loja."
     assert body["needs_human"] is False
-    assert body["warnings"] == ["provider_unavailable", "faq_direct_fallback"]
+    assert _own(body["warnings"]) == ["provider_unavailable", "faq_direct_fallback"]
     assert [source["kind"] for source in body["sources"]] == ["faq"]
 
 
@@ -464,7 +494,7 @@ def test_playground_answers_business_hours_faq_with_vcs_through_model(
     assert response.status_code == 200
     body = response.json()
     assert body["needs_human"] is False
-    assert body["warnings"] == []
+    assert _own(body["warnings"]) == []
     assert body["sources"][0]["kind"] == "faq"
     assert "segunda a sexta" in body["answer"]
     assert len(provider.calls) == 1
@@ -503,7 +533,7 @@ def test_playground_offers_human_when_model_admits_missing_information(
     assert response.status_code == 200
     body = response.json()
     assert body["needs_human"] is False
-    assert body["warnings"] == ["human_offer_pending"]
+    assert _own(body["warnings"]) == ["human_offer_pending"]
     assert "quer que eu chame um atendente humano" in body["answer"].casefold()
     assert len(provider.prompts) == 1
 
@@ -566,6 +596,24 @@ def test_provider_down_price_fallback_uses_lookup_items_ptbr(client, monkeypatch
             raise AIProviderError("segredo que não deve chegar à resposta")
 
     monkeypatch.setattr(engine, "get_ai_provider", BrokenProvider)
+    import json as _json
+
+    from app.agent_runtime import planner as planner_module
+
+    class CatalogPlanner:
+        def chat(self, messages, *, response_format=None, tools=None):
+            text = {
+                "Quanto custa o corte clássico?": "corte clássico",
+                "Quanto custa a coloração?": "coloração",
+                "Qual o valor do tratamento capilar?": "tratamento capilar",
+            }[messages[-1].content]
+            return AICompletion(
+                content=_json.dumps({"route": "catalog", "confidence": 1.0,
+                                     "catalog_query": {"text": text}}),
+                provider="fake", model="planner", usage=AICompletionUsage(),
+            )
+
+    monkeypatch.setattr(planner_module, "build_router_provider", lambda _s: CatalogPlanner())
 
     def ask(message: str):
         response = client.post(
@@ -580,7 +628,7 @@ def test_provider_down_price_fallback_uses_lookup_items_ptbr(client, monkeypatch
     fixed = ask("Quanto custa o corte clássico?")
     assert fixed["answer"] == "Tenho sim. Corte clássico: R$ 45,00 · 30 min."
     assert fixed["needs_human"] is False
-    assert fixed["warnings"] == ["provider_unavailable", "catalog_price_fallback"]
+    assert _own(fixed["warnings"]) == ["provider_unavailable", "catalog_price_fallback"]
     assert [source["title"] for source in fixed["sources"]] == ["Corte clássico"]
     assert ask("Quanto custa a coloração?")["answer"] == (
         "Tenho sim. Coloração: a partir de R$ 120,00 · 60 min."
@@ -592,7 +640,7 @@ def test_provider_down_price_fallback_uses_lookup_items_ptbr(client, monkeypatch
         usage = connection.execute(
             text(
                 "SELECT status, failure_code, completed_at, provider_cost_amount "
-                "FROM ai_usage_records ORDER BY started_at LIMIT 1"
+                "FROM ai_usage_records WHERE origin <> 'router' ORDER BY started_at LIMIT 1"
             )
         ).mappings().one()
     assert usage["status"] == "failed"
@@ -764,7 +812,7 @@ def test_model_answer_leaking_never_promise_offers_human(client, monkeypatch) ->
 
     body = response.json()
     assert len(provider.calls) == 1
-    assert body["warnings"] == ["instruction_leak"]
+    assert _own(body["warnings"]) == ["instruction_leak"]
     assert "quer que eu chame um atendente humano" in body["answer"].casefold()
     assert "mesmo dia" not in body["answer"]
 
@@ -852,7 +900,6 @@ def test_engine_uses_planner_queries_when_provided(client, db_session, monkeypat
         history=[],
         retrieval_query="qual o serviço de barba mais barato",
         catalog_query=CatalogLookupQuery(text="barba", sort="price_asc"),
-        planner_routed=True,
     )
 
     assert searched == ["qual o serviço de barba mais barato"]

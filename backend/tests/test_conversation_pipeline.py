@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select
@@ -39,8 +40,7 @@ from app.conversations.pipeline import (
     process_inbound_message,
 )
 from app.knowledge.models import KnowledgeBase
-from app.scheduling import extractor as appointment_extractor
-from app.scheduling.models import Appointment, AppointmentDraft
+from app.scheduling.models import AppointmentDraft
 
 
 class FakeChatProvider:
@@ -57,6 +57,34 @@ class FakeChatProvider:
             model="fake-chat",
             usage=AICompletionUsage(input_tokens=20, output_tokens=10, total_tokens=30),
         )
+
+
+def _plan(monkeypatch, decisions: dict[str, dict] | None = None, default: dict | None = None):
+    """Planner fake por mensagem; sem decisão para a mensagem, usa `default` (answer)."""
+    import json as _json
+
+    from app.agent_runtime import planner as planner_module
+
+    decisions = decisions or {}
+    fallback = default or {"route": "answer"}
+    calls: list = []
+
+    class Planner:
+        def chat(self, messages, *, response_format=None, tools=None):
+            calls.append(list(messages))
+            decision = decisions.get(messages[-1].content, fallback)
+            return AICompletion(
+                content=_json.dumps({"confidence": 1.0, **decision}),
+                provider="fake", model="planner", usage=AICompletionUsage(),
+            )
+
+    monkeypatch.setattr(planner_module, "build_router_provider", lambda _s: Planner())
+    return calls
+
+
+def _own(codes: list[str]) -> list[str]:
+    """Avisos do turno sem os do roteador (`router:*`, `router_source:*`)."""
+    return [code for code in codes if not code.startswith(("router:", "router_source:"))]
 
 
 class FakeDeliveryAdapter:
@@ -320,7 +348,9 @@ def test_pipeline_persists_ai_response_and_uses_recent_history(
     assert len(messages) == 4
     assert messages[-1]["ai_sources"][0]["kind"] == "faq"
     usage_records = db_session.scalars(
-        select(AIUsageRecord).order_by(AIUsageRecord.started_at)
+        select(AIUsageRecord)
+        .where(AIUsageRecord.origin != "router")
+        .order_by(AIUsageRecord.started_at)
     ).all()
     assert len(usage_records) == 2
     assert all(record.status == "succeeded" for record in usage_records)
@@ -402,275 +432,6 @@ def test_structured_retrieval_prioritizes_scheduling_faq_over_institutional(
     assert result.evidence[0].title == "A empresa atende por ordem de chegada?"
 
 
-def test_pipeline_creates_appointment_after_explicit_confirmation(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(
-            channel["id"],
-            1,
-            "Quero agendar corte de cabelo amanhã",
-            username="maria_cliente",
-        ),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 2, "Quero com o Rafael às 08:00"),
-    )
-    third = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 3, "Sim, pode confirmar"),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "Encontrei estes horários" in first.outbound_message.content
-    assert "opções disponíveis" in first.outbound_message.content
-    assert "Pela manhã" in first.outbound_message.content
-    assert "À tarde" in first.outbound_message.content
-    assert "Ana" in first.outbound_message.content
-    assert "Rafael" in first.outbound_message.content
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "Posso confirmar" in second.outbound_message.content
-    assert "sim, pode confirmar" in second.outbound_message.content
-    assert "Rafael" in second.outbound_message.content
-    assert third.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "Agendamento confirmado" in third.outbound_message.content
-    assert "08:00" in third.outbound_message.content
-    assert "11:00" not in third.outbound_message.content
-    assert "Se precisar mudar algo depois" in third.outbound_message.content
-    assert db_session.scalar(select(func.count()).select_from(Appointment)) == 1
-    appointment = db_session.scalar(select(Appointment))
-    assert appointment.customer_contact_snapshot == "@maria_cliente"
-    draft = db_session.scalar(select(AppointmentDraft))
-    assert draft.status == "completed"
-    assert draft.completed_appointment_id is not None
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
-
-
-def test_pipeline_answers_thanks_after_appointment_without_rag(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 1, "Quero agendar corte de cabelo amanhã"),
-    )
-    process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 2, "Quero com o Rafael às 08:00"),
-    )
-    process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 3, "Sim, pode confirmar"),
-    )
-    thanks = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 4, "Tá bem, obrigado!"),
-    )
-
-    assert thanks.action == ProcessingAction.AI_RESPONSE_PENDING
-    assert thanks.outbound_message.ai_sources == []
-    assert "eu que agradeço" in thanks.outbound_message.content.casefold()
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
-
-
-def test_pipeline_keeps_open_appointment_draft_for_followup_details(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 1, "Posso fazer um agendamento com vcs?"),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(
-            channel["id"],
-            2,
-            "Quero um corte masculino, pro dia 30, não tenho preferência por profissional",
-        ),
-    )
-    third = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 3, "A tarde, umas 15h se tiver disponibilidade"),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "serviço" in first.outbound_message.content.casefold()
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    # Com serviço e data, a V1 já oferece horários agrupados por período (8032564).
-    assert "encontrei estes horários" in second.outbound_message.content.casefold()
-    assert "qual opção você prefere" in second.outbound_message.content.casefold()
-    assert third.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert third.outbound_message.needs_human is False
-    assert third.outbound_message.warning_codes == []
-    assert (
-        "encontrei estes horários" in third.outbound_message.content.casefold()
-        or "posso confirmar" in third.outbound_message.content.casefold()
-    )
-    assert db_session.scalar(select(func.count()).select_from(AppointmentDraft)) == 1
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
-
-
-def test_pipeline_does_not_simulate_appointment_with_rag(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 1, "Gostaria de realizar um agendamento"),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(
-            channel["id"],
-            2,
-            "Quero um corte masculino, para o dia 30, pela tarde umas 15h, "
-            "não tenho preferência por profissional",
-        ),
-    )
-    third = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 3, "Pode prosseguir"),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert first.outbound_message.ai_sources == []
-    assert "serviço" in first.outbound_message.content.casefold()
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert second.outbound_message.ai_sources == []
-    assert "posso confirmar" in second.outbound_message.content.casefold()
-    assert third.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert third.outbound_message.ai_sources == []
-    assert "agendamento confirmado" in third.outbound_message.content.casefold()
-    assert db_session.scalar(select(func.count()).select_from(Appointment)) == 1
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
-
-
-def test_pipeline_starts_appointment_from_single_sentence_details(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(
-            channel["id"],
-            1,
-            "Queria passar dia 30 às 15h para corte masculino, qualquer profissional",
-        ),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 2, "Pode confirmar"),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert first.outbound_message.ai_sources == []
-    assert "posso confirmar" in first.outbound_message.content.casefold()
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "agendamento confirmado" in second.outbound_message.content.casefold()
-    assert db_session.scalar(select(func.count()).select_from(Appointment)) == 1
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
-
-
-def test_pipeline_uses_optional_extractor_without_general_ai(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA geral não deveria ser chamada")),
-    )
-    # Data relativa: a fixa "30/07/2026" ficou no passado e não teria horários.
-    future_date = (datetime.now(UTC) + timedelta(days=3)).strftime("%d/%m/%Y")
-    monkeypatch.setattr(
-        appointment_extractor,
-        "extract_appointment_parameters",
-        lambda _message, today: appointment_extractor.AppointmentExtractionSuggestion(
-            action="create",
-            service_text="corte de cabelo",
-            date_text=future_date,
-            time_text="15h",
-            period="tarde",
-            no_professional_preference=True,
-            confidence=0.94,
-        ),
-    )
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 1, "Queria passar no fim do mês depois do almoço"),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 2, "Pode confirmar"),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert first.outbound_message.ai_sources == []
-    assert "posso confirmar" in first.outbound_message.content.casefold()
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "agendamento confirmado" in second.outbound_message.content.casefold()
-    assert db_session.scalar(select(func.count()).select_from(Appointment)) == 1
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
-
-
 def test_pipeline_blocks_appointment_like_message_from_rag_when_disabled(
     client, db_session, monkeypatch
 ) -> None:
@@ -685,6 +446,9 @@ def test_pipeline_blocks_appointment_like_message_from_rag_when_disabled(
         lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
     )
 
+    _plan(monkeypatch, default={"route": "scheduling", "scheduling_signal": {
+        "operation": "create", "service_text": "corte masculino", "date_text": "dia 30",
+        "time_text": "15h"}})
     result = process_inbound_message(
         db_session,
         company,
@@ -694,9 +458,9 @@ def test_pipeline_blocks_appointment_like_message_from_rag_when_disabled(
     assert result.action == ProcessingAction.WAITING_HUMAN
     assert result.outbound_message is not None
     assert result.outbound_message.ai_sources == []
-    assert result.outbound_message.warning_codes == ["appointment_disabled"]
+    assert _own(result.outbound_message.warning_codes) == ["appointment_disabled"]
     assert "não posso realizar agendamentos" in result.outbound_message.content
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
+    assert _main_chat_usage_count(db_session) == 0
 
 
 def test_pipeline_requests_human_when_appointment_intent_is_disabled(
@@ -710,6 +474,8 @@ def test_pipeline_requests_human_when_appointment_intent_is_disabled(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
 
+    _plan(monkeypatch, default={"route": "scheduling",
+                                "scheduling_signal": {"operation": "create"}})
     result = process_inbound_message(
         db_session,
         company,
@@ -721,7 +487,7 @@ def test_pipeline_requests_human_when_appointment_intent_is_disabled(
     assert result.outbound_message is not None
     assert "não posso realizar agendamentos" in result.outbound_message.content
     assert result.outbound_message.needs_human is True
-    assert result.outbound_message.warning_codes == ["appointment_disabled"]
+    assert _own(result.outbound_message.warning_codes) == ["appointment_disabled"]
     assert db_session.scalar(select(func.count()).select_from(AppointmentDraft)) == 0
 
 
@@ -753,6 +519,8 @@ def test_pipeline_does_not_handoff_appointment_info_question_when_disabled(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
 
+    _plan(monkeypatch, default={"route": "scheduling",
+                                "scheduling_signal": {"operation": "info"}})
     result = process_inbound_message(
         db_session,
         company,
@@ -767,7 +535,7 @@ def test_pipeline_does_not_handoff_appointment_info_question_when_disabled(
     assert result.ai_called is True
     assert result.outbound_message is not None
     assert result.outbound_message.needs_human is False
-    assert result.outbound_message.warning_codes == []
+    assert _own(result.outbound_message.warning_codes) == []
     assert db_session.scalar(select(func.count()).select_from(AppointmentDraft)) == 0
 
 
@@ -787,11 +555,13 @@ def test_pipeline_offers_human_before_handoff_on_missing_knowledge(
     assert first.action == ProcessingAction.AI_RESPONSE_PENDING
     assert first.outbound_message is not None
     assert first.outbound_message.needs_human is False
-    assert first.outbound_message.warning_codes == ["human_offer_pending"]
+    assert _own(first.outbound_message.warning_codes) == ["human_offer_pending"]
     assert "quer que eu chame um atendente humano" in first.outbound_message.content.casefold()
     assert first.conversation.status == "open"
     assert not provider.prompts
 
+    _plan(monkeypatch, {"Pode chamar sim": {"route": "human_offer_reply",
+                                            "human_offer_reply": "accept"}})
     second = process_inbound_message(
         db_session,
         company,
@@ -801,7 +571,7 @@ def test_pipeline_offers_human_before_handoff_on_missing_knowledge(
     assert second.action == ProcessingAction.WAITING_HUMAN
     assert second.outbound_message is not None
     assert second.outbound_message.needs_human is True
-    assert second.outbound_message.warning_codes == ["human_offer_accepted"]
+    assert _own(second.outbound_message.warning_codes) == ["human_offer_accepted"]
     assert "vou chamar um atendente humano" in second.outbound_message.content.casefold()
     assert second.conversation.status == "waiting_human"
 
@@ -820,9 +590,11 @@ def test_pipeline_allows_customer_to_decline_human_offer(
     )
 
     assert first.outbound_message is not None
-    assert first.outbound_message.warning_codes == ["human_offer_pending"]
+    assert _own(first.outbound_message.warning_codes) == ["human_offer_pending"]
     assert first.conversation.status == "open"
 
+    _plan(monkeypatch, {"Não precisa..": {"route": "human_offer_reply",
+                                          "human_offer_reply": "decline"}})
     second = process_inbound_message(
         db_session,
         company,
@@ -832,7 +604,7 @@ def test_pipeline_allows_customer_to_decline_human_offer(
     assert second.action == ProcessingAction.AI_RESPONSE_PENDING
     assert second.outbound_message is not None
     assert second.outbound_message.needs_human is False
-    assert second.outbound_message.warning_codes == ["human_offer_declined"]
+    assert _own(second.outbound_message.warning_codes) == ["human_offer_declined"]
     assert "não vou chamar" in second.outbound_message.content.casefold()
     assert second.conversation.status == "open"
 
@@ -846,6 +618,7 @@ def test_pipeline_answers_agent_identity_without_handoff_or_model(
         "get_ai_provider",
         lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
     )
+    _plan(monkeypatch, default={"route": "social", "social_kind": "identity"})
 
     result = process_inbound_message(
         db_session,
@@ -882,257 +655,6 @@ def test_pipeline_handoffs_immediately_when_customer_asks_for_human(
     assert result.outbound_message.warning_codes == ["human_requested"]
 
 
-def test_pipeline_combines_professional_and_time_preferences(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(
-            channel["id"],
-            1,
-            "Queria fazer um agendamento de corte de cabelo",
-        ),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(
-            channel["id"],
-            2,
-            "Quero que seja na próxima quarta-feira, tem o horário de 15h disponível?",
-        ),
-    )
-    third = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 3, "Tem horário de tarde?"),
-    )
-    fourth = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 4, "Pode ser com a Ana"),
-    )
-    fifth = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 5, "8 horas com a Ana"),
-    )
-
-    assert "Para qual data" in first.outbound_message.content
-    # Serviço, data e hora completos: a V1 confirma direto em vez de listar.
-    assert "Posso confirmar" in second.outbound_message.content
-    assert "às 15:00" in second.outbound_message.content
-    # 15h já é tarde: a V1 mantém a proposta em vez de listar a tarde.
-    assert "Posso confirmar" in third.outbound_message.content
-    assert "às 15:00" in third.outbound_message.content
-    # TODO 0002: ver QUADRO (candidata de agenda). Sem horários ofertados, a
-    # V1 não reconhece o profissional já proposto e trata "Pode ser com a Ana"
-    # como assunto paralelo.
-    assert "cancelar essa tentativa" in fourth.outbound_message.content
-    assert "com Rafael" not in fourth.outbound_message.content
-    assert "Posso confirmar" in fifth.outbound_message.content
-    assert "com Ana" in fifth.outbound_message.content
-    assert "às 08:00" in fifth.outbound_message.content
-
-
-def test_pipeline_handles_another_appointment_without_general_ai(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(
-            channel["id"],
-            1,
-            "Valentino eu queria fazer um outro agendamento para o dia 30, é possível?",
-        ),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(
-            channel["id"],
-            2,
-            "Quero corte de cabelo, umas 15h, sem preferência por profissional",
-        ),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "Qual serviço" in first.outbound_message.content
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    # Serviço, data, hora e "sem preferência": a V1 confirma direto.
-    assert "Posso confirmar" in second.outbound_message.content
-    assert "às 15:00" in second.outbound_message.content
-    assert db_session.scalar(select(func.count()).select_from(Appointment)) == 0
-    draft = db_session.scalar(select(AppointmentDraft))
-    assert draft.status == "awaiting_confirmation"
-
-
-def test_pipeline_answers_existing_customer_appointment_status(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 1, "Quero agendar corte de cabelo amanhã"),
-    )
-    process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 2, "Quero com o Rafael às 08:00"),
-    )
-    process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 3, "Sim, pode confirmar"),
-    )
-    result = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 4, "Está tudo certo com meu agendamento?"),
-    )
-
-    assert result.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "Está tudo certo" in result.outbound_message.content
-    assert "Corte de cabelo" in result.outbound_message.content
-    assert "Rafael" in result.outbound_message.content
-
-
-def test_pipeline_cancels_appointment_draft_and_returns_to_general_ai(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    provider = FakeChatProvider()
-    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 1, "Quero agendar corte de cabelo amanhã"),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 2, "Quero cancelar o agendamento"),
-    )
-    third = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 3, _message_without_faq_match()),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "cancelei essa tentativa" in second.outbound_message.content
-    assert second.outbound_message.warning_codes == []
-    draft = db_session.scalar(select(AppointmentDraft))
-    assert draft.status == "cancelled"
-    assert third.action == ProcessingAction.AI_RESPONSE_PENDING
-    assert third.ai_called is True
-    assert len(provider.prompts) == 1
-
-
-def test_pipeline_reminds_active_appointment_draft_on_simple_greeting(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    monkeypatch.setattr(
-        ai_engine,
-        "get_ai_provider",
-        lambda: (_ for _ in ()).throw(AssertionError("IA não deveria ser chamada")),
-    )
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 1, "Quero agendar corte de cabelo amanhã"),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 2, "Olá tudo bem?"),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "Encontrei estes horários" in first.outbound_message.content
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "Ainda estou com seu agendamento" in second.outbound_message.content
-    assert "Corte de cabelo" in second.outbound_message.content
-    assert "não quero mais" in second.outbound_message.content
-    assert "Encontrei estes horários" not in second.outbound_message.content
-    draft = db_session.scalar(select(AppointmentDraft))
-    assert draft.status == "awaiting_slot"
-
-
-def test_pipeline_pauses_active_appointment_draft_on_off_topic_message(
-    client, db_session, monkeypatch
-) -> None:
-    token, company, channel, _agent = _setup(client, db_session)
-    _setup_scheduling(client, db_session, token)
-    provider = FakeChatProvider()
-    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
-
-    first = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 1, "Quero agendar corte de cabelo amanhã"),
-    )
-    second = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 2, "Qual o endereço de vocês?"),
-    )
-    third = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 3, "Sim, cancelar"),
-    )
-    fourth = process_inbound_message(
-        db_session,
-        company,
-        _inbound(channel["id"], 4, _message_without_faq_match()),
-    )
-
-    assert first.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert second.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "agendamento de Corte de cabelo" in second.outbound_message.content
-    assert "sim, cancelar" in second.outbound_message.content
-    assert "Encontrei estes horários" not in second.outbound_message.content
-    assert third.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
-    assert "cancelei essa tentativa" in third.outbound_message.content
-    draft = db_session.scalar(select(AppointmentDraft))
-    assert draft.status == "cancelled"
-    assert fourth.action == ProcessingAction.AI_RESPONSE_PENDING
-    assert len(provider.prompts) == 1
-
-
 def test_pipeline_answers_simple_greeting_without_calling_ai(
     client, db_session, monkeypatch
 ) -> None:
@@ -1140,15 +662,16 @@ def test_pipeline_answers_simple_greeting_without_calling_ai(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
 
+    _plan(monkeypatch, default={"route": "social", "social_kind": "greeting"})
     result = process_inbound_message(
         db_session, company, _inbound(channel["id"], 1, "iai tudo bem?")
     )
 
     assert result.action == ProcessingAction.AI_RESPONSE_PENDING
-    assert result.ai_called is True
+    assert result.ai_called is False
     assert "Como posso te ajudar" in result.outbound_message.content
     assert provider.prompts == []
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
+    assert _main_chat_usage_count(db_session) == 0
 
 
 def test_pipeline_answers_thanks_without_calling_ai(
@@ -1158,6 +681,7 @@ def test_pipeline_answers_thanks_without_calling_ai(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
 
+    _plan(monkeypatch, default={"route": "social", "social_kind": "thanks"})
     result = process_inbound_message(
         db_session, company, _inbound(channel["id"], 1, "Obrigado!")
     )
@@ -1165,7 +689,7 @@ def test_pipeline_answers_thanks_without_calling_ai(
     assert result.action == ProcessingAction.AI_RESPONSE_PENDING
     assert "agradeço" in result.outbound_message.content
     assert provider.prompts == []
-    assert db_session.scalar(select(func.count()).select_from(AIUsageRecord)) == 0
+    assert _main_chat_usage_count(db_session) == 0
 
 
 def test_duplicate_inbound_does_not_call_ai_or_create_second_response(
@@ -1903,9 +1427,8 @@ def test_pipeline_delegates_human_offer_to_planner_in_llm_mode(
 
     monkeypatch.setattr(get_settings(), "agent_router", "llm")
     monkeypatch.setattr(planner_module, "build_router_provider", lambda _s: Router())
-    forbidden = lambda _m: (_ for _ in ()).throw(AssertionError("regex do pipeline"))  # noqa: E731
-    monkeypatch.setattr(pipeline, "_confirms_human_offer", forbidden)
-    monkeypatch.setattr(pipeline, "_declines_human_offer", forbidden)
+    # O pipeline não tem mais leitura regex da oferta (removida na 0009).
+    assert not hasattr(pipeline, "_confirms_human_offer")
 
     result = process_inbound_message(db_session, company, _inbound(channel["id"], 2, "sim"))
 
@@ -1916,18 +1439,71 @@ def test_pipeline_delegates_human_offer_to_planner_in_llm_mode(
     ]
 
 
-def test_pipeline_keeps_regex_offer_handling_in_deterministic_mode(
-    client, db_session, monkeypatch
-) -> None:
-    from app.conversations import pipeline
 
-    company, channel = _offer_pending(client, db_session, monkeypatch)
-    monkeypatch.setattr(
-        pipeline, "run_agent_turn",
-        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("runtime não roda")),
+def _main_chat_usage_count(db_session) -> int:
+    """Chamadas ao modelo principal (sem as do planner, `origin=router`)."""
+    return db_session.scalar(
+        select(func.count())
+        .select_from(AIUsageRecord)
+        .where(AIUsageRecord.origin != "router")
     )
 
-    result = process_inbound_message(db_session, company, _inbound(channel["id"], 2, "pode sim"))
 
-    assert result.action == ProcessingAction.WAITING_HUMAN
-    assert result.outbound_message.warning_codes == ["human_offer_accepted"]
+def test_pipeline_books_appointment_with_v2_and_planner(client, db_session, monkeypatch) -> None:
+    """Substitui o fluxo de criação da V1 (spec 0009): V2 + planner, ponta a ponta."""
+    from app.agent_runtime import scheduling as runtime_scheduling
+    from app.scheduling.agent_v2.core import SchedulingAgentDecision
+    from app.scheduling.agent_v2.types import (
+        SchedulingAgentAction,
+        SchedulingAgentSessionState,
+        SchedulingAgentTurn,
+    )
+    from app.scheduling.models import Appointment
+
+    token, company, channel, _agent = _setup(client, db_session)
+    _setup_scheduling(client, db_session, token)
+    scheduling = {"route": "scheduling", "scheduling_signal": {"operation": "create"}}
+    _plan(
+        monkeypatch,
+        {
+            "Quero cortar o cabelo amanhã à tarde": {
+                "route": "scheduling",
+                "scheduling_signal": {"operation": "create", "service_text": "corte de cabelo",
+                                      "date_text": "amanhã", "period": "tarde"},
+            },
+            "1": scheduling,
+            "sim": scheduling,
+        },
+    )
+    monkeypatch.setattr(
+        runtime_scheduling,
+        "start_or_continue_scheduling_v2",
+        lambda _data: SchedulingAgentDecision(
+            turn=SchedulingAgentTurn(
+                answer="Qual horário você prefere?",
+                state=SchedulingAgentSessionState.COLLECTING,
+                action=SchedulingAgentAction.ASK_USER,
+            ),
+            system_prompt="s", host_contract="h",
+        ),
+    )
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: FakeChatProvider())
+
+    offer = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Quero cortar o cabelo amanhã à tarde")
+    )
+    chosen = process_inbound_message(db_session, company, _inbound(channel["id"], 2, "1"))
+    confirmed = process_inbound_message(db_session, company, _inbound(channel["id"], 3, "sim"))
+
+    assert offer.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
+    # Período "tarde" do planner respeitado (antes, "amanhã" virava "manhã").
+    assert "às 08:" not in offer.outbound_message.content
+    assert chosen.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
+    assert confirmed.action == ProcessingAction.APPOINTMENT_RESPONSE_PENDING
+    appointments = db_session.scalars(select(Appointment)).all()
+    assert len(appointments) == 1
+    assert appointments[0].professional_name_snapshot in {"Ana", "Rafael"}
+    assert appointments[0].source == "agent"
+    local_start = appointments[0].starts_at.astimezone(ZoneInfo("America/Fortaleza"))
+    assert local_start.hour >= 12
+    assert _main_chat_usage_count(db_session) == 0

@@ -7,7 +7,7 @@ from enum import StrEnum
 
 from sqlalchemy.orm import Session
 
-from app.agent_runtime import AgentTurnKind, human_offer, replies, run_agent_turn
+from app.agent_runtime import AgentTurnKind, run_agent_turn
 from app.agents import repository as agent_repository
 from app.agents.availability import is_available
 from app.agents.models import Agent, AgentStatus, OutsideHoursBehavior
@@ -293,53 +293,8 @@ def _process_claimed_message(
             conversation=conversation,
             inbound_message=inbound_message,
         )
-    # Com AGENT_ROUTER=llm o planner decide a resposta à oferta (spec 0008).
-    if get_settings().agent_router == "deterministic" and service.has_pending_human_offer(
-        db, company, conversation
-    ):
-        if _confirms_human_offer(inbound_message.content):
-            outbound = service.append_message(
-                db,
-                company,
-                conversation.id,
-                direction=MessageDirection.OUTBOUND,
-                sender_type=MessageSenderType.AGENT,
-                in_reply_to_message_id=inbound_message.id,
-                content=replies.HUMAN_HANDOFF_MESSAGE,
-                delivery_status=MessageDeliveryStatus.PENDING,
-                needs_human=True,
-                warning_codes=["human_offer_accepted"],
-            )
-            outbox.enqueue_delivery(db, company_id=company.id, outbound_message_id=outbound.id)
-            return ProcessingResult(
-                action=ProcessingAction.WAITING_HUMAN,
-                customer=customer,
-                conversation=service.get_conversation(db, company, conversation.id),
-                inbound_message=inbound_message,
-                outbound_message=outbound,
-            )
-        if _declines_human_offer(inbound_message.content):
-            outbound = service.append_message(
-                db,
-                company,
-                conversation.id,
-                direction=MessageDirection.OUTBOUND,
-                sender_type=MessageSenderType.AGENT,
-                in_reply_to_message_id=inbound_message.id,
-                content=replies.HUMAN_OFFER_DECLINED_MESSAGE,
-                delivery_status=MessageDeliveryStatus.PENDING,
-                needs_human=False,
-                warning_codes=["human_offer_declined"],
-            )
-            outbox.enqueue_delivery(db, company_id=company.id, outbound_message_id=outbound.id)
-            return ProcessingResult(
-                action=ProcessingAction.AI_RESPONSE_PENDING,
-                customer=customer,
-                conversation=service.get_conversation(db, company, conversation.id),
-                inbound_message=inbound_message,
-                outbound_message=outbound,
-            )
-
+    # A resposta a uma oferta de humano pendente é decidida pelo planner
+    # (`human_offer_reply`), com o estado `human_offer_pending`.
     if not is_available(agent, occurred_at):
         return _outside_hours_result(db, company, customer, conversation, inbound_message, agent)
 
@@ -393,14 +348,6 @@ def _processing_action_from_agent_turn(kind: AgentTurnKind) -> ProcessingAction:
     if kind == AgentTurnKind.APPOINTMENT_RESPONSE:
         return ProcessingAction.APPOINTMENT_RESPONSE_PENDING
     return ProcessingAction.AI_RESPONSE_PENDING
-
-
-def _confirms_human_offer(message: str) -> bool:
-    return human_offer.confirms_human_offer(message)
-
-
-def _declines_human_offer(message: str) -> bool:
-    return human_offer.declines_human_offer(message)
 
 
 def _outside_hours_result(

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.agents import repository as agent_repository
 from app.agents.models import Agent
-from app.ai import context_builder, instant_responses, retrieval, usage, validator
+from app.ai import context_builder, retrieval, usage, validator
 from app.ai.models import AIUsageOrigin
 from app.ai.provider import AIProvider, AIProviderError, build_ai_provider
 from app.ai.schemas import (
@@ -43,17 +43,7 @@ def run_playground(
     if agent is None:
         raise NotFoundError("Funcionário Virtual não encontrado.")
 
-    if get_settings().agent_router == "llm":
-        result = _run_playground_with_planner(db, company, agent, message)
-    else:
-        result = run_for_agent(
-            db,
-            company,
-            agent,
-            message,
-            history=[],
-            usage_origin=AIUsageOrigin.PLAYGROUND,
-        )
+    result = _run_playground_with_planner(db, company, agent, message)
     return PlaygroundResponse(
         answer=result.answer,
         needs_human=result.needs_human,
@@ -65,7 +55,7 @@ def run_playground(
 def _run_playground_with_planner(
     db: Session, company: Company, agent: Agent, message: str
 ) -> AIEngineResult:
-    """Playground com AGENT_ROUTER=llm: mesma decisão de rota, sem conversa nem reserva.
+    """Playground pelo planner: mesma decisão de rota, sem conversa nem reserva.
 
     Sem histórico nem estado (o Playground é efêmero). A rota `scheduling`
     não abre agenda aqui: responde com o guardrail de agenda.
@@ -154,7 +144,6 @@ def _run_playground_with_planner(
             usage_origin=AIUsageOrigin.PLAYGROUND,
             retrieval_query=decision.retrieval_query,
             catalog_query=catalog_query,
-            planner_routed=True,
         )
     return result.model_copy(update={"warnings": [*result.warnings, *route_warnings]})
 
@@ -179,39 +168,14 @@ def run_for_agent(
     inbound_message_id: uuid.UUID | None = None,
     retrieval_query: str | None = None,
     catalog_query: catalog_lookup.CatalogLookupQuery | None = None,
-    planner_routed: bool = False,
 ) -> AIEngineResult:
-    """Pipeline compartilhado; persistência e entrega pertencem ao chamador.
+    """Rotas `answer`/`catalog` já decididas pelo planner; persistência é do chamador.
 
-    Com `planner_routed=True` (spec 0008) o planner já decidiu a rota: não há
-    resposta instantânea nem guardrail regex de agenda, a busca usa
-    `retrieval_query` e o catálogo só é consultado com `catalog_query`.
+    A busca usa `retrieval_query` (ou a mensagem) e o catálogo só é consultado
+    com `catalog_query`.
     """
     if agent.company_id != company.id:
         raise NotFoundError("Funcionário Virtual não encontrado.")
-
-    instant_answer = (
-        None if planner_routed else instant_responses.answer_if_instant(agent, message)
-    )
-    if instant_answer is not None:
-        return AIEngineResult(
-            answer=instant_answer,
-            needs_human=False,
-            sources=[],
-            warnings=[],
-        )
-
-    if (
-        not planner_routed
-        and agent.appointments_enabled
-        and scheduling_policy.looks_like_scheduling_request(message)
-    ):
-        return AIEngineResult(
-            answer=scheduling_policy.APPOINTMENT_AI_GUARDRAIL_MESSAGE,
-            needs_human=False,
-            sources=[],
-            warnings=["appointment_guardrail"],
-        )
 
     settings = get_settings()
     profile = db.get(CompanyProfile, company.id)
@@ -234,10 +198,6 @@ def run_for_agent(
     warnings = list(found.warnings)
 
     # Spec 0006 §4: preço, duração e disponibilidade saem da tabela.
-    if catalog_query is None and not planner_routed:
-        catalog_query = catalog_lookup.query_from_message(
-            message, catalog_terms=catalog_lookup.catalog_terms(db, company, agent)
-        )
     catalog_items = (
         catalog_lookup.lookup(db, company, agent, catalog_query) if catalog_query else []
     )

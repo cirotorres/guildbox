@@ -38,7 +38,7 @@ PINNED_TEST_ENVIRONMENT = {
     "APPOINTMENT_EXTRACTOR_BASE_URL": "",
     "APPOINTMENT_EXTRACTOR_API_KEY": "",
     "SCHEDULING_ENGINE_VERSION": "v1",
-    "AGENT_ROUTER": "deterministic",
+    "AGENT_ROUTER": "llm",
     "AGENT_ROUTER_BASE_URL": "",
     "AGENT_ROUTER_API_KEY": "",
     "AGENT_ROUTER_THINK": "",
@@ -122,6 +122,31 @@ def fake_embeddings(request, monkeypatch):
     provider = DeterministicEmbeddingProvider(get_settings().embedding_dimensions)
     for module in (retrieval, structured_indexing, document_indexing):
         monkeypatch.setattr(module, "get_embedding_provider", lambda: provider)
+
+
+class DefaultFakePlanner:
+    """Planner fake padrão da suíte: toda mensagem vai para `answer`.
+
+    Testes que dependem de outra rota instalam o próprio planner fake
+    (`monkeypatch.setattr(planner, "build_router_provider", ...)`).
+    """
+
+    def chat(self, messages, *, response_format=None, tools=None):
+        from app.ai.provider import AICompletion, AICompletionUsage
+
+        return AICompletion(
+            content='{"route": "answer", "confidence": 1.0}',
+            provider="fake",
+            model="fake-planner",
+            usage=AICompletionUsage(),
+        )
+
+
+@pytest.fixture(autouse=True)
+def fake_planner(monkeypatch):
+    from app.agent_runtime import planner
+
+    monkeypatch.setattr(planner, "build_router_provider", lambda _settings: DefaultFakePlanner())
 
 
 @pytest.fixture(autouse=True)

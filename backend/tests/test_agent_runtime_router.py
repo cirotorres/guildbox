@@ -155,7 +155,6 @@ def test_human_offer_decline(client, db_session, monkeypatch, llm_router):
 
 
 def test_social_route_answers_without_model(client, db_session, monkeypatch, llm_router):
-    from app.agent_runtime import runtime
     from app.ai import instant_responses
 
     _token, company, channel, _agent = _setup(client, db_session)
@@ -167,7 +166,6 @@ def test_social_route_answers_without_model(client, db_session, monkeypatch, llm
     chat = _chat(monkeypatch)
     forbidden = lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("detect_intent"))  # noqa: E731
     monkeypatch.setattr(instant_responses, "detect_intent", forbidden)
-    monkeypatch.setattr(runtime, "classify_intent", forbidden)
 
     result = process_inbound_message(
         db_session, company, _inbound(channel["id"], 1, "eae meu chapa")

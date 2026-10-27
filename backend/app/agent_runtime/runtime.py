@@ -14,7 +14,6 @@ from app.agent_runtime.capabilities import (
     AgentTurnResult,
 )
 from app.agent_runtime.guardrails import is_explicit_human_request
-from app.agent_runtime.intent_classifier import classify_intent
 from app.agent_runtime.intents import AgentIntent
 from app.agent_runtime.planner import (
     PlannerDecision,
@@ -23,10 +22,7 @@ from app.agent_runtime.planner import (
     PlannerState,
     PlannerUsageContext,
 )
-from app.agent_runtime.scheduling import (
-    AppointmentCapabilityV2,
-    appointment_capability_for_settings,
-)
+from app.agent_runtime.scheduling import AppointmentCapabilityV2
 from app.agents.models import Agent
 from app.ai import context_builder, usage, validator
 from app.ai import engine as ai_engine
@@ -60,9 +56,10 @@ def run_agent_turn(
 ) -> AgentTurnResult:
     """Executa um turno pelo roteador configurado em `AGENT_ROUTER`.
 
-    - `deterministic`: intenção por regras/classificadores → capabilities → IA;
-    - `llm` (spec 0008): guardrails pré → planner → executor por rota; qualquer
-      falha do planner cai no caminho determinístico com `router_fallback:*`.
+    - `llm` (padrão): guardrails pré → planner → executor por rota; falha do
+      planner vira o fallback explícito `planner_failure_result`;
+    - `tools`: o modelo principal planeja com ferramentas e cai no `llm`
+      quando não as suporta.
 
     Nenhuma capability persiste mensagem outbound nem envia pelo canal.
     """
@@ -77,17 +74,7 @@ def run_agent_turn(
             agent=agent,
             history=history,
         )
-    if router == "llm":
-        return _run_llm_router_turn(
-            db,
-            company,
-            customer=customer,
-            conversation=conversation,
-            inbound_message=inbound_message,
-            agent=agent,
-            history=history,
-        )
-    return _run_deterministic_turn(
+    return _run_llm_router_turn(
         db,
         company,
         customer=customer,
@@ -96,43 +83,6 @@ def run_agent_turn(
         agent=agent,
         history=history,
     )
-
-
-def _run_deterministic_turn(
-    db: Session,
-    company: Company,
-    *,
-    customer: Customer,
-    conversation: Conversation,
-    inbound_message: Message,
-    agent: Agent,
-    history: list[dict[str, str]],
-) -> AgentTurnResult:
-    """Ordem: pedido de humano, agenda (se habilitada), esclarecimento, IA/RAG."""
-    context = AgentTurnContext(
-        db=db,
-        company=company,
-        customer=customer,
-        conversation=conversation,
-        inbound_message=inbound_message,
-        agent=agent,
-        history=history,
-        intent=classify_intent(inbound_message.content),
-    )
-    if context.intent == AgentIntent.HUMAN_REQUEST:
-        return _handoff(["human_requested"])
-    for capability in _deterministic_capabilities():
-        result = capability.handle(context)
-        if result is not None:
-            return result
-    if context.intent == AgentIntent.CLARIFICATION_REQUIRED:
-        return _clarification()
-
-    return _run_ai_turn(context)
-
-
-def _deterministic_capabilities():
-    return (appointment_capability_for_settings(),)
 
 
 def _run_llm_router_turn(
@@ -439,7 +389,6 @@ def _answer(
         context,
         retrieval_query=decision.retrieval_query,
         catalog_query=catalog_query,
-        planner_routed=True,
     )
 
 
@@ -470,7 +419,6 @@ def _run_ai_turn(
     *,
     retrieval_query: str | None = None,
     catalog_query: catalog_lookup.CatalogLookupQuery | None = None,
-    planner_routed: bool = False,
 ) -> AgentTurnResult:
     ai_result = ai_engine.run_for_agent(
         context.db,
@@ -483,7 +431,6 @@ def _run_ai_turn(
         inbound_message_id=context.inbound_message.id,
         retrieval_query=retrieval_query,
         catalog_query=catalog_query,
-        planner_routed=planner_routed,
     )
     return AgentTurnResult(
         kind=(

@@ -75,7 +75,10 @@ def _setup(client):
 def _usage_rows():
     with database_engine.connect() as connection:
         return connection.execute(
-            text("SELECT status, prompt_characters, evidence_count FROM ai_usage_records")
+            text(
+                "SELECT status, prompt_characters, evidence_count FROM ai_usage_records "
+                "WHERE origin <> 'router'"
+            )
         ).mappings().all()
 
 

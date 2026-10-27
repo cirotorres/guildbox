@@ -1649,7 +1649,8 @@ def _safe_date(year: int, month: int, day: int) -> date | None:
 
 def _extract_period(message: str) -> str | None:
     normalized = _normalize_for_match(message)
-    if any(term in normalized for term in ("manha", "cedo")):
+    # Limite de palavra: "amanha" contém "manha" e não indica período.
+    if re.search(r"\b(manha|cedo)\b", normalized):
         return "manha"
     if any(term in normalized for term in ("tarde", "apos almoco", "pos almoco")):
         return "tarde"

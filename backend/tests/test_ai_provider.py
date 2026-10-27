@@ -182,7 +182,7 @@ def test_build_router_provider_uses_router_settings_with_fallback_to_ollama_defa
     assert (own.base_url, own.api_key, own.chat_model) == (
         "https://router.test", "router-key", "qwen3.5:4b"
     )
-    assert defaults.agent_router == "deterministic"
+    assert defaults.agent_router == "llm"
     assert defaults.agent_router_min_confidence == 0.55
     assert defaults.agent_router_history_messages == 6
     with pytest.raises(ValueError):

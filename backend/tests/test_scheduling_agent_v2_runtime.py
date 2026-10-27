@@ -1081,3 +1081,17 @@ def test_detectors_skipped_when_planner_present(monkeypatch) -> None:
         assert result is not None
         assert result.answer == "Qual horário você prefere?"
     assert len(captured) == 2
+
+
+@pytest.mark.parametrize(
+    ("message", "period"),
+    [
+        ("Quero cortar o cabelo amanhã à tarde", "tarde"),
+        ("amanhã de manhã", "manha"),
+        ("pode ser amanhã?", None),
+        ("depois de amanhã cedo", "manha"),
+        ("amanhã à noite", "noite"),
+    ],
+)
+def test_extract_period_does_not_read_manha_inside_amanha(message, period) -> None:
+    assert runtime_scheduling._extract_period(message) == period
