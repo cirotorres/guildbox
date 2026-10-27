@@ -129,9 +129,48 @@ Persistir apenas o necessário para a sessão. Nunca registrar o token em logs.
 | `GET /companies/invitations` | Owner | listar convites pendentes |
 | `POST /companies/invitations` | Owner | convidar Operator com `{"email":"..."}` |
 | `DELETE /companies/invitations/{invitation_id}` | Owner | revogar convite |
+| `GET /companies/me/profile` | autenticado | Perfil da Empresa (cria vazio na primeira leitura) com `completion` |
+| `PUT /companies/me/profile` | Owner | substitui o Perfil inteiro |
 
 Não existe edição de avatar, nome do usuário ou troca de plano. Use iniciais como
 avatar no MVP e não apresente controles sem endpoint.
+
+### Perfil da Empresa
+
+Fatos institucionais da Company, compartilhados por todos os Funcionários
+Virtuais: nome público, segmento, descrição, ofertas, diferenciais, o que não
+atende, endereço, ponto de referência, horário, feriados, pagamento, acesso e
+contatos oficiais. Não pertence a nenhuma Base de Conhecimento.
+
+```json
+{
+  "company_id": "uuid",
+  "public_name": "Barbearia Vintage",
+  "segment": "barbearia",
+  "short_description": "...",
+  "main_offers": ["Corte", "Barba"],
+  "differentiators": [],
+  "not_served": ["atendimento domiciliar"],
+  "address": "...", "reference_point": null,
+  "service_hours": "...", "holidays": null,
+  "payment_methods": ["PIX"], "parking_or_access": null,
+  "official_contacts": ["WhatsApp (85) 9..."],
+  "content_version": 3,
+  "completion": 85,
+  "updated_at": "..."
+}
+```
+
+- `PUT` é substituição completa: campo omitido vira `null` ou lista vazia;
+  repetir o mesmo conteúdo não incrementa `content_version`.
+- Limites: `public_name` e `segment` 120, `short_description` 800,
+  `address`/`service_hours`/`holidays` 600, `reference_point` 200,
+  `parking_or_access` 800; listas com até 20 itens (`not_served` 30) de até
+  300 caracteres. Excesso responde 422.
+- `completion` (0 a 100) pondera nome 15, segmento 10, descrição 15, ofertas
+  15, endereço 10, horário 15, pagamento 10, contatos 5 e diferenciais 5.
+- Um Funcionário pode complementar ou filtrar o Perfil só para si
+  (`profile_extra_context`, `profile_excluded_fields`, §6) sem alterá-lo.
 
 ## 5. Canais
 
@@ -231,9 +270,27 @@ Campos principais de criação:
   },
   "outside_hours_behavior": "ignore_messages",
   "outside_hours_message": null,
-  "appointments_enabled": false
+  "appointments_enabled": false,
+  "emoji_usage": "few",
+  "disclosure": "Sou a assistente virtual da empresa.",
+  "handoff_rules": ["cliente irritado"],
+  "forbidden_topics": ["diagnóstico médico"],
+  "never_promise": ["resultado garantido"],
+  "profile_extra_context": "Atendo somente a unidade Aldeota.",
+  "profile_excluded_fields": ["address"]
 }
 ```
+
+Comportamento e refinamento (todos opcionais, também aceitos em `PATCH` e em
+`changes` de change requests):
+
+- `emoji_usage`: `none`, `few` (padrão) ou `moderate`;
+- `disclosure`: como se identificar, até 600 caracteres;
+- `handoff_rules`, `forbidden_topics`, `never_promise`: listas de até 30
+  itens de até 300 caracteres; para limpar envie `[]` (nulo responde 422);
+- `profile_extra_context`: texto dizível que só este Agent conhece, até 1500;
+- `profile_excluded_fields`: campos do Perfil que este Agent não usa; só
+  nomes de campos do Perfil (§4), valor desconhecido responde 422.
 
 Agenda `{}` significa disponível 24/7. Para um dia explicitamente fechado, use
 esse dia com lista vazia. `automatic_reply` exige `outside_hours_message`.
@@ -263,8 +320,8 @@ Owner edita diretamente. Operator deve usar change request; a UI não deve chama
 | `GET /knowledge/bases?include_archived=` | autenticado | lista |
 | `POST /knowledge/bases` | Owner | cria com `name` e `description` opcional |
 | `GET /knowledge/bases/{base_id}` | autenticado | detalhe |
-| `PATCH /knowledge/bases/{base_id}` | Owner | edita ou arquiva pelo `status` |
-| `POST /knowledge/bases/{base_id}/structured-index` | Owner | recria embeddings de FAQ, regras, produtos e serviços |
+| `PATCH /knowledge/bases/{base_id}` | Owner | edita, arquiva pelo `status` ou marca como principal com `is_primary: true` |
+| `POST /knowledge/bases/{base_id}/structured-index` | Owner | recria embeddings de políticas, FAQ, produtos, serviços e, na Base principal, do Perfil |
 
 `KnowledgeBase` também retorna o estado do índice semântico estruturado:
 
@@ -272,16 +329,23 @@ Owner edita diretamente. Operator deve usar change request; a UI não deve chama
 - `structured_index_version`: versão de `content_version` que foi indexada;
 - `structured_indexed_at`: data/hora da última indexação bem-sucedida.
 
-Quando Regras, FAQ, Produtos ou Serviços são criados/editados/arquivados, a
+Quando Políticas, FAQ, Produtos ou Serviços são criados/editados/arquivados, a
 base volta para `structured_index_status=pending`.
 
-### Regras, FAQ, produtos e serviços
+Base principal: cada Company tem no máximo uma (`is_primary`). É onde o Perfil
+da Empresa é indexado; ele chega a todos os Agents, mesmo os não associados a
+ela. `PATCH {"is_primary": true}` move a marca (só aceita `true`, Base ativa).
+Arquivar a principal responde 409 "A Base principal não pode ser arquivada.
+Marque outra Base como principal antes.". Se não existir, a primeira
+publicação de onboarding cria "Conhecimento principal".
+
+### Políticas, FAQ, produtos e serviços
 
 Todos usam a mesma convenção:
 
 | Recurso | Criar/listar na Base | Obter/editar item |
 |---|---|---|
-| regras | `/knowledge/bases/{base_id}/rules` | `/knowledge/rules/{item_id}` |
+| políticas | `/knowledge/bases/{base_id}/policies` | `/knowledge/policies/{item_id}` |
 | FAQ | `/knowledge/bases/{base_id}/faqs` | `/knowledge/faqs/{item_id}` |
 | produtos | `/knowledge/bases/{base_id}/products` | `/knowledge/products/{item_id}` |
 | serviços | `/knowledge/bases/{base_id}/services` | `/knowledge/services/{item_id}` |
@@ -294,8 +358,15 @@ Todos usam a mesma convenção:
 Corpos mínimos:
 
 ```json
-{"title":"Política de troca","instruction":"Trocas em até 7 dias.","priority":100}
+{"title":"Trocas","content":"Trocas em até 7 dias.","category":"exchange_return","priority":100}
 ```
+
+Políticas são textos que podem ser ditos ao cliente. `category`:
+`cancellation`, `rescheduling`, `exchange_return`, `warranty`, `delay`,
+`payment` ou `other` (padrão); listagem ordenada por `priority, title`. As
+antigas rotas `/rules` e `/knowledge/rules/{id}` foram removidas (404); regras
+existentes viraram políticas `other` ou comportamento do Agent (migração da
+spec 0003).
 
 ```json
 {"question":"Qual o horário?","answer":"Segunda a sexta, 8h às 18h."}
@@ -321,13 +392,13 @@ antes da publicação.
 | Método e endpoint | Permissão | Uso |
 |---|---|---|
 | `GET /knowledge/onboarding-templates` | autenticado | lista templates editáveis disponíveis |
-| `GET /knowledge/onboarding-templates/{template_code}` | autenticado | retorna seções, perguntas, tipos e destinos do template |
-| `POST /knowledge/bases/{base_id}/onboarding-runs` | Owner | cria rascunho com `template_code`, `template_version` e `answers` |
+| `GET /knowledge/onboarding-templates/{template_code}` | autenticado | retorna seções (`scope`), perguntas, tipos e `target` de cada pergunta |
+| `POST /knowledge/bases/{base_id}/onboarding-runs` | Owner | cria rascunho; só `default_business_v2`/versão 2 (padrão), outro valor responde 422 |
 | `GET /knowledge/bases/{base_id}/onboarding-runs` | autenticado | lista execuções de onboarding da base |
 | `GET /knowledge/bases/{base_id}/onboarding-runs/{run_id}` | autenticado | consulta rascunho, preview e estado |
 | `PATCH /knowledge/bases/{base_id}/onboarding-runs/{run_id}` | Owner | substitui respostas e recalcula preview |
 | `POST /knowledge/bases/{base_id}/onboarding-runs/{run_id}/preview` | Owner | recalcula preview sem publicar |
-| `POST /knowledge/bases/{base_id}/onboarding-runs/{run_id}/publish` | Owner | cria/atualiza Regras, FAQ, Produtos e Serviços |
+| `POST /knowledge/bases/{base_id}/onboarding-runs/{run_id}/publish` | Owner | grava o Perfil da Empresa e cria/atualiza Políticas, FAQ, Produtos e Serviços |
 
 Publicar onboarding também altera o conteúdo estruturado da Base e deixa
 `structured_index_status=pending` até uma nova indexação.
@@ -335,8 +406,23 @@ Publicar onboarding também altera o conteúdo estruturado da Base e deixa
 As perguntas são mantidas no backend em:
 
 ```text
-backend/app/knowledge/onboarding_templates/default_business_v1.json
+backend/app/knowledge/onboarding_templates/default_business_v2.json
 ```
+
+Cada pergunta declara um `target` executável e cada seção um `scope`:
+
+```json
+"target": {"type": "company_profile", "field": "public_name"}
+"target": {"type": "agent", "field": "communication_tone"}
+"target": {"type": "knowledge", "kind": "faq"}
+"target": {"type": "knowledge", "kind": "policy", "category": "cancellation"}
+"target": {"type": "catalog", "kind": "service"}
+```
+
+Seções: `business_identity`, `essential_info`, `customer_policies`, `catalog`,
+`guided_faq` (`scope=company`) e `agent_behavior` (`scope=agent`). O template
+`default_business_v1` continua legível para runs antigos, mas não cria nem
+publica execuções.
 
 Edite esse arquivo para adicionar, remover, reordenar ou ajustar perguntas e
 categorias. Preserve o `code` de perguntas já usadas, pois ele identifica
@@ -346,12 +432,13 @@ Exemplo mínimo:
 
 ```json
 {
-  "template_code": "default_business_v1",
-  "template_version": 1,
+  "template_code": "default_business_v2",
+  "template_version": 2,
   "answers": {
     "business.public_name": "Empresa Exemplo",
     "business.segment": "serviços locais",
     "business.service_hours": "Segunda a sexta, das 08h às 18h.",
+    "policy.cancellation": "Cancelamentos com 24h de antecedência não têm custo.",
     "agent.tone": "cordial, simples e objetivo",
     "services": [
       {
@@ -374,17 +461,31 @@ Exemplo mínimo:
 
 O retorno do preview separa:
 
-- `rules`;
+- `company_profile` (só campos preenchidos);
+- `policies` (`source_code`, `title`, `content`, `category`);
 - `faqs`;
 - `products`;
 - `services`;
-- `completion_score`;
-- `skipped`.
+- `agent_behavior` (respostas da seção de comportamento);
+- `completion_score`: completude do Perfil previsto × 0,7 + 10 por ter
+  política, FAQ e item de catálogo;
+- `skipped` (pendências e respostas descartadas por limite).
+
+Não há mais FAQ sintética de identidade, endereço, horário ou pagamento: esses
+dados vão para o Perfil.
 
 Na publicação:
 
+- o Perfil é preenchido por merge: campo ausente ou lista vazia não apaga o
+  valor atual;
 - produtos e serviços com mesmo nome na mesma base são atualizados;
-- FAQ e Regras geradas pelo onboarding são rastreadas por `source_code`;
+- políticas e FAQ geradas pelo onboarding são rastreadas por `source_code`
+  (uma nova revisão atualiza em vez de duplicar);
+- `agent_behavior` não é aplicado a nenhum Agent: o run guarda as respostas e
+  o retorno traz `agent_behavior_pending: true`; quem aplica é o formulário do
+  Agent (`PATCH /agents/{id}`);
+- publicar um rascunho v1 responde 409 "Template desatualizado. Crie uma nova
+  revisão.";
 - uma execução publicada não pode ser republicada; crie nova execução para
   revisar conteúdo.
 
@@ -396,12 +497,14 @@ Estado da UI atual:
   embora sejam enviados como listas no mesmo payload da API;
 - a UI bloqueia salvar, gerar preview e publicar enquanto existirem campos
   obrigatórios do template sem resposta;
-- quando uma execução está publicada, a UI permite criar uma nova revisão a
-  partir das respostas publicadas;
+- a UI mostra só as seções `scope=company`; o comportamento é configurado no
+  formulário do Funcionário;
+- quando uma execução está publicada (ou é um rascunho v1), a UI permite
+  criar uma nova revisão no template atual com as respostas compatíveis;
 - o preview de catálogo mostra descrição, categoria, preço, duração,
   disponibilidade e exigência de agendamento quando aplicável;
-- o frontend deve recarregar a Base após publicação para atualizar Regras, FAQ,
-  Produtos e Serviços.
+- o frontend deve recarregar a Base após publicação para atualizar Políticas,
+  FAQ, Produtos e Serviços.
 
 ## 8. Agendamentos
 

@@ -9,6 +9,34 @@ Micro e médias empresas normalmente chegam com informação espalhada: parte em
 planilhas, parte em mensagens, parte na cabeça do dono. O GuildBox precisa
 transformar isso em conhecimento confiável, consultável e fácil de manter.
 
+## Estado após a spec 0003 (2026-10-27)
+
+A separação em três destinos está implementada; partes deste documento que
+falam de `company_rule`, de FAQ sintética de identidade e de `destinations`
+descritivo ficaram superadas:
+
+- **Perfil da Empresa** (`company_profiles`) guarda identidade e informações
+  essenciais; é da Company, não de uma Base, e chega a todos os Agents.
+- **Políticas** (`kind=policy`, tabela `customer_policies`) substituem as
+  Regras da Empresa: são textos dizíveis ao cliente, com categoria
+  (cancelamento, reagendamento, trocas, garantia, atraso, pagamento, outra).
+  `company_rule` e as rotas `/rules` deixaram de existir.
+- **Comportamento do Agent** (tom, emojis, identificação, quando chamar
+  humano, assuntos proibidos, nunca prometer) vive no próprio Agent;
+  refinamento do Perfil por Agent também (`profile_extra_context`,
+  `profile_excluded_fields`).
+- **Template v2** (`default_business_v2.json`): cada pergunta tem `target`
+  executável e cada seção um `scope`. Preview e publicação seguem esses
+  destinos; não há mais FAQ sintética. Comportamento não é publicado pelo
+  run: fica pendente (`agent_behavior_pending`) para o formulário do Agent.
+- **Base principal** (`is_primary`): onde o Perfil é indexado (até quatro
+  fontes `company_profile`).
+- A migration de dados converteu regras em políticas ou comportamento do
+  Agent e as FAQs sintéticas em Perfil.
+
+Contrato em `docs/API.md` §4, §6 e §7; desenho em
+`docs/planning/specs/0003-perfil-empresa-destinos/SPEC.md`.
+
 ## Decisão de produto
 
 O conhecimento principal do Agent deve nascer de um onboarding guiado, não apenas
@@ -252,7 +280,7 @@ Cada resposta pode alimentar um ou mais destinos.
 | --- | --- | --- |
 | `company_profile` | identidade e descrição geral | nome público, nicho, diferencial |
 | `faq` | pergunta comum com resposta objetiva | endereço, horário, pagamento |
-| `company_rule` | limite, política ou instrução de atendimento | não prometer prazo, chamar humano |
+| ~~`company_rule`~~ | superado pela 0003: política dizível → `policy`; instrução de atendimento → comportamento do Agent | — |
 | `product` | item vendável | pomada, shampoo, plano |
 | `service` | serviço prestado | corte, consulta, avaliação |
 | `semantic_source` | texto indexável para resposta natural | “sobre a empresa”, “como atendemos” |
@@ -677,11 +705,13 @@ Evolução:
 - resposta direta só deve ser fallback ou modo econômico controlado;
 - o padrão desejado é entregar a FAQ como fonte para o modelo reescrever.
 
-### Regras
+### Regras (substituídas por Políticas na 0003)
 
-Hoje: instruções confiáveis da empresa.
+Hoje: a aba se chama Políticas e guarda textos dizíveis ao cliente, com
+categoria. Instruções de atendimento (tom, limites, quando chamar humano)
+passaram para o formulário do Agent.
 
-Evolução:
+Evolução anterior à 0003, mantida como registro:
 
 - separar regra de atendimento, política comercial e restrição operacional;
 - indexar como fonte com prioridade;

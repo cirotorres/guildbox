@@ -2,21 +2,47 @@
 
 ## Modelo
 
+O conhecimento tem três destinos (spec 0003):
+
+1. **Perfil da Empresa** (`company_profiles`, 1:1 com a Company): nome,
+   segmento, descrição, ofertas, diferenciais, o que não atende, endereço,
+   referência, horário, feriados, pagamento, acesso e contatos. Não pertence a
+   nenhuma Base e chega a **todos** os Agents da Company.
+2. **Bases de Conhecimento**, com políticas visíveis ao cliente, FAQ,
+   produtos, serviços e documentos CSV/XLSX.
+3. **Comportamento do Agent** (no próprio Agent): tom, emojis, identificação,
+   quando chamar humano, assuntos proibidos e o que nunca prometer.
+
 Uma Knowledge Base pertence à Company e pode conter:
 
-- regras;
+- políticas (cancelamento, reagendamento, trocas, garantia, atraso,
+  pagamento, outras);
 - FAQ;
 - produtos;
 - serviços;
 - documentos CSV/XLSX.
 
-Agents consultam somente Bases ativas explicitamente associadas. Produtos e
-serviços são conhecimento estruturado; documentos complementam a resposta via
-retrieval.
+Agents consultam somente Bases ativas explicitamente associadas. Cada Company
+tem no máximo uma **Base principal** (`is_primary`), onde o Perfil é indexado.
+Produtos e serviços são conhecimento estruturado; documentos complementam a
+resposta via retrieval.
+
+Refinamento por Agent fica no Agent: `profile_extra_context` acrescenta um fato
+que só aquele Agent conhece (ex.: "atendo somente a unidade Aldeota") e
+`profile_excluded_fields` lista campos do Perfil que ele não deve usar. Nenhum
+dos dois altera o Perfil.
 
 ## Como o Agent usa cada tipo
 
-- Regras entram como instruções confiáveis da empresa no contexto do Agent.
+- O Perfil da Empresa entra como evidência (`company_profile`), em até quatro
+  seções (identidade, localização, atendimento, pagamento), por busca
+  semântica e lexical, sempre com o texto atual e sem os campos excluídos pelo
+  Agent.
+- Políticas são fontes legítimas de resposta. Até a spec 0005 chegam ao prompt
+  no bloco "REGRAS CONFIÁVEIS DA EMPRESA" (e não como evidência).
+- O comportamento do Agent entra no bloco "INSTRUÇÕES DE MAIOR PRIORIDADE"
+  (uso de emojis, identificação, quando chamar humano, assuntos proibidos,
+  nunca prometer, complemento deste funcionário).
 - FAQ entra como evidência estruturada. Quando o modelo admite falta de
   informação, mas existe uma FAQ com correspondência forte, o backend responde
   com a resposta cadastrada da FAQ para evitar handoff indevido.
@@ -36,38 +62,32 @@ lugar aos documentos vetoriais está descrito em
 A evolução planejada para tornar o Agent mais natural e menos dependente de
 cadastro manual perfeito está registrada em
 `docs/features/KNOWLEDGE_ONBOARDING_AND_RAG.md`. Ela propõe um onboarding guiado
-que preenche Perfil, FAQ, Regras, Produtos, Serviços e fontes semânticas antes
-do atendimento real.
+que preenche Perfil, Políticas, FAQ, Produtos, Serviços e fontes semânticas
+antes do atendimento real.
 
 ## Kit mínimo de entrada da empresa
 
-Toda Company que quiser um Agent com boa comunicação deve cadastrar uma Base com
-informações institucionais antes de ativar o atendimento real. No MVP, isso pode
-ser feito com Regras, FAQ, Produtos, Serviços e documentos CSV/XLSX.
+Toda Company que quiser um Agent com boa comunicação deve preencher o Perfil da
+Empresa e uma Base com políticas e catálogo antes de ativar o atendimento real.
+O onboarding guiado (aba Onboarding da Base) faz isso de uma vez.
 
 ### Obrigatório para boa resposta inicial
 
-1. Perfil institucional em FAQ:
+1. Perfil da Empresa (Configurações ou onboarding):
 
-   - “Quem é a empresa?”
-   - “O que a empresa oferece?”
-   - “Com o que vocês trabalham?”
-   - “Qual é o diferencial ou estilo de atendimento?”
+   - nome, segmento, descrição curta e principais ofertas;
+   - diferenciais e o que a empresa não atende;
+   - endereço/unidade, horário de atendimento, formas de pagamento e
+     contatos oficiais.
 
-2. Dados básicos em FAQ:
+2. Políticas na Base: atraso, cancelamento, reagendamento, garantia ou troca,
+   quando existirem.
 
-   - endereço/unidade;
-   - horário de atendimento;
-   - formas de pagamento;
-   - canais de contato;
-   - políticas de atraso, cancelamento, garantia ou troca, quando existirem.
+3. Comportamento de cada Funcionário (formulário do Agent):
 
-3. Regras de atendimento:
-
-   - tom desejado;
-   - o que o Agent pode e não pode prometer;
-   - quando chamar atendimento humano;
-   - limites de preço, agenda, prazos e exceções.
+   - tom e uso de emojis;
+   - o que o Agent nunca deve prometer e assuntos que não responde;
+   - quando chamar atendimento humano.
 
 4. Catálogo:
 
@@ -212,7 +232,10 @@ Concluído:
 - busca semântica isolada por Company/Base/Agent;
 - fontes e fallback seguro no Playground e pipeline.
 - schema backend inicial de onboarding guiado;
-- preview e publicação de onboarding em Regras, FAQ, Produtos e Serviços.
+- preview e publicação de onboarding no Perfil da Empresa, Políticas, FAQ,
+  Produtos e Serviços (template v2 com destinos executáveis);
+- Perfil da Empresa, políticas visíveis ao cliente, Base principal e
+  comportamento/refinamento por Agent (spec 0003).
 
 Pendente:
 
@@ -221,6 +244,6 @@ Pendente:
 - retenção e restauração;
 - simplificação visual do processo;
 - interface do onboarding guiado de conhecimento;
-- indexação semântica de FAQ, Regras, Produtos e Serviços;
+- reindexação automática após alterações (spec 0007);
 - respostas mais naturais usando fontes estruturadas como contexto do modelo;
 - novos formatos somente após necessidade validada.

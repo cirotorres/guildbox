@@ -60,13 +60,23 @@ estados diferentes. No MVP, somente Instagram é funcional.
 ### Agent
 
 É o Funcionário Virtual. Possui identidade, objetivo, personalidade, regras,
-fuso, agenda de atendimento, comportamento fora do horário, Channel e Bases
-associadas. Somente um Agent pode estar ativo por Channel.
+comportamento (tom, emojis, identificação, quando chamar humano, assuntos
+proibidos, o que nunca prometer), fuso, agenda de atendimento, comportamento
+fora do horário, Channel e Bases associadas. Somente um Agent pode estar ativo
+por Channel.
+
+### Perfil da Empresa
+
+Fatos institucionais da Company (nome, segmento, descrição, ofertas,
+diferenciais, o que não atende, endereço, horário, feriados, pagamento, acesso
+e contatos). É único por Company, não pertence a nenhuma Base e todo Agent da
+Company o recebe.
 
 ### Knowledge Base
 
-Agrupa regras, FAQ, produtos, serviços e documentos. Um Agent consulta apenas
-Bases ativas explicitamente associadas a ele.
+Agrupa políticas visíveis ao cliente, FAQ, produtos, serviços e documentos. Um
+Agent consulta apenas Bases ativas explicitamente associadas a ele. Cada
+Company tem no máximo uma Base principal, onde o Perfil é indexado.
 
 ### Conversation
 
@@ -134,9 +144,18 @@ IA e humano não respondem simultaneamente.
 31. Owner/Operator continuam respeitando permissões mesmo sem planos.
 32. Stripe e margem sobre créditos de IA permanecem planejados, não ativos.
 
+### Perfil e destinos do conhecimento
+
+33. Refinamento por Agent é no Agent: um fato que só um Agent conhece
+    (`profile_extra_context`) ou um campo do Perfil que ele não deve usar
+    (`profile_excluded_fields`) nunca altera o Perfil da Empresa.
+34. Cada informação tem um destino: fato da empresa vai para o Perfil, texto
+    dizível sobre condições vai para Políticas, jeito de atender vai para o
+    comportamento do Agent. O onboarding publica pelo destino declarado em cada
+    pergunta.
+
 ## Critério de evolução
 
 Uma nova entidade ou regra só deve ser criada quando representar um conceito de
 negócio real. Detalhes técnicos permanecem internos aos módulos. Mudanças nas
 regras acima exigem atualização deste documento e testes correspondentes.
-

@@ -102,6 +102,7 @@ Convenções em `app/shared/models/base.py`:
 Agregados por domínio (tabela → classe está no [MAPA.md](MAPA.md#5-tabelas--modelo--migration-de-origem)):
 
 - **Identidade**: `companies` (plano informativo, `zernio_profile_id` único),
+  `company_profiles` (Perfil da Empresa 1:1, `content_version`),
   `users` (e-mail único global, `role` owner|operator, `auth_version`),
   `invitations`, `password_reset_tokens`.
 - **Canais**: `channels` (`type` instagram|whatsapp, `connection_status`,
@@ -110,11 +111,15 @@ Agregados por domínio (tabela → classe está no [MAPA.md](MAPA.md#5-tabelas--
   external_event_id)`), `channel_account_events` (anti-replay global de
   eventos de conta).
 - **Agents**: `agents` (`weekly_schedule` JSONB, `outside_hours_behavior`,
-  `appointments_enabled`, `config_version`, `status` paused|active),
+  `appointments_enabled`, comportamento `emoji_usage`/`disclosure`/
+  `handoff_rules`/`forbidden_topics`/`never_promise`, refinamento
+  `profile_extra_context`/`profile_excluded_fields`, `config_version`,
+  `status` paused|active),
   `agent_change_requests` (controle otimista por `base_config_version`).
 - **Conhecimento**: `knowledge_bases` (`content_version`,
-  `structured_index_status`), `knowledge` (tabela-mãe com `kind` e `status`) +
-  filhas `company_rules`, `frequently_asked_questions`, `catalog_items` (+
+  `structured_index_status`, `is_primary` único por Company), `knowledge`
+  (tabela-mãe com `kind` policy|faq|product|service e `status`) +
+  filhas `customer_policies`, `frequently_asked_questions`, `catalog_items` (+
   `product_details`, `service_details`), `structured_knowledge_embeddings`,
   `agent_knowledge_bases` (associação explícita), tabelas de onboarding.
 - **Documentos**: `documents` (status de processamento e de índice),
@@ -132,7 +137,7 @@ Agregados por domínio (tabela → classe está no [MAPA.md](MAPA.md#5-tabelas--
 
 ### Migrations
 
-Cadeia linear com head único `b6a4f8d2c913`:
+Cadeia linear com head único `68a3dc740060`:
 
 ```text
 50cacaa28acc companies/users → bae514ece66e channels → 834da0591610 invitations
@@ -149,9 +154,13 @@ Cadeia linear com head único `b6a4f8d2c913`:
 → f3a9b8c7d6e5 external_username → d7a4e2c9f180 avatar_id
 → a8d2f4b9c701 sessões V2 → c6d8f2a1b9e4 onboarding
 → f9b1c3d4e5a6 embeddings estruturados → b6a4f8d2c913 structured_index_status
+→ b141b129d766 Perfil, políticas e comportamento do Agent (schema, 0003-A)
+→ 68a3dc740060 regras → políticas/Agent/Perfil e DROP company_rules (dados, 0003-B)
 ```
 
-Migrations alteram schema e índices; nunca semeiam dados. As revisões
+Migrations alteram schema e índices; nunca semeiam dados. Exceção registrada:
+`68a3dc740060` migra dados existentes (regras e FAQs sintéticas) para os
+destinos da 0003; não cria dado novo. As revisões
 `a6b1c2d3e4f5` e `b8c2d3e4f5a6` se anulam (profile Zernio por canal e de volta
 por Company), ambas com data-migration SQL.
 
@@ -268,11 +277,14 @@ actor. O mesmo vale para `reconcile_channel_delivery_events`.
    2. Guardrail: Agent com `appointments_enabled` e frase de agenda recebe
       mensagem fixa (defesa redundante à capability).
    3. `retrieval.search_structured_knowledge` (até `AI_STRUCTURED_MAX_ITEMS`):
-      regras ativas das bases do Agent entram sempre como instruções; FAQ e
-      catálogo entram como evidência por busca semântica em
-      `structured_knowledge_embeddings` (score `1 − distância`, piso
-      `AI_RETRIEVAL_MIN_SCORE`) unida à busca lexical com boosts para perguntas
-      institucionais, de agenda e de preço.
+      políticas ativas das bases do Agent entram sempre no bloco de regras
+      (transição até a 0005); FAQ, catálogo e o Perfil da Empresa entram como
+      evidência por busca semântica em `structured_knowledge_embeddings`
+      (score `1 − distância`, piso `AI_RETRIEVAL_MIN_SCORE`) unida à busca
+      lexical com boosts para perguntas institucionais, de agenda e de preço.
+      O Perfil (`company_profile`, até 4 seções) chega a qualquer Agent da
+      Company, com texto sempre do Perfil vigente e sem os campos de
+      `profile_excluded_fields`.
    4. Sem evidência estruturada, `retrieval.search_documents` em
       `document_chunks` (`AI_RETRIEVAL_TOP_K`, mesmo piso), só documentos
       `ready` e indexados, só bases associadas. Falha do provedor de embeddings
@@ -284,7 +296,10 @@ actor. O mesmo vale para `reconcile_channel_delivery_events`.
       LLM.
    7. `context_builder.build_agent_context` monta o prompt com orçamentos de
       caracteres (`AI_CONTEXT_MAX_CHARACTERS`: regras 1/12, evidência 1/4,
-      histórico 1/6) e blocos marcados como confiáveis ou não confiáveis.
+      histórico 1/6) e blocos marcados como confiáveis ou não confiáveis. O
+      bloco de maior prioridade inclui `behavior_lines(agent)` (emojis,
+      identificação, quando chamar humano, assuntos proibidos, nunca
+      prometer) e o complemento do funcionário (`profile_extra_context`).
    8. `usage.start` grava `ai_usage_records` como `started` antes da chamada;
       `OllamaProvider.complete` faz `POST /api/chat`; falha tenta um fallback de
       preço por catálogo, senão `SAFE_FALLBACK` com `needs_human=True`.
@@ -359,21 +374,27 @@ Qualquer alteração efetiva chama `_bump_content_version`, que também marca
 `structured_index_status=pending`. A reindexação é manual e síncrona
 (`POST /knowledge/bases/{id}/structured-index` ou o script
 `index_structured_knowledge.py`): apaga todos os embeddings da base e os
-recria em lotes de `EMBEDDING_BATCH_SIZE`. Regras nunca entram como evidência;
-só como instruções confiáveis.
+recria em lotes de `EMBEDDING_BATCH_SIZE`. Na Base principal, o índice inclui
+até quatro fontes do Perfil (`kind=company_profile`, `knowledge_id` nulo). Até a
+0005, políticas não entram como evidência; chegam pelo bloco de regras.
 
 ### Onboarding
 
-O template vem do arquivo `onboarding_templates/default_business_v1.json`
-(5 seções, 20 perguntas) e é validado ao carregar. Um
+O template atual vem de `onboarding_templates/default_business_v2.json` (6
+seções; cada pergunta com `target` executável e cada seção com `scope`) e é
+validado ao carregar: `target` precisa apontar para campo do Perfil, campo de
+comportamento do Agent, `faq`/`policy` com categoria válida ou catálogo, e ser
+coerente com o `scope`. O v1 continua carregável só para leitura. Um
 `KnowledgeOnboardingRun` guarda `answers` e `generated_preview`;
-`knowledge/onboarding.build_onboarding_preview` é pura e transforma respostas
-em regras, FAQ, produtos e serviços com `source_code`. Publicar cria ou
-atualiza itens: regras e FAQ são rastreadas por publicação anterior
-(`knowledge_onboarding_publications`), produtos e serviços por nome. Cada item
-é commitado separadamente; uma execução publicada não pode ser republicada. A
-tabela `knowledge_onboarding_templates` existe, mas nenhum código grava ou lê
-nela.
+`knowledge/onboarding.build_onboarding_preview(answers, template)` é pura e
+roteia cada resposta pelo `target` para `company_profile`, `policies`, FAQ,
+produtos, serviços e `agent_behavior`. Publicar (só v2) faz merge no Perfil,
+garante a Base principal e cria ou atualiza itens: políticas e FAQ rastreadas
+por publicação anterior (`knowledge_onboarding_publications`), produtos e
+serviços por nome. `agent_behavior` não é aplicado a Agent algum
+(`agent_behavior_pending`). Cada item é commitado separadamente; uma execução
+publicada não pode ser republicada. A tabela `knowledge_onboarding_templates`
+existe, mas nenhum código grava ou lê nela.
 
 ### Documentos
 
@@ -500,9 +521,8 @@ documentação.
   por código.
 - **Tabela morta**: `knowledge_onboarding_templates` (templates vêm do JSON;
   `runs.template_id` fica nulo).
-- **Pergunta sem destino**: `business.official_contacts` existe no template e
-  não é lida por `build_onboarding_preview`; o campo `destinations` do JSON é
-  apenas descritivo.
+- ~~**Pergunta sem destino**~~: resolvida na spec 0003 (`official_contacts`
+  vai para o Perfil; o template v2 usa `target` executável).
 - **Convite expirado continua `pending`** e bloqueia novo convite ao mesmo
   e-mail até ser revogado.
 - **Código sem uso**: `channels/adapters/instagram.py`, protocolos legados em

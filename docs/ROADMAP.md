@@ -25,8 +25,9 @@ Prioridade:
 ### K1 — Knowledge Onboarding e RAG natural
 
 1. documentar a arquitetura de onboarding de conhecimento; **concluído**
-2. definir quais respostas viram Perfil, FAQ, Regras, Produtos, Serviços e
-   fontes semânticas; **concluído no schema K2**
+2. definir quais respostas viram Perfil, FAQ, Políticas, Produtos, Serviços e
+   fontes semânticas; **concluído no schema K2; destinos executáveis no
+   template v2 (spec 0003)**
 3. planejar a evolução do AI Engine para usar fontes estruturadas como contexto
    do modelo, reduzindo respostas secas de FAQ;
 4. manter agendamento fora deste corte, como skill/transação separada.
@@ -39,11 +40,11 @@ onboarding guiado, sem exigir PDFs ou conhecimento técnico sobre RAG.
 1. criar tabelas ou modelos para runs/templates/publications; **concluído**
 2. gerar preview a partir das respostas; **concluído**
 3. publicar em Knowledge Base existente; **concluído**
-4. criar/atualizar FAQ, Regras, Produtos e Serviços com origem rastreável;
+4. criar/atualizar FAQ, Políticas, Produtos e Serviços com origem rastreável;
    **concluído no backend inicial**
-5. preservar edição manual e evitar duplicidade em republicações. **parcial:
-   produtos/serviços atualizam por nome e FAQ/regras por `source_code`; proteção
-   campo a campo fica para evolução**
+5. preservar edição manual e evitar duplicidade em republicações. **concluído
+   na spec 0003: produtos/serviços atualizam por nome, FAQ/políticas por
+   `source_code` e o Perfil por merge (campo omitido não apaga)**
 
 Critério: um onboarding respondido em rascunho consegue gerar conhecimento
 estruturado editável sem indexação semântica ainda.
@@ -59,7 +60,9 @@ estruturado editável sem indexação semântica ainda.
 5. transformar listas JSON em campos repetíveis; **concluído em K4.2**
 6. criar nova revisão após uma publicação; **concluído em K4.3**
 7. destacar campos obrigatórios não preenchidos; **concluído em K4.4**
-8. permitir editar/remover itens gerados depois da publicação; **pendente**
+8. permitir editar/remover itens gerados depois da publicação; **concluído na
+   spec 0003: políticas, FAQ e catálogo nas abas da Base, Perfil em
+   Configurações, comportamento no formulário do Agent**
 9. mostrar completude e lacunas da base com validação visual; **parcial**
 10. preparar preview para edição item a item antes de publicar; **pendente**
 

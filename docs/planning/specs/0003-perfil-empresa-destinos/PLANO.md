@@ -5,7 +5,7 @@
 | Spec | [SPEC.md](SPEC.md) |
 | Branch | `feat/0003-perfil-empresa-destinos` (executada em `feat/refactor-0002-0009`, ver guia mestre) |
 | Iniciado em | 2026-10-27 |
-| Concluído em | |
+| Concluído em | 2026-10-27 (verde na branch de refatoração; sem merge) |
 
 ## Baseline
 
@@ -437,37 +437,37 @@ Validação:
 
 | Verificação | Comando | Resultado | Data |
 |---|---|---|---|
-| Lint | `ruff check .` | | |
-| Testes | `pytest -q` | | |
-| Schema | `alembic check` | | |
-| Frontend | `npm run lint && npm test -- --run && npm run build` | | |
+| Lint | `ruff check .` | All checks passed! | 2026-10-27 |
+| Testes | `pytest -q` | 457 passed, 0 failed | 2026-10-27 |
+| Schema | `alembic check` | No new upgrade operations detected; head `68a3dc740060` | 2026-10-27 |
+| Frontend | `npm run lint && npm test -- --run && npm run build` | lint 0 erros (2 avisos pré-existentes); 48 passed; build ok | 2026-10-27 |
 
 | Critério | Evidência (teste ou passo manual) | Resultado |
 |---|---|---|
-| CA-1 | `test_company_profile.py::test_profile_is_created_empty_on_first_read` | |
-| CA-2 | `test_owner_updates_profile_and_bumps_version_once`, `test_operator_cannot_update_profile`, `test_profile_is_tenant_isolated` | |
-| CA-3 | `test_profile_completion_weights` | |
-| CA-4 | `test_knowledge_policies.py` (4 testes) | |
-| CA-5 | `test_rules_routes_are_gone` + `grep -r COMPANY_RULE app/` vazio | |
-| CA-6 | `test_knowledge_bases.py` (3 testes) | |
-| CA-7 | `test_agents.py`, `test_agent_change_requests.py` | |
-| CA-8 | `test_knowledge_onboarding.py` (template) | |
-| CA-9 | `test_knowledge_onboarding.py` (preview) | |
-| CA-10 | `test_knowledge_onboarding_api.py` | |
-| CA-11 | `test_publish_v1_draft_is_rejected_409`, `test_create_run_v1_is_rejected_422` | |
-| CA-12 | `test_migration_0003.py` | |
-| CA-13 | `test_structured_knowledge.py`, `test_vector_retrieval.py` | |
-| CA-14 | `test_prompt_contains_never_promise_line` | |
-| CA-15 | frontend verde + 3 testes novos | |
-| CA-16 | revisão manual dos docs | |
+| CA-1 | `test_company_profile.py::test_profile_is_created_empty_on_first_read` | ✅ |
+| CA-2 | `test_owner_updates_profile_and_bumps_version_once`, `test_operator_cannot_update_profile`, `test_profile_is_tenant_isolated` | ✅ |
+| CA-3 | `test_profile_completion_weights` (13 casos) + `..._is_100_when_all_scored_fields_are_filled` | ✅ |
+| CA-4 | `test_knowledge_policies.py` (6 testes) | ✅ |
+| CA-5 | `test_rules_routes_are_gone`; `KnowledgeKind.COMPANY_RULE`/`CompanyRule` inexistentes em `app/` (só o campo descritivo `destinations` do template v1) | ✅ |
+| CA-6 | `test_knowledge_bases.py` (6 testes de Base principal) | ✅ |
+| CA-7 | `test_agents.py` (5), `test_agent_change_requests.py` (2) | ✅ |
+| CA-8 | `test_knowledge_onboarding.py` (template v2 + 7 casos de `target` inválido + `target` obrigatório) | ✅ |
+| CA-9 | `test_knowledge_onboarding.py` (preview por destino, sem FAQ sintética, fórmula) | ✅ |
+| CA-10 | `test_knowledge_onboarding_api.py` (merge do Perfil, políticas por `source_code`, `agent_behavior_pending`, Base principal) | ✅ |
+| CA-11 | `test_publish_v1_draft_is_rejected_409`, `test_create_run_v1_is_rejected_422` | ✅ |
+| CA-12 | `test_migration_0003.py` (pré-A → A → B → head, cenários (a)–(d), `command.check`) + ensaio em cópia do dev | ✅ |
+| CA-13 | `test_structured_knowledge.py` (8 testes de Perfil/políticas) | ✅ |
+| CA-14 | `test_prompt_contains_never_promise_line` | ✅ |
+| CA-15 | lint/test/build verdes; `agentForm.test.ts`, `knowledge.test.ts`, `companies.test.ts` | ✅ (RED não observado na camada HTTP; ver Desvios T12) |
+| CA-16 | `API.md` §4/§6/§7, `backend/MAPA.md`, `features/KNOWLEDGE.md`, `KNOWLEDGE_ONBOARDING_AND_RAG.md`, `PRODUCT.md`, `TECNICO.md`, `STATE.md`, `HISTORY.md`, `ROADMAP.md`, `QUADRO.md` | ✅ |
 
 ## Encerramento
 
-- [ ] `docs/STATE.md`
-- [ ] documento da funcionalidade
-- [ ] `docs/API.md`
-- [ ] `docs/backend/MAPA.md`
-- [ ] `docs/ROADMAP.md` (K3 item 5 e K4 item 8 concluídos)
-- [ ] entrada em `docs/HISTORY.md`
-- [ ] merge em `main` e branch apagada
-- [ ] `docs/planning/QUADRO.md` atualizado
+- [x] `docs/STATE.md`
+- [x] documento da funcionalidade (`features/KNOWLEDGE.md`, `KNOWLEDGE_ONBOARDING_AND_RAG.md`)
+- [x] `docs/API.md`
+- [x] `docs/backend/MAPA.md` (e `TECNICO.md`, `PRODUCT.md`)
+- [x] `docs/ROADMAP.md` (K1 item 2, K3 item 5 e K4 item 8)
+- [x] entrada em `docs/HISTORY.md`
+- [ ] merge em `main` e branch apagada — **não se aplica neste ciclo** (guia mestre: NO MERGE)
+- [x] `docs/planning/QUADRO.md` atualizado

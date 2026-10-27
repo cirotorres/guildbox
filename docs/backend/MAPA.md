@@ -6,7 +6,10 @@ certo sem reler o projeto. O "como funciona" está em
 [../API.md](../API.md).
 
 Levantado em 2026-10-08 a partir do código (109 rotas enumeradas pelo FastAPI,
-34 migrations, 37 tabelas). Caminhos abaixo são relativos a `backend/`.
+34 migrations, 37 tabelas) e atualizado na spec 0003 em 2026-10-27 (111
+operações no OpenAPI, 36 migrations, 38 tabelas: entram `company_profiles` e
+`customer_policies`, sai `company_rules`). Caminhos abaixo são relativos a
+`backend/`.
 
 ## 1. Convenções de leitura
 
@@ -35,7 +38,7 @@ backend/
 │   └── intent_cases_50.json    50 frases versionadas para regressão de intenção
 ├── migrations/
 │   ├── env.py                  importa todos os models; URL = settings.database_url
-│   └── versions/               34 revisões lineares; head b6a4f8d2c913
+│   └── versions/               36 revisões lineares; head 68a3dc740060
 ├── scripts/                    utilitários de operação local (sem HTTP/auth)
 ├── tests/                      pytest contra PostgreSQL real (DATABASE_URL_TEST)
 │   └── fixtures/               payloads Zernio e eventos de canal
@@ -55,7 +58,8 @@ backend/
     │   └── schemas.py          Page[T] (sem uso hoje)
     ├── billing/plans.py        Plan basic|pro e PLAN_LIMITS (desligado por padrão)
     ├── auth/                   signup, login, /me, convite (aceite), reset de senha
-    ├── companies/              Company, User, Invitation; equipe e convites
+    ├── companies/              Company, User, Invitation, CompanyProfile; equipe e convites
+    │   └── profile.py          Perfil da Empresa: campos, completude, seções do índice
     ├── channels/               Channel lógico, Zernio Connect, webhook, gateway
     │   ├── router.py           CRUD + connection/health/disconnect + callback
     │   ├── webhook_router.py   POST /webhooks/zernio (HMAC, limite de corpo)
@@ -86,11 +90,11 @@ backend/
     │   ├── validator.py        SAFE_FALLBACK, HUMAN_OFFER_FALLBACK, [NEEDS_HUMAN]
     │   ├── usage.py            AIUsageRecord (telemetria do chat principal)
     │   └── models.py           ai_usage_records
-    ├── knowledge/              Bases, regras, FAQ, produtos, serviços, onboarding
-    │   ├── structured_indexing.py  embeddings de itens estruturados (rebuild total)
-    │   ├── onboarding.py       respostas → preview publicável (puro, sem DB)
-    │   ├── onboarding_templates.py  carrega/valida JSON de templates
-    │   └── onboarding_templates/default_business_v1.json  único template
+    ├── knowledge/              Bases (principal), políticas, FAQ, produtos, serviços, onboarding
+    │   ├── structured_indexing.py  embeddings de itens estruturados e do Perfil (rebuild total)
+    │   ├── onboarding.py       respostas → preview por destino (puro, sem DB)
+    │   ├── onboarding_templates.py  carrega/valida JSON de templates (target, scope)
+    │   └── onboarding_templates/default_business_v2.json  template atual (v1 só leitura)
     ├── documents/              CSV/XLSX: upload, parser, chunking, indexação
     │   ├── storage.py          LocalDocumentStorage (único backend implementado)
     │   ├── parser.py           CSV/XLSX → JSONL + schema + preview
@@ -170,6 +174,8 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | POST | `/companies/invitations` | Owner | `create_invitation` (201) |
 | GET | `/companies/invitations` | Owner | `list_invitations` |
 | DELETE | `/companies/invitations/{invitation_id}` | Owner | `revoke_invitation` (204) |
+| GET | `/companies/me/profile` | autenticado | `get_my_company_profile` (cria vazio) |
+| PUT | `/companies/me/profile` | Owner | `replace_my_company_profile` |
 
 ### channels (`app/channels/router.py`, `app/channels/webhook_router.py`)
 
@@ -214,7 +220,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | POST | `/knowledge/bases` | Owner | `create_knowledge_base` (201) |
 | GET | `/knowledge/bases?include_archived=` | autenticado | `list_knowledge_bases` |
 | GET | `/knowledge/bases/{knowledge_base_id}` | autenticado | `get_knowledge_base` |
-| PATCH | `/knowledge/bases/{knowledge_base_id}` | Owner | `update_knowledge_base` |
+| PATCH | `/knowledge/bases/{knowledge_base_id}` | Owner | `update_knowledge_base` (inclui `is_primary: true`) |
 | POST | `/knowledge/bases/{id}/onboarding-runs` | Owner | `create_knowledge_onboarding_run` (201) |
 | GET | `/knowledge/bases/{id}/onboarding-runs` | autenticado | `list_knowledge_onboarding_runs` |
 | GET | `/knowledge/bases/{id}/onboarding-runs/{run_id}` | autenticado | `get_knowledge_onboarding_run` |
@@ -222,10 +228,10 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | POST | `/knowledge/bases/{id}/onboarding-runs/{run_id}/preview` | Owner | `preview_knowledge_onboarding_run` |
 | POST | `/knowledge/bases/{id}/onboarding-runs/{run_id}/publish` | Owner | `publish_knowledge_onboarding_run` |
 | POST | `/knowledge/bases/{id}/structured-index` | Owner | `index_structured_knowledge_base` (síncrono) |
-| POST | `/knowledge/bases/{id}/rules` | Owner | `create_company_rule` (201) |
-| GET | `/knowledge/bases/{id}/rules?include_archived=` | autenticado | `list_company_rules` |
-| GET | `/knowledge/rules/{knowledge_id}` | autenticado | `get_company_rule` |
-| PATCH | `/knowledge/rules/{knowledge_id}` | Owner | `update_company_rule` |
+| POST | `/knowledge/bases/{id}/policies` | Owner | `create_policy` (201) |
+| GET | `/knowledge/bases/{id}/policies?include_archived=` | autenticado | `list_policies` |
+| GET | `/knowledge/policies/{knowledge_id}` | autenticado | `get_policy` |
+| PATCH | `/knowledge/policies/{knowledge_id}` | Owner | `update_policy` |
 | POST | `/knowledge/bases/{id}/faqs` | Owner | `create_faq` (201) |
 | GET | `/knowledge/bases/{id}/faqs?include_archived=` | autenticado | `list_faqs` |
 | GET | `/knowledge/faqs/{knowledge_id}` | autenticado | `get_faq` |
@@ -308,6 +314,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | `companies` | `Company` (`companies/models.py`) | `50cacaa28acc` |
 | `users` | `User` (`companies/models.py`) | `50cacaa28acc` |
 | `invitations` | `Invitation` (`companies/models.py`) | `834da0591610` |
+| `company_profiles` | `CompanyProfile` (`companies/models.py`, 1:1 com Company) | `b141b129d766` |
 | `password_reset_tokens` | `PasswordResetToken` (`auth/models.py`) | `c7a5f10d92e4` |
 | `channels` | `Channel` (`channels/models.py`) | `bae514ece66e` |
 | `channel_events` | `ChannelEvent` (`channels/models.py`) | `d47b8e2f5a30` |
@@ -317,12 +324,12 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | `knowledge_bases` | `KnowledgeBase` (`knowledge/models.py`) | `d91b4a2e6c30` |
 | `agent_knowledge_bases` | `Table` (`knowledge/models.py`) | `d91b4a2e6c30` |
 | `knowledge` | `Knowledge` (`knowledge/models.py`) | `e42c7d8f1a65` |
-| `company_rules` | `CompanyRule` | `e42c7d8f1a65` |
+| `customer_policies` | `CustomerPolicy` (substitui `company_rules`, removida em `68a3dc740060`) | `b141b129d766` |
 | `frequently_asked_questions` | `FrequentlyAskedQuestion` | `e42c7d8f1a65` |
 | `catalog_items` | `CatalogItem` | `f36a9b0c2d74` |
 | `product_details` | `ProductDetails` | `f36a9b0c2d74` |
 | `service_details` | `ServiceDetails` | `f36a9b0c2d74` |
-| `structured_knowledge_embeddings` | `StructuredKnowledgeEmbedding` | `f9b1c3d4e5a6` |
+| `structured_knowledge_embeddings` | `StructuredKnowledgeEmbedding` (`id` próprio e `knowledge_id` nullable desde `b141b129d766`) | `f9b1c3d4e5a6` |
 | `knowledge_onboarding_templates` | `KnowledgeOnboardingTemplate` (sem uso no código) | `c6d8f2a1b9e4` |
 | `knowledge_onboarding_runs` | `KnowledgeOnboardingRun` | `c6d8f2a1b9e4` |
 | `knowledge_onboarding_publications` | `KnowledgeOnboardingPublication` | `c6d8f2a1b9e4` |
@@ -389,9 +396,9 @@ responsabilidade do outbox, não do Dramatiq).
 |---|---|---|
 | `debug_agent_message.py --message` | mostra intenção determinística, decisão final, candidatos, flags de agenda, resposta instantânea e fontes estruturadas para uma frase | leitura; chama embeddings |
 | `evaluate_intents.py` | roda `evaluations/intent_cases_50.json` contra `classify_intent_decision` (sem LLM); sai com 1 se falhar | nada no banco |
-| `index_structured_knowledge.py [--base]` | reconstrói embeddings estruturados da base ativa mais recente | `structured_knowledge_embeddings`, `knowledge_bases.structured_index_*` |
+| `index_structured_knowledge.py [--base]` | reconstrói embeddings estruturados da Base principal (ou da ativa mais recente; `--base` escolhe) | `structured_knowledge_embeddings`, `knowledge_bases.structured_index_*` |
 | `ollama_smoke.py` | testa embed e chat do `OllamaProvider` | nada no banco |
-| `seed_barbershop_knowledge_demo.py` | base "Barbearia Vintage Demo": regras, FAQ, serviços, produtos, profissionais Ana/Rafael e grade semanal; associa a todos os Agents | knowledge, scheduling, `agent_knowledge_bases` |
+| `seed_barbershop_knowledge_demo.py` | base "Barbearia Vintage Demo" (principal se faltar): Perfil, políticas, FAQ, serviços, produtos, profissionais Ana/Rafael e grade semanal; associa a todos os Agents | `company_profiles`, knowledge, scheduling, `agent_knowledge_bases` |
 | `seed_scheduling_demo.py` | base "Agenda Demo GuildBox" com 3 serviços e profissionais | knowledge, scheduling |
 
 Todos localizam a Company pelo e-mail de um usuário (`--email`, padrão
@@ -425,10 +432,16 @@ antes de cada teste (exceto marker `no_db`).
 | `test_ai_instant_responses.py` | respostas sociais sem LLM |
 | `test_ai_provider.py` | `OllamaProvider` (headers, endpoints, dimensões) |
 | `test_ai_playground.py` | preferência por estruturado, FAQ forte, fallback vetorial |
-| `test_knowledge_bases.py` | bases, associação com Agents, bloqueio de arquivamento |
-| `test_structured_knowledge.py` | regras e FAQ, `content_version`, validações |
+| `test_knowledge_bases.py` | bases, associação com Agents, bloqueio de arquivamento, Base principal |
+| `test_structured_knowledge.py` | políticas e FAQ, `content_version`, validações, Perfil no índice e no retrieval |
+| `test_knowledge_policies.py` | CRUD de políticas, ordenação, isolamento, rotas `/rules` removidas |
+| `test_company_profile.py` | Perfil da Empresa: leitura, PUT, completude, isolamento |
+| `test_knowledge_onboarding_api.py` | publicação v2 por destino, merge do Perfil, v1 bloqueado |
+| `test_schema_0003.py` | schema aditivo da 0003 |
+| `test_migration_0003.py` | migração de dados pré-A → A → B → head (marker `migration`) |
+| `test_seed_scripts.py` | seed da barbearia com Perfil e políticas |
 | `test_catalog_knowledge.py` | produtos e serviços, preço, nome único, Operator só leitura |
-| `test_knowledge_onboarding.py` | template válido, preview completo e esparso (`no_db`) |
+| `test_knowledge_onboarding.py` | templates v1/v2, validação de `target`, preview por destino (`no_db`) |
 | `test_documents.py` | upload, limites, zip-bomb, processamento, preview, reprocesso, storage |
 | `test_vector_retrieval.py` | indexação, HNSW, retrieval por base do Agent, dimensão inválida |
 | `test_conversations.py` | ingestão idempotente, estados, handoff, resposta humana, outbox |
@@ -453,7 +466,8 @@ Estado da suíte no HEAD atual está registrado em
 | mudar como o tenant é resolvido | `app/api/deps.py:get_current_company`; webhooks: `channels/adapters/zernio.py:resolve_linked_account` |
 | alterar schema | `app/<modulo>/models.py` + `alembic revision --autogenerate` em `migrations/versions/` |
 | adicionar uma variável de ambiente | `app/core/config.py` + `.env.example` + Compose se for do ambiente local |
-| mudar o que a IA recebe no prompt | `app/ai/context_builder.py` (orçamentos) e `app/ai/retrieval.py` (evidência) |
+| mudar o que a IA recebe no prompt | `app/ai/context_builder.py` (orçamentos, `behavior_lines`, filtro do Perfil) e `app/ai/retrieval.py` (evidência) |
+| mudar campos do Perfil da Empresa | `app/companies/profile.py` (`PROFILE_FIELDS`, seções) + `companies/schemas.py` + migration |
 | mudar quando a IA chama humano | `app/ai/validator.py`; aceite/recusa da oferta em `conversations/pipeline.py` |
 | mudar classificação de intenção | `agent_runtime/intents.py` (regex), `intent_classifier.py` (políticas e calibração), `intent_embeddings.py` (exemplos); rodar `make local-eval-intents` |
 | mexer no fluxo de agenda por conversa | V1: `scheduling/conversation.py` e vizinhos; V2: `agent_runtime/scheduling.py` + `scheduling/agent_v2/` |
@@ -463,7 +477,7 @@ Estado da suíte no HEAD atual está registrado em
 | mudar o Connect flow Zernio | `channels/connections.py` + `channels/adapters/zernio_connections.py` |
 | mudar parsing/limites de CSV/XLSX | `documents/parser.py`, `documents/service.py` (validação de upload) |
 | mudar chunking ou embeddings de documentos | `documents/chunking.py`, `documents/indexing.py` |
-| mudar embeddings de FAQ/regras/catálogo | `knowledge/structured_indexing.py` |
-| mudar perguntas do onboarding | `knowledge/onboarding_templates/default_business_v1.json`; mapeamento para preview em `knowledge/onboarding.py` |
+| mudar embeddings de políticas/FAQ/catálogo/Perfil | `knowledge/structured_indexing.py` |
+| mudar perguntas do onboarding | `knowledge/onboarding_templates/default_business_v2.json` (cada pergunta com `target`); roteamento em `knowledge/onboarding.py` |
 | adicionar um worker | actor em `workers/tasks.py` + `.send()` no ponto de disparo |
 | diagnosticar uma frase real do Instagram | `make local-debug-agent-message MESSAGE='...'` |

@@ -1,8 +1,8 @@
 # GuildBox — Estado atual
 
 **Atualização:** 2026-10-27
-**Backend:** suíte completa verde e independente do `.env` (380 aprovados, spec 0002); Ruff aprovado; Alembic `b6a4f8d2c913`.
-**Frontend:** 38 testes; ESLint e build de produção aprovados.
+**Backend:** suíte completa verde e independente do `.env` (457 aprovados após a spec 0003); Ruff aprovado; Alembic `68a3dc740060`.
+**Frontend:** 48 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
 [PRODUCT.md](PRODUCT.md); sequência futura em [ROADMAP.md](ROADMAP.md).
@@ -54,10 +54,17 @@ produto ainda não é um SaaS de produção autônomo.
 
 ### Conhecimento
 
-- Bases associadas explicitamente a Agents;
-- regras, FAQ, produtos e serviços;
-- onboarding guiado interno com preview/publicação em Knowledge estruturado;
-- embeddings semânticos próprios para FAQ, regras, produtos e serviços;
+- Perfil da Empresa (fatos institucionais da Company, para todos os Agents);
+- Bases associadas explicitamente a Agents, com uma Base principal por Company;
+- políticas visíveis ao cliente, FAQ, produtos e serviços (regras da empresa
+  foram convertidas em políticas ou comportamento do Agent);
+- comportamento e refinamento por Agent (emojis, identificação, quando chamar
+  humano, assuntos proibidos, nunca prometer, complemento e exclusões do
+  Perfil);
+- onboarding guiado (template v2) com preview/publicação por destino: Perfil,
+  políticas, FAQ e catálogo; comportamento fica pendente para o Agent;
+- embeddings semânticos próprios para políticas, FAQ, produtos, serviços e o
+  Perfil (Base principal);
 - status de reindexação por Base e botão manual de reindexação para Owner;
 - busca estruturada híbrida: semântica quando indexada, lexical como fallback;
 - CSV/XLSX com processamento e preview;

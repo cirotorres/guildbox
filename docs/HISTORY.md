@@ -3,6 +3,21 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — Perfil da Empresa, políticas e comportamento do Agent (spec 0003)
+
+- Perfil da Empresa (`company_profiles`, `GET/PUT /companies/me/profile`) com
+  completude; chega a todos os Agents pela busca semântica e lexical;
+- Políticas visíveis ao cliente (`kind=policy`, `/policies`) substituem as
+  Regras da Empresa; rotas `/rules` e `company_rules` removidas;
+- Base principal por Company (`is_primary`), onde o Perfil é indexado;
+- campos de comportamento e refinamento no Agent, no prompt e no formulário;
+- template de onboarding v2 com `target` executável; preview e publicação por
+  destino, sem FAQ sintética; v1 só leitura;
+- migrations `b141b129d766` (schema) e `68a3dc740060` (dados), ensaiadas em
+  cópia do banco de dev;
+- frontend: aba Políticas, Perfil em Configurações, comportamento no
+  formulário do Agent e onboarding v2.
+
 ## 2026-10-27 — Baseline verde (spec 0002)
 
 - suíte do backend verde: 380 aprovados, 0 falhas (antes 348/26), Ruff sem
