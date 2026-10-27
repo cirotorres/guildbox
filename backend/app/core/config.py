@@ -107,6 +107,13 @@ class Settings(BaseSettings):
     document_max_chunks: int = Field(default=5_000, ge=1, le=50_000)
     embedding_dimensions: int = Field(default=768, ge=1, le=4_096)
     embedding_batch_size: int = Field(default=32, ge=1, le=256)
+    # Reindexação automática do conhecimento estruturado (spec 0007). Sem
+    # worker, desligue para voltar ao modo manual (status `pending` + botão).
+    structured_index_auto_enabled: bool = True
+    # Recuperação de reindexação órfã (E4): `queued` sem andar e `indexing`
+    # parado além do limite do actor (600 s) voltam para a fila.
+    structured_index_queued_grace_seconds: int = Field(default=120, ge=10, le=86_400)
+    structured_index_indexing_stale_seconds: int = Field(default=900, ge=60, le=86_400)
 
     # AI Engine / Playground. São limites técnicos globais do MVP, não
     # franquias comerciais. O Playground não persiste nem envia mensagens.

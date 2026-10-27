@@ -76,6 +76,7 @@ class KnowledgeBaseOut(BaseModel):
     structured_index_status: StructuredKnowledgeIndexStatus
     structured_index_version: int | None
     structured_indexed_at: datetime | None
+    structured_index_error: str | None = None
     status: KnowledgeBaseStatus
     is_primary: bool
     created_at: datetime

@@ -42,6 +42,8 @@ PINNED_TEST_ENVIRONMENT = {
     "SCHEDULING_AGENT_V2_API_KEY": "",
     "CHANNEL_DELIVERY_MODE": "disabled",
     "PLAN_LIMITS_ENABLED": "false",
+    # A suíte não depende de Redis/worker; testes da 0007 ligam com monkeypatch.
+    "STRUCTURED_INDEX_AUTO_ENABLED": "false",
     # Mesmos valores do `.env.example`: sem chave nem envio real da Zernio.
     "ZERNIO_API_KEY": "",
     "ZERNIO_WEBHOOK_SECRET": "",

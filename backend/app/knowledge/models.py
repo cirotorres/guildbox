@@ -107,6 +107,8 @@ class KnowledgeOnboardingPublicationAction(StrEnum):
 
 class StructuredKnowledgeIndexStatus(StrEnum):
     PENDING = "pending"
+    QUEUED = "queued"
+    INDEXING = "indexing"
     READY = "ready"
     FAILED = "failed"
 
@@ -128,6 +130,14 @@ class KnowledgeBase(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     )
     structured_index_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     structured_indexed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    structured_index_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Marcas da fila de reindexação, usadas pela recuperação de órfãos (E4).
+    structured_index_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    structured_index_started_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     status: Mapped[KnowledgeBaseStatus] = mapped_column(
