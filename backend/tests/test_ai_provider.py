@@ -214,3 +214,83 @@ def test_chat_sends_think_only_when_configured() -> None:
     )
     assert router.think == "low"
     assert build_router_provider(Settings(_env_file=None, ollama_api_key="k")).think is None
+
+
+def test_chat_sends_tools_and_parses_tool_calls() -> None:
+    from app.ai.provider import ChatMessage, ToolCall
+
+    payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "model": "chat-test",
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"function": {"name": "lookup_catalog",
+                                      "arguments": {"text": "barba", "sort": "price_asc"}}},
+                        {"function": {"name": "request_human", "arguments": "{\"reason\": \"x\"}"}},
+                    ],
+                },
+            },
+        )
+
+    tools = [{"type": "function", "function": {"name": "lookup_catalog", "parameters": {}}}]
+    history = [
+        ChatMessage("user", "quanto custa?"),
+        ChatMessage(
+            "assistant", "", tool_calls=(ToolCall("lookup_catalog", {"text": "corte"}),)
+        ),
+        ChatMessage("tool", '{"items": []}', tool_name="lookup_catalog"),
+    ]
+
+    result = make_provider(handler).chat(history, tools=tools)
+
+    assert payloads[0]["tools"] == tools
+    assert payloads[0]["messages"][1] == {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"function": {"name": "lookup_catalog", "arguments": {"text": "corte"}}}],
+    }
+    assert payloads[0]["messages"][2] == {
+        "role": "tool", "content": '{"items": []}', "tool_name": "lookup_catalog"
+    }
+    assert result.content == ""
+    assert result.tool_calls == [
+        ToolCall("lookup_catalog", {"text": "barba", "sort": "price_asc"}),
+        ToolCall("request_human", {"reason": "x"}),
+    ]
+
+
+def test_chat_without_tool_calls_returns_content() -> None:
+    from app.ai.provider import ChatMessage
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "tools" not in json.loads(request.content)
+        return httpx.Response(200, json={"message": {"content": "resposta"}})
+
+    result = make_provider(handler).chat([ChatMessage("user", "oi")])
+
+    assert result.content == "resposta"
+    assert result.tool_calls == []
+
+
+def test_chat_tools_unsupported_raises_specific_error() -> None:
+    from app.ai.provider import AIProviderToolsUnsupportedError, ChatMessage
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "registry.ollama.ai/x does not support tools"})
+
+    with pytest.raises(AIProviderToolsUnsupportedError):
+        make_provider(handler).chat([ChatMessage("user", "oi")], tools=[{"type": "function"}])
+
+    def other_400(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": "invalid format"})
+
+    with pytest.raises(AIProviderError) as caught:
+        make_provider(other_400).chat([ChatMessage("user", "oi")])
+    assert not isinstance(caught.value, AIProviderToolsUnsupportedError)

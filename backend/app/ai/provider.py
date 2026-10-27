@@ -5,9 +5,10 @@ qualquer provedor. Toda chamada passa por aqui. Isso permite trocar de
 modelo/provedor sem impacto no restante do sistema (BR-038/039).
 """
 
+import json
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Literal, Protocol
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol
 
 import httpx
 
@@ -16,6 +17,18 @@ from app.core.config import Settings, get_settings
 
 class AIProviderError(RuntimeError):
     """Falha segura e normalizada na comunicação com um provedor de IA."""
+
+
+class AIProviderToolsUnsupportedError(AIProviderError):
+    """O modelo configurado recusou `tools` (HTTP 400 "does not support tools")."""
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """Chamada de ferramenta pedida pelo modelo (spec 0009)."""
+
+    name: str
+    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -39,14 +52,32 @@ class AICompletion:
     provider: str
     model: str
     usage: AICompletionUsage
+    tool_calls: list[ToolCall] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class ChatMessage:
-    """Uma mensagem real do chat; a ordem da lista é a ordem enviada ao modelo."""
+    """Uma mensagem real do chat; a ordem da lista é a ordem enviada ao modelo.
 
-    role: Literal["system", "user", "assistant"]
+    `tool_calls` acompanha a mensagem `assistant` que pediu ferramentas e
+    `tool_name` a mensagem `tool` com o resultado (spec 0009).
+    """
+
+    role: Literal["system", "user", "assistant", "tool"]
     content: str
+    tool_calls: tuple[ToolCall, ...] = ()
+    tool_name: str | None = None
+
+    def to_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"role": self.role, "content": self.content}
+        if self.tool_calls:
+            payload["tool_calls"] = [
+                {"function": {"name": call.name, "arguments": call.arguments}}
+                for call in self.tool_calls
+            ]
+        if self.tool_name is not None:
+            payload["tool_name"] = self.tool_name
+        return payload
 
 
 def default_transport() -> httpx.BaseTransport | None:
@@ -58,7 +89,11 @@ class AIProvider(Protocol):
     """Contrato mínimo de um provedor de IA."""
 
     def chat(
-        self, messages: list[ChatMessage], *, response_format: dict | None = None
+        self,
+        messages: list[ChatMessage],
+        *,
+        response_format: dict | None = None,
+        tools: list[dict] | None = None,
     ) -> AICompletion:
         """Envia as mensagens na ordem recebida; `response_format` vira JSON schema."""
         ...
@@ -126,29 +161,39 @@ class OllamaProvider:
         )
 
     def chat(
-        self, messages: list[ChatMessage], *, response_format: dict | None = None
+        self,
+        messages: list[ChatMessage],
+        *,
+        response_format: dict | None = None,
+        tools: list[dict] | None = None,
     ) -> AICompletion:
-        """Executa uma resposta sem streaming com as mensagens como estão."""
+        """Executa uma resposta sem streaming com as mensagens como estão.
+
+        Com `tools`, o modelo pode devolver `tool_calls` em vez de texto.
+        """
         if not self.chat_model.strip():
             raise ValueError("OLLAMA_CHAT_MODEL não configurado")
 
         payload: dict[str, object] = {
             "model": self.chat_model,
-            "messages": [
-                {"role": message.role, "content": message.content} for message in messages
-            ],
+            "messages": [message.to_payload() for message in messages],
             "stream": False,
         }
         if response_format is not None:
             payload["format"] = response_format
+        if tools:
+            payload["tools"] = tools
         if self.think is not None:
             payload["think"] = self.think
         data = self._post("/api/chat", payload)
         message = data.get("message")
         if not isinstance(message, dict):
             raise AIProviderError("Ollama retornou uma resposta de chat inválida")
+        tool_calls = _parse_tool_calls(message.get("tool_calls"))
         content = message.get("content")
-        if not isinstance(content, str) or not content.strip():
+        if content is None and tool_calls:
+            content = ""
+        if not isinstance(content, str) or (not content.strip() and not tool_calls):
             raise AIProviderError("Ollama retornou uma resposta de chat inválida")
         input_tokens = _optional_non_negative_int(data, "prompt_eval_count")
         output_tokens = _optional_non_negative_int(data, "eval_count")
@@ -178,6 +223,7 @@ class OllamaProvider:
                     data, "eval_duration"
                 ),
             ),
+            tool_calls=tool_calls,
         )
 
     def embed(self, inputs: str | Sequence[str]) -> list[list[float]]:
@@ -235,9 +281,12 @@ class OllamaProvider:
                 response.raise_for_status()
                 data = response.json()
         except httpx.HTTPStatusError as exc:
-            raise AIProviderError(
-                f"Ollama recusou {path} com HTTP {exc.response.status_code}"
-            ) from exc
+            status = exc.response.status_code
+            if status == 400 and "does not support tools" in exc.response.text:
+                raise AIProviderToolsUnsupportedError(
+                    f"Ollama recusou {path}: o modelo não aceita tools"
+                ) from exc
+            raise AIProviderError(f"Ollama recusou {path} com HTTP {status}") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise AIProviderError("Falha ao consultar o Ollama") from exc
 
@@ -369,3 +418,24 @@ def _optional_non_negative_int(
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return None
     return value
+
+
+def _parse_tool_calls(raw: object) -> list[ToolCall]:
+    """`message.tool_calls` do Ollama; argumentos em texto JSON também são aceitos."""
+    if not isinstance(raw, list):
+        return []
+    calls: list[ToolCall] = []
+    for item in raw:
+        function = item.get("function") if isinstance(item, dict) else None
+        if not isinstance(function, dict) or not isinstance(function.get("name"), str):
+            continue
+        arguments = function.get("arguments") or {}
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except ValueError:
+                arguments = {"_raw": arguments}
+        if not isinstance(arguments, dict):
+            arguments = {"_raw": arguments}
+        calls.append(ToolCall(function["name"], arguments))
+    return calls
