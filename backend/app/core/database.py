@@ -4,7 +4,8 @@ Expõe o engine, a factory de sessões e a dependência `get_db` usada pelos
 routers. Nenhuma regra de negócio vive aqui — apenas infraestrutura.
 """
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -36,3 +37,38 @@ def get_db() -> Generator[Session, None, None]:
         enqueue_pending_reindex(db)
     finally:
         db.close()
+
+
+ATOMIC_INFO_KEY = "atomic_depth"
+
+
+def commit_or_flush(db: Session) -> None:
+    """Comita, ou só envia ao banco quando há uma fronteira `atomic` aberta."""
+    if db.info.get(ATOMIC_INFO_KEY):
+        db.flush()
+    else:
+        db.commit()
+
+
+@contextmanager
+def atomic(db: Session) -> Iterator[None]:
+    """Uma única transação: os serviços chamados dentro dela não comitam.
+
+    Locks (`FOR UPDATE`) adquiridos dentro valem até o commit final; qualquer
+    exceção desfaz tudo. Fronteiras aninhadas se juntam à externa.
+    """
+    depth = db.info.get(ATOMIC_INFO_KEY, 0)
+    db.info[ATOMIC_INFO_KEY] = depth + 1
+    try:
+        yield
+    except Exception:
+        if depth == 0:
+            db.info.pop(ATOMIC_INFO_KEY, None)
+            db.rollback()
+        raise
+    finally:
+        if db.info.get(ATOMIC_INFO_KEY):
+            db.info[ATOMIC_INFO_KEY] = depth
+    if depth == 0:
+        db.info.pop(ATOMIC_INFO_KEY, None)
+        db.commit()

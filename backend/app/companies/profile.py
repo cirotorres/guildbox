@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.companies.models import Company, CompanyProfile
+from app.core.database import commit_or_flush
 
 # Ordem canônica: define a ordem de renderização e a lista fechada aceita em
 # `Agent.profile_excluded_fields`.
@@ -95,7 +96,7 @@ def get_or_create_profile(db: Session, company: Company) -> CompanyProfile:
     for field in PROFILE_LIST_FIELDS:
         setattr(profile, field, [])
     db.add(profile)
-    db.commit()
+    commit_or_flush(db)
     db.refresh(profile)
     return profile
 
@@ -195,7 +196,7 @@ def _apply(
     if changed:
         profile.content_version += 1
         _reindex_primary_base(db, company)
-        db.commit()
+        commit_or_flush(db)
         db.refresh(profile)
     return profile
 

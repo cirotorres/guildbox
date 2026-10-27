@@ -15,6 +15,7 @@ from app.agents import repository as agent_repository
 from app.agents.models import Agent
 from app.companies import profile as company_profile
 from app.companies.models import Company
+from app.core.database import atomic, commit_or_flush
 from app.core.exceptions import DomainError, NotFoundError
 from app.knowledge import repository
 from app.knowledge.models import (
@@ -196,16 +197,17 @@ def ensure_primary_base(db: Session, company: Company) -> KnowledgeBase:
         status=KnowledgeBaseStatus.ACTIVE,
         is_primary=True,
     )
-    db.add(knowledge_base)
     try:
-        db.commit()
+        # Savepoint: o conflito não desfaz a transação de quem chamou.
+        with db.begin_nested():
+            db.add(knowledge_base)
     except IntegrityError:
         # Outra requisição criou a principal (ou o nome) ao mesmo tempo.
-        db.rollback()
         primary = _active_primary_base(db, company)
         if primary is None:
             raise
         return primary
+    commit_or_flush(db)
     db.refresh(knowledge_base)
     return knowledge_base
 
@@ -370,7 +372,7 @@ def create_policy(
     _bump_content_version(db, knowledge_base)
     db.add(policy)
     db.add(knowledge_base)
-    db.commit()
+    commit_or_flush(db)
     db.refresh(item)
     db.refresh(policy)
     return _policy_out(item, policy)
@@ -432,7 +434,7 @@ def update_policy(
         db.add(item)
         db.add(policy)
         db.add(knowledge_base)
-        db.commit()
+        commit_or_flush(db)
         db.refresh(item)
         db.refresh(policy)
     return _policy_out(item, policy)
@@ -464,7 +466,7 @@ def create_faq(
     _bump_content_version(db, knowledge_base)
     db.add(faq)
     db.add(knowledge_base)
-    db.commit()
+    commit_or_flush(db)
     db.refresh(item)
     db.refresh(faq)
     return _faq_out(item, faq)
@@ -526,7 +528,7 @@ def update_faq(
         db.add(item)
         db.add(faq)
         db.add(knowledge_base)
-        db.commit()
+        commit_or_flush(db)
         db.refresh(item)
         db.refresh(faq)
     return _faq_out(item, faq)
@@ -575,7 +577,7 @@ def _catalog_out_values(item: Knowledge, catalog: CatalogItem) -> dict:
 
 def _commit_catalog(db: Session, knowledge_name: str) -> None:
     try:
-        db.commit()
+        commit_or_flush(db)
     except IntegrityError as exc:
         db.rollback()
         raise CatalogItemConflictError(
@@ -1092,7 +1094,7 @@ def _record_publication(
             action=action,
         )
     )
-    db.commit()
+    commit_or_flush(db)
 
 
 def _catalog_create_schema(
@@ -1307,6 +1309,27 @@ def publish_onboarding_run(
     company: Company,
     run_id: uuid.UUID,
 ) -> KnowledgeOnboardingPublishOut:
+    # Uma transação só: o lock do run vale até o run estar `published`, e
+    # falha em qualquer etapa desfaz Perfil, conteúdo e rastreio (R1-F1).
+    with atomic(db):
+        run, preview, tally = _publish_run_locked(db, company, run_id)
+    db.refresh(run)
+    out = _run_out(run)
+    return KnowledgeOnboardingPublishOut(
+        run=out,
+        created=tally.created,
+        updated=tally.updated,
+        skipped=len(preview.skipped),
+        target_ids=tally.target_ids,
+        agent_behavior_pending=out.agent_behavior_pending,
+    )
+
+
+def _publish_run_locked(
+    db: Session,
+    company: Company,
+    run_id: uuid.UUID,
+) -> tuple[KnowledgeOnboardingRun, KnowledgeOnboardingPreviewOut, _PublishTally]:
     run = _get_onboarding_run(db, company, run_id, for_update=True)
     if run.status == KnowledgeOnboardingRunStatus.PUBLISHED:
         raise KnowledgeOnboardingConflictError("Este onboarding já foi publicado.")
@@ -1332,8 +1355,7 @@ def publish_onboarding_run(
     run.completion_score = preview.completion_score
     run.published_base_id = target.id
     db.add(run)
-    db.commit()
-    db.refresh(run)
+    db.flush()
 
     # O Perfil é da Company: vale mesmo quando a Base alvo não é a principal.
     company_profile.merge_profile(db, company, preview.company_profile)
@@ -1346,17 +1368,7 @@ def publish_onboarding_run(
     run.status = KnowledgeOnboardingRunStatus.PUBLISHED
     run.published_at = datetime.now(UTC)
     db.add(run)
-    db.commit()
-    db.refresh(run)
-    out = _run_out(run)
-    return KnowledgeOnboardingPublishOut(
-        run=out,
-        created=tally.created,
-        updated=tally.updated,
-        skipped=len(preview.skipped),
-        target_ids=tally.target_ids,
-        agent_behavior_pending=out.agent_behavior_pending,
-    )
+    return run, preview, tally
 
 
 def index_structured_knowledge(

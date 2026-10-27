@@ -449,3 +449,156 @@ def test_revision_of_legacy_v1_run_keeps_compatible_answers(
     assert revision.status_code == 201
     assert revision.json()["answers"] == {"business.public_name": "Loja"}
     assert revision.json()["template_version"] == 2
+
+
+# --- R1-F1: publicação atômica ---------------------------------------------
+
+_ATOMIC_ANSWERS = {
+    "business.public_name": "Loja Atômica",
+    "policy.cancellation": "24h antes, sem custo.",
+    "faqs": [{"pergunta": "Tem Wi-Fi?", "resposta": "Sim."}],
+    "services": [{"name": "Consulta", "preco": "100"}],
+}
+
+
+def _company_and_run(client: TestClient, token: str, answers: dict) -> tuple[uuid.UUID, uuid.UUID]:
+    created = _create_run(client, token, answers)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    return uuid.UUID(body["company_id"]), uuid.UUID(body["id"])
+
+
+def _counts(company_id: uuid.UUID) -> dict[str, int]:
+    with engine.begin() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT kind::text, count(*) FROM knowledge WHERE company_id = :c GROUP BY kind"
+            ),
+            {"c": company_id},
+        ).all()
+        publications = connection.execute(
+            text("SELECT count(*) FROM knowledge_onboarding_publications WHERE company_id = :c"),
+            {"c": company_id},
+        ).scalar_one()
+        bases = connection.execute(
+            text("SELECT count(*) FROM knowledge_bases WHERE company_id = :c"),
+            {"c": company_id},
+        ).scalar_one()
+    counts = {str(kind).lower(): total for kind, total in rows}
+    counts["publications"] = publications
+    counts["bases"] = bases
+    return counts
+
+
+def test_concurrent_publish_of_same_run_publishes_once(client: TestClient, monkeypatch) -> None:
+    import threading
+
+    from app.companies.models import Company
+    from app.core.database import SessionLocal
+    from app.knowledge import service as knowledge_service
+    from app.knowledge.service import KnowledgeOnboardingConflictError
+
+    token_b = _signup(client, "b@example.com", "Loja B")
+    published_b = _publish(client, token_b, {"policy.delay": "15 minutos."})
+    assert published_b.status_code == 200
+    company_b = uuid.UUID(published_b.json()["run"]["company_id"])
+    counts_b = _counts(company_b)
+
+    token = _signup(client)
+    company_id, run_id = _company_and_run(client, token, _ATOMIC_ANSWERS)
+
+    first_paused = threading.Event()
+    release_first = threading.Event()
+    original_publish_faqs = knowledge_service._publish_faqs
+    calls = {"n": 0}
+    calls_lock = threading.Lock()
+
+    def paused_publish_faqs(*args, **kwargs):
+        with calls_lock:
+            calls["n"] += 1
+            first = calls["n"] == 1
+        if first:
+            first_paused.set()
+            assert release_first.wait(10)
+        return original_publish_faqs(*args, **kwargs)
+
+    monkeypatch.setattr(knowledge_service, "_publish_faqs", paused_publish_faqs)
+    results: dict[str, object] = {}
+
+    def publish(name: str) -> None:
+        with SessionLocal() as db:
+            company = db.get(Company, company_id)
+            try:
+                results[name] = knowledge_service.publish_onboarding_run(db, company, run_id)
+            except Exception as exc:  # noqa: BLE001 - o teste inspeciona o tipo
+                db.rollback()
+                results[name] = exc
+
+    first = threading.Thread(target=publish, args=("first",))
+    first.start()
+    assert first_paused.wait(10)
+    second = threading.Thread(target=publish, args=("second",))
+    second.start()
+    # O lock do run continua com a primeira publicação: a segunda espera.
+    second.join(1.5)
+    second_blocked = second.is_alive()
+    release_first.set()
+    first.join(10)
+    second.join(10)
+
+    assert second_blocked, "a segunda publicação não esperou o lock do run"
+    assert isinstance(results["first"], knowledge_service.KnowledgeOnboardingPublishOut)
+    assert isinstance(results["second"], KnowledgeOnboardingConflictError)
+    assert calls["n"] == 1
+    assert _counts(company_id) == {
+        "policy": 1,
+        "faq": 1,
+        "service": 1,
+        "publications": 3,
+        "bases": 1,
+    }
+    with engine.begin() as connection:
+        status, published_base = connection.execute(
+            text("SELECT status::text, published_base_id FROM knowledge_onboarding_runs WHERE id = :r"),
+            {"r": run_id},
+        ).one()
+    assert status.lower() == "published"
+    assert published_base is not None
+    assert _counts(company_b) == counts_b
+
+
+def test_publish_failure_midway_rolls_back_everything(client: TestClient, monkeypatch) -> None:
+    from app.knowledge import service as knowledge_service
+
+    token = _signup(client)
+    client.put(
+        "/api/v1/companies/me/profile",
+        json={"address": "Rua Antiga, 1"},
+        headers=_auth(token),
+    )
+    profile_before = client.get("/api/v1/companies/me/profile", headers=_auth(token)).json()
+    company_id, run_id = _company_and_run(client, token, _ATOMIC_ANSWERS)
+
+    def failing_catalog(*_args, **_kwargs):
+        raise RuntimeError("falha simulada no catálogo")
+
+    monkeypatch.setattr(knowledge_service, "_publish_catalog", failing_catalog)
+    failing_client = TestClient(client.app, raise_server_exceptions=False)
+    failed = failing_client.post(
+        f"/api/v1/knowledge/onboarding-runs/{run_id}/publish", headers=_auth(token)
+    )
+    assert failed.status_code == 500
+
+    assert _counts(company_id) == {"publications": 0, "bases": 0}
+    assert client.get("/api/v1/companies/me/profile", headers=_auth(token)).json() == profile_before
+    run = client.get(f"/api/v1/knowledge/onboarding-runs/{run_id}", headers=_auth(token)).json()
+    assert run["status"] == "draft"
+    assert run["published_base_id"] is None
+
+    monkeypatch.undo()
+    retried = client.post(
+        f"/api/v1/knowledge/onboarding-runs/{run_id}/publish", headers=_auth(token)
+    )
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["created"] == 3
+    assert _counts(company_id)["publications"] == 3
