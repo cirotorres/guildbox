@@ -8,6 +8,7 @@ runtime e o pipeline de conversas estáveis.
 import re
 import unicodedata
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -121,6 +122,8 @@ class AppointmentCapabilityV2:
     kind = AgentCapabilityKind.APPOINTMENT
 
     def handle(self, context: AgentTurnContext) -> AgentTurnResult | None:
+        if context.planner is not None:
+            return self._handle_planned(context)
         active_session = scheduling_agent_sessions.get_active(
             context.db,
             context.company,
@@ -173,6 +176,30 @@ class AppointmentCapabilityV2:
         ):
             return None
 
+        return self._run_session(context, active_session)
+
+    def _handle_planned(self, context: AgentTurnContext) -> AgentTurnResult | None:
+        """Rota `scheduling` decidida pelo planner (spec 0008): sem detectores de entrada."""
+        signal = context.planner.scheduling_signal
+        operation = signal.operation if signal is not None else "create"
+        if operation == "info":
+            return None
+        if not context.agent.appointments_enabled:
+            return AgentTurnResult(
+                kind=AgentTurnKind.WAITING_HUMAN,
+                answer=scheduling_policy.APPOINTMENT_DISABLED_MESSAGE,
+                needs_human=True,
+                capability=self.kind,
+                warnings=["appointment_disabled"],
+            )
+        active_session = scheduling_agent_sessions.get_active(
+            context.db,
+            context.company,
+            context.conversation,
+        )
+        return self._run_session(context, active_session)
+
+    def _run_session(self, context: AgentTurnContext, active_session) -> AgentTurnResult:
         if active_session is None:
             active_session = scheduling_agent_sessions.open_for_conversation(
                 context.db,
@@ -189,6 +216,13 @@ class AppointmentCapabilityV2:
         available_services = _available_services(context)
         local_timezone = _agent_timezone(context)
         local_today = datetime.now(ZoneInfo(local_timezone)).date()
+        if context.planner is not None and context.planner.scheduling_signal is not None:
+            memory = _apply_planner_signal(
+                memory,
+                context.planner.scheduling_signal,
+                available_services,
+                current_date=local_today,
+            )
         memory = _augment_memory_from_message(
             memory,
             context.inbound_message.content,
@@ -403,7 +437,7 @@ def _try_answer_catalog_question(
     memory: SchedulingAgentMemory,
     services: list[dict],
 ) -> AgentTurnResult | None:
-    if not _is_catalog_question(context.inbound_message.content):
+    if context.planner is not None or not _is_catalog_question(context.inbound_message.content):
         return None
     matched_service = _match_service(context.inbound_message.content, services)
     if matched_service is None and memory.service_id:
@@ -451,7 +485,9 @@ def _try_answer_available_days_question(
     active_session,
     memory: SchedulingAgentMemory,
 ) -> AgentTurnResult | None:
-    if not _is_available_days_question(context.inbound_message.content):
+    if context.planner is not None or not _is_available_days_question(
+        context.inbound_message.content
+    ):
         return None
     service_id = _uuid_from_payload(memory.service_id)
     if service_id is None:
@@ -1441,6 +1477,32 @@ def _string_or_current(value: object, current: str | None) -> str | None:
         return current
     cleaned = value.strip()
     return cleaned or current
+
+
+def _apply_planner_signal(
+    memory: SchedulingAgentMemory,
+    signal,
+    services: list[dict],
+    *,
+    current_date: date,
+) -> SchedulingAgentMemory:
+    """Preenche a memória com os trechos extraídos pelo planner, antes dos detectores."""
+    matched_service = _match_service(signal.service_text, services) if signal.service_text else None
+    target_date = (
+        _extract_target_date(signal.date_text, current_date=current_date)
+        if signal.date_text
+        else None
+    )
+    preferred_period = _extract_period(signal.period) if signal.period else None
+    preferred_time = _extract_time(signal.time_text) if signal.time_text else None
+    return replace(
+        memory,
+        service_id=matched_service["id"] if matched_service else memory.service_id,
+        service_name=matched_service["name"] if matched_service else memory.service_name,
+        target_date=target_date or memory.target_date,
+        preferred_period=preferred_period or memory.preferred_period,
+        preferred_time=preferred_time or memory.preferred_time,
+    )
 
 
 def _augment_memory_from_message(

@@ -935,3 +935,149 @@ class FakeAdapter:
         self.cancelled_appointment_ids.append(appointment_id)
         return SimpleNamespace(id=appointment_id)
 
+
+
+# --- Sinais do planner na V2 (spec 0008 §4, CA-8) ---------------------------
+
+
+def _planner_context(message: str, signal: dict, *, enabled: bool = True) -> AgentTurnContext:
+    from dataclasses import replace
+
+    from app.agent_runtime.planner import PlannerDecision
+
+    context = _context(message=message, intent=AgentIntent.GENERAL)
+    context.agent.appointments_enabled = enabled
+    decision = PlannerDecision.model_validate(
+        {"route": "scheduling", "confidence": 0.9, "scheduling_signal": signal}
+    )
+    return replace(context, planner=decision)
+
+
+def _ask_user_decision(captured: list):
+    def specialist(data):
+        captured.append(data)
+        return SchedulingAgentDecision(
+            turn=SchedulingAgentTurn(
+                answer="Qual horário você prefere?",
+                state=SchedulingAgentSessionState.COLLECTING,
+                action=SchedulingAgentAction.ASK_USER,
+            ),
+            system_prompt="system",
+            host_contract="host",
+        )
+
+    return specialist
+
+
+def test_disabled_appointments_with_create_signal_calls_human(monkeypatch) -> None:
+    monkeypatch.setattr(
+        runtime_scheduling.scheduling_agent_sessions, "get_active", lambda *_args: None
+    )
+    opened = []
+    monkeypatch.setattr(
+        runtime_scheduling.scheduling_agent_sessions,
+        "open_for_conversation",
+        lambda *_args, **_kwargs: opened.append(1),
+    )
+
+    result = AppointmentCapabilityV2().handle(
+        _planner_context("bora deixar tudo certo pra sexta", {"operation": "create"},
+                         enabled=False)
+    )
+
+    assert result is not None
+    assert result.kind == AgentTurnKind.WAITING_HUMAN
+    assert result.answer == runtime_scheduling.scheduling_policy.APPOINTMENT_DISABLED_MESSAGE
+    assert result.warnings == ["appointment_disabled"]
+    assert opened == []
+
+
+def test_info_operation_goes_to_knowledge(monkeypatch) -> None:
+    monkeypatch.setattr(
+        runtime_scheduling.scheduling_agent_sessions, "get_active", lambda *_args: None
+    )
+    monkeypatch.setattr(
+        runtime_scheduling.scheduling_agent_sessions,
+        "open_for_conversation",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("não abre sessão")),
+    )
+
+    for enabled in (True, False):
+        assert AppointmentCapabilityV2().handle(
+            _planner_context("vocês trabalham com hora marcada?", {"operation": "info"},
+                             enabled=enabled)
+        ) is None
+
+
+def test_signal_fills_memory_before_specialist(monkeypatch) -> None:
+    service_id = uuid4()
+    captured: list = []
+    monkeypatch.setattr(
+        runtime_scheduling.scheduling_agent_sessions,
+        "get_active",
+        lambda *_args: SimpleNamespace(
+            status=SchedulingAgentSessionState.COLLECTING.value, memory={}
+        ),
+    )
+    monkeypatch.setattr(
+        runtime_scheduling.scheduling_agent_sessions,
+        "update_after_turn",
+        lambda _db, session, **_kwargs: session,
+    )
+    _stub_catalog(
+        monkeypatch,
+        lambda *_args: [
+            (SimpleNamespace(id=service_id, name="Corte de cabelo"), None, None),
+            (SimpleNamespace(id=uuid4(), name="Barba completa"), None, None),
+        ],
+    )
+    monkeypatch.setattr(runtime_scheduling, "start_or_continue_scheduling_v2",
+                        _ask_user_decision(captured))
+    monkeypatch.setattr(runtime_scheduling, "GuildBoxSchedulingAdapter", FakeAdapter)
+    FakeAdapter.slots = []
+
+    # A mensagem sozinha não diz serviço nem data: só o sinal do planner diz.
+    AppointmentCapabilityV2().handle(
+        _planner_context(
+            "aquele de sempre, quando der",
+            {"operation": "create", "service_text": "corte", "date_text": "amanhã",
+             "period": "tarde", "time_text": "15h"},
+        )
+    )
+
+    memory = captured[0].memory
+    today = datetime.now(ZoneInfo("America/Fortaleza")).date()
+    assert memory.service_id == str(service_id)
+    assert memory.service_name == "Corte de cabelo"
+    assert memory.target_date.toordinal() == today.toordinal() + 1
+    assert memory.preferred_period == "tarde"
+    assert memory.preferred_time == "15:00"
+
+
+def test_detectors_skipped_when_planner_present(monkeypatch) -> None:
+    captured: list = []
+    monkeypatch.setattr(
+        runtime_scheduling.scheduling_agent_sessions,
+        "get_active",
+        lambda *_args: SimpleNamespace(
+            status=SchedulingAgentSessionState.COLLECTING.value, memory={}
+        ),
+    )
+    monkeypatch.setattr(
+        runtime_scheduling.scheduling_agent_sessions,
+        "update_after_turn",
+        lambda _db, session, **_kwargs: session,
+    )
+    _stub_catalog(
+        monkeypatch,
+        lambda *_args: [(SimpleNamespace(id=uuid4(), name="Corte clássico"), None, None)],
+    )
+    monkeypatch.setattr(runtime_scheduling, "start_or_continue_scheduling_v2",
+                        _ask_user_decision(captured))
+    for message in ("Quanto tá o corte masculino?", "Quais dias vocês atendem?"):
+        result = AppointmentCapabilityV2().handle(
+            _planner_context(message, {"operation": "create"})
+        )
+        assert result is not None
+        assert result.answer == "Qual horário você prefere?"
+    assert len(captured) == 2
