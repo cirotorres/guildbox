@@ -118,86 +118,25 @@ slots, resolução de entidades, mensagens, sessão de draft e confirmação com
 mocks simples. Os testes E2E de conversa continuam em
 `backend/tests/test_conversation_pipeline.py`.
 
-## Pipeline prevista
+## Agenda conversacional
 
-Antes de detectar intenção de agenda, o pipeline verifica se o Agent atual está
-com `appointments_enabled=true`. Se estiver desligado, nenhuma etapa abaixo é
-executada.
+Desde a spec 0009 a agenda conversacional tem **um único motor**: o
+especialista V2, descrito em [SCHEDULING_AGENT_V2.md](SCHEDULING_AGENT_V2.md).
+A V1 (rascunho `AppointmentDraft` conduzido por parser/regex, extractor por
+modelo pequeno e `SCHEDULING_ENGINE_VERSION`) foi removida; a tabela
+`appointment_drafts` continua no schema até uma spec própria da agenda decidir.
 
-1. detectar a intenção `appointment.create` ou cheiro forte de operação de
-   agenda;
-2. abrir ou recuperar um `AppointmentDraft` da Conversation;
-3. resolver o serviço somente nas bases associadas ao Agent, aceitando número,
-   nome ou descrição natural quando houver confiança suficiente;
-4. coletar serviço, data ou período e preferência de profissional;
-5. consultar slots no motor determinístico;
-6. oferecer opções ao cliente;
-7. registrar a opção selecionada e consultar novamente;
-8. apresentar resumo de confirmação;
-9. vincular a mensagem explícita de confirmação;
-10. criar `Appointment` e `AppointmentItem` em transação;
-11. enviar a confirmação pelo fluxo normal do outbox.
+Quem decide que a mensagem é de agenda é o planner do roteador
+(`route=scheduling`, `scheduling_signal.operation` = `create`, `status`,
+`cancel` ou `info`); com `AGENT_ROUTER=tools`, o modelo principal chama
+`open_scheduling`. Regras que continuam:
 
-Se o horário for ocupado durante a conversa, a criação falha sem duplicação e o
-Agent oferece novas opções. Informação ambígua deve gerar pergunta; ausência de
-serviço ou impossibilidade operacional pode gerar handoff.
-
-Quando a descrição do cliente combina com mais de um serviço, o Agent não
-escolhe por impulso. Ele apresenta uma lista numerada das opções parecidas e
-continua o rascunho após o cliente responder pelo número, nome ou descrição mais
-específica. Exemplo genérico:
-
-```text
-Cliente: "quero o atendimento inicial"
-Agent: "Encontrei mais de uma opção parecida..."
-1. Plano inicial
-2. Consulta inicial
-```
-
-## Guardrail anti-simulação
-
-Agendamento não pode ser simulado pelo AI/RAG geral. Quando a mensagem parece
-uma operação de agenda, o runtime mantém a conversa dentro da capability de
-agenda. Se conseguir extrair serviço/data/horário, consulta slots reais; se
-faltar informação, pergunta pelo dado ausente; se a agenda estiver desligada,
-chama atendimento humano.
-
-O primeiro extractor implementado é determinístico e gera internamente uma
-estrutura equivalente a:
-
-```json
-{
-  "looks_like_operation": true,
-  "target_date": "2026-07-30",
-  "preferred_time": "15:00",
-  "preferred_period": "tarde",
-  "selected_index": null,
-  "is_confirmation": false,
-  "is_cancel": false
-}
-```
-
-Um extractor futuro com modelo pequeno pode produzir o mesmo formato, mas não
-terá autoridade para criar reservas. A criação continua passando por validação
-de serviço, profissional, slot real, conflito e transação no banco.
-
-## Extractor opcional por modelo pequeno
-
-O backend já possui um extractor opcional em
-`backend/app/scheduling/extractor.py`. Ele fica desligado por padrão e pode ser
-habilitado com:
-
-```env
-APPOINTMENT_EXTRACTOR_ENABLED=true
-APPOINTMENT_EXTRACTOR_MODEL=qwen3.5:4b
-APPOINTMENT_EXTRACTOR_CONFIDENCE_THRESHOLD=0.70
-```
-
-Esse modelo recebe a mensagem e a data atual, devolvendo somente JSON com
-campos como `service_text`, `date_text`, `time_text`, `period` e
-`confirmation`. O texto extraído é usado apenas para enriquecer o parser
-determinístico. Se o JSON vier inválido, a confiança for baixa ou o provider
-falhar, o fluxo ignora a sugestão e segue pelas regras locais.
+- `appointments_enabled=false` no Agent: pedidos operacionais recebem a
+  mensagem fixa de agenda desligada e vão para atendimento humano; perguntas
+  sobre como funciona (`info`) seguem para o conhecimento;
+- a agenda nunca é simulada pelo modelo geral: reserva só nasce de slot real,
+  validação de conflito e confirmação explícita do cliente;
+- o Playground não reserva (responde com o guardrail de agenda).
 
 ## Payload canônico
 
@@ -233,8 +172,8 @@ Campos principais:
 - tela `/app/agendamentos` com filtros, detalhes, criação, cancelamento e
   configuração;
 - migration de auditoria `b52e8f1a7c30`;
-- pipeline conversacional inicial antes do LLM geral;
-- `AppointmentDraft` ativo por Conversation;
+- pipeline conversacional inicial antes do LLM geral (V1, removida na 0009);
+- `AppointmentDraft` ativo por Conversation (V1; tabela mantida);
 - agenda conversacional isolada por Agent via `appointments_enabled`;
 - resolução de serviços agendáveis somente nas Bases associadas ao Agent;
 - coleta simples de serviço, data, horário e escolha de opção;
@@ -245,104 +184,13 @@ Campos principais:
   `conversation_id`, `created_by_agent_id` e `confirmation_message_id`;
 - resposta final entregue pelo outbox normal do canal.
 
-## S4 inicial — como testar
+## Como testar
 
-Com um Agent ativo em um Channel e a Base demo associada, envie mensagens como:
-
-```text
-Quero agendar corte de cabelo amanhã
-```
-
-O Agent deve oferecer opções. Depois responda:
-
-```text
-Pode ser a primeira opção
-```
-
-Em seguida confirme:
-
-```text
-Sim, pode confirmar
-```
-
-Ao concluir, a reserva aparece em `/app/agendamentos` com origem `agent`.
-
-O parser inicial entende:
-
-- intenção por termos como agendar, marcar, reservar, horário e disponibilidade;
-- datas simples: hoje, amanhã, dias da semana e `dd/mm`;
-- horários no formato `08h`, `08:00`;
-- horários no formato `8 horas`;
-- períodos simples: manhã, tarde e noite;
-- escolha por número da opção; termos como primeira, segunda e terceira também
-  são aceitos;
-- escolha de serviço por número quando o Agent apresentou opções parecidas;
-- descrição natural de serviço quando houver correspondência clara em nome,
-  categoria, descrição ou observações;
-- preferência por profissional, preservada no rascunho da conversa;
-- confirmação por termos como sim, confirmo, pode confirmar e fechado;
-- desistência por termos como “não quero mais”, “desistir”, “cancelar”,
-  “deixa pra lá”, “esquece” e “quero falar de outra coisa”.
-
-## S4.1 — política conversacional aplicada
-
-O backend centraliza a condução da agenda para evitar que cada resposta dependa
-de improviso do LLM.
-
-Quando o cliente pede disponibilidade sem período específico, o Agent mostra uma
-vitrine curta por turno:
-
-- manhã;
-- tarde;
-- noite, se houver horário.
-
-Isso evita o problema de listar somente os primeiros horários cronológicos do
-dia e esconder opções da tarde. Quando o cliente informa um período, como “de
-tarde”, o rascunho passa a filtrar as próximas ofertas por esse período. Quando
-informa horário explícito, como “8 horas” ou “15h”, esse horário substitui o
-período anterior.
-
-Preferência de profissional também fica preservada no `AppointmentDraft`. Se o
-cliente disser apenas “com Ana” ou “com Rafael” e existir mais de um horário
-possível, o Agent reoferece opções filtradas para esse profissional. Para
-confirmar uma opção, o cliente pode responder pelo número, horário ou
-profissional quando a escolha for inequívoca.
-
-Se existir um rascunho ativo e o cliente enviar apenas cumprimento ou cortesia,
-como “Olá tudo bem?”, o Agent não reoferece os slots automaticamente. Ele lembra
-que existe um agendamento em andamento e orienta o cliente a escolher uma opção,
-continuar ou responder “não quero mais” para cancelar.
-
-Se o cliente fugir do tema durante um rascunho ativo, por exemplo perguntando
-sobre endereço, preço de outro assunto ou qualquer tema sem relação com a
-marcação, o Agent pausa o fluxo e pede uma decisão explícita. Ele não cancela
-sozinho e também não mistura a resposta geral com a marcação em aberto. A saída
-segura é o cliente confirmar com algo como “sim, cancelar”; a partir da próxima
-mensagem, a Conversation volta ao atendimento geral.
-
-Se o cliente desistir, o rascunho é marcado como `cancelled`. A próxima mensagem
-da mesma Conversation volta ao fluxo normal de atendimento, incluindo respostas
-por conhecimento/LLM quando não houver nova intenção de agenda.
-
-Cancelamentos explícitos durante um rascunho ativo têm prioridade sobre o
-fallback genérico de clarificação. Frases como “quero cancelar o agendamento” ou
-“não quero continuar com o agendamento” devem encerrar a tentativa em aberto, não
-perguntar se o cliente quer agendar, falar com humano ou tirar dúvida.
-
-Linguagem atual:
-
-- o pipeline usa textos determinísticos, mas com tom conversacional;
-- as respostas explicam quando consultam a agenda real;
-- confirmação orienta o cliente a responder explicitamente;
-- handoff e indisponibilidade evitam afirmar que algo foi marcado sem validação.
-
-Limites atuais:
-
-- extractor por modelo pequeno existe como recurso opcional e desligado por
-  padrão;
-- não interpreta períodos vagos como “fim da tarde”;
-- não remarca nem cancela pela conversa;
-- Playground segue efêmero e não cria reservas.
+Com um Agent ativo em um Channel, `appointments_enabled=true` e a Base demo
+associada, envie "Quero agendar corte de cabelo amanhã à tarde", escolha uma
+opção ("1") e confirme ("sim"). A reserva aparece em `/app/agendamentos` com
+origem `agent`. O teste automatizado equivalente é
+`tests/test_conversation_pipeline.py::test_pipeline_books_appointment_with_v2_and_planner`.
 
 ## Dados locais de demonstração
 

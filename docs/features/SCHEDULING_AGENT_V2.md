@@ -85,7 +85,7 @@ Arquivos principais:
 
 - `types.py`: estados, ações e memória mínima da sessão;
 - `prompts.py`: system prompt próprio do especialista;
-- `core.py`: fachada inicial `start_or_continue`, ainda sem substituir a V1.
+- `core.py`: fachada `start_or_continue` (motor único desde a spec 0009).
 - `sessions.py`: persistência da sessão V2 e controle de abertura/fechamento.
 - `adapters.py`: contratos host-agnostic e adapter inicial para a agenda interna
   do GuildBox.
@@ -140,7 +140,6 @@ camada transacional tem uma chave estável para evitar duplicidade de reserva.
 ## Variáveis preparadas
 
 ```env
-SCHEDULING_ENGINE_VERSION=v1
 SCHEDULING_AGENT_V2_PROVIDER=ollama
 SCHEDULING_AGENT_V2_MODEL=qwen3.5:4b
 SCHEDULING_AGENT_V2_BASE_URL=
@@ -150,36 +149,37 @@ SCHEDULING_AGENT_V2_MAX_TURNS=12
 SCHEDULING_AGENT_V2_SESSION_TTL_MINUTES=30
 ```
 
-Enquanto `SCHEDULING_ENGINE_VERSION=v1`, o fluxo atual continua valendo. A V2
-fica disponível apenas quando `SCHEDULING_ENGINE_VERSION=v2`.
+`SCHEDULING_ENGINE_VERSION` foi removida na spec 0009: a V2 é sempre o motor.
+Atenção: `qwen3.5:4b` (default de `SCHEDULING_AGENT_V2_MODEL`) não existe no
+Ollama Cloud de desenvolvimento; sem um modelo válido a V2 usa a decisão
+determinística segura.
 
-## Switch de runtime
+## Entrada pelo roteador
 
-O runtime do Funcionário Virtual escolhe a capability de agenda por configuração:
+A V2 é o único motor de agenda (spec 0009). Ela só age quando o roteador
+decide a rota `scheduling` (planner, `AGENT_ROUTER=llm`) ou quando o modelo
+principal chama `open_scheduling` (`AGENT_ROUTER=tools`); não há mais
+detectores de entrada por regex nem `SCHEDULING_ENGINE_VERSION`.
 
-```txt
-SCHEDULING_ENGINE_VERSION=v1 → AppointmentCapability
-SCHEDULING_ENGINE_VERSION=v2 → AppointmentCapabilityV2
-```
+Com a decisão do planner (`context.planner`), a capability:
 
-Na V2, a capability:
+1. `operation=info` → devolve `None` e o runtime responde pelo conhecimento;
+2. `appointments_enabled=false` → mensagem fixa de agenda desligada e handoff;
+3. recupera ou abre a `scheduling_agent_session` da conversa;
+4. preenche a memória com o `scheduling_signal` (`service_text` →
+   serviço do catálogo, `date_text` → data, `period`, `time_text`);
+5. `operation=cancel` → busca e cancela agendamento confirmado com
+   confirmação explícita; `operation=status` → lista agendamentos do cliente;
+6. seleção de horário ofertado e confirmação por texto curto ("1", "sim")
+   continuam determinísticas (validação contra a memória, não roteamento);
+7. chama `start_or_continue` para o especialista responder;
+8. força consulta de slots reais quando a memória já tem serviço e data;
+9. atualiza ou fecha a sessão conforme o estado retornado.
 
-1. consulta se já existe uma `scheduling_agent_session` ativa;
-2. ignora perguntas informativas de negócio ou agenda quando não houver sessão;
-3. respeita `appointments_enabled=false` e chama humano para pedidos
-   operacionais;
-4. abre uma sessão V2 quando há intenção forte de agendamento;
-5. normaliza sinais claros da mensagem, como serviço, data relativa, período e
-   horário;
-6. chama `start_or_continue` para o especialista responder;
-7. força consulta de slots reais quando a memória já tem serviço e data,
-   mesmo que o modelo peça novamente informações já coletadas;
-8. atualiza ou fecha a sessão conforme o estado retornado.
-
-Neste corte, o especialista já tenta usar o modelo configurado em
-`SCHEDULING_AGENT_V2_*` para produzir uma decisão estruturada em JSON. Se o
-modelo estiver indisponível, sem chave ou retornar payload inválido, a V2 volta
-para uma resposta determinística segura e mantém a sessão controlada.
+O especialista usa o modelo configurado em `SCHEDULING_AGENT_V2_*`
+(`provider.chat` com `system` + contrato); se o modelo estiver indisponível,
+sem chave ou retornar payload inválido, a V2 volta para uma resposta
+determinística segura e mantém a sessão controlada.
 
 ## Decisão estruturada por modelo
 
@@ -327,7 +327,7 @@ beco sem saída “não encontrei à tarde” quando ainda existem horários de 
 2. Criar um adapter GuildBox para disponibilidade e criação de agendamento.
    **Concluído com `GuildBoxSchedulingAdapter`.**
 3. Fazer o runtime alternar o controle para a V2 quando a flag estiver ligada.
-   **Concluído com `SCHEDULING_ENGINE_VERSION`.**
+   **Concluído; a V1 foi removida na spec 0009.**
 4. Fazer o Scheduling Agent V2 produzir decisões estruturadas em JSON validado.
    **Concluído com provider dedicado e fallback seguro.**
 5. Executar `offer_slots` pelo adapter GuildBox quando o payload for válido.

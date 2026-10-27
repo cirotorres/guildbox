@@ -1,7 +1,7 @@
 # GuildBox — Estado atual
 
 **Atualização:** 2026-10-27
-**Backend:** suíte completa verde e independente do `.env` (689 aprovados após a spec 0008); Ruff aprovado; Alembic `d7e8f9a0b1c2`.
+**Backend:** suíte completa verde e independente do `.env` (618 aprovados após a spec 0009); Ruff aprovado; Alembic `e1f2a3b4c5d6`.
 **Frontend:** 79 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
@@ -46,9 +46,6 @@ produto ainda não é um SaaS de produção autônomo.
 - Playground efêmero;
 - Agent Runtime interno para orquestrar capabilities antes do LLM;
 - Ollama Cloud para chat;
-- classificador opcional de intenção por modelo pequeno antes das capabilities;
-- classificador opcional por embeddings de intenção antes do LLM pequeno;
-- respostas instantâneas para cumprimentos simples sem chamada ao modelo;
 - prompt em mensagens reais (spec 0005): `system` com plataforma,
   Funcionário e Ficha da Empresa, histórico como turnos e evidência como
   dados do turno; o modelo sempre escreve a resposta (FAQ literal só com o
@@ -56,10 +53,16 @@ produto ainda não é um SaaS de produção autônomo.
 - busca unificada de conhecimento (estruturado + documentos sempre), com
   degradação para lexical quando o embedding falha;
 - detecção de vazamento de instrução (`instruction_leak`);
-- roteador por inferência atrás de `AGENT_ROUTER=llm` (spec 0008): planner
-  com saída JSON validada, histórico e estado da conversa, executor por rota e
-  fallback auditável para o roteador determinístico, que segue como padrão até
-  a 0009;
+- roteador por inferência como padrão (`AGENT_ROUTER=llm`, specs 0008 e
+  0009): planner com saída JSON validada, histórico e estado da conversa,
+  executor por rota, guardrail de pedido explícito de humano antes do planner
+  e fallback final explícito e seguro quando o planner falha;
+- modo `AGENT_ROUTER=tools` (opt-in): o modelo principal planeja e responde
+  com ferramentas (busca, catálogo, agenda, humano, oferta de humano), com
+  limites, precedência de ações terminais e queda para o `llm` sem suporte a
+  ferramentas;
+- o roteador determinístico por intenção, os classificadores (regex,
+  embeddings, LLM pequeno) e as respostas instantâneas foram removidos (0009);
 - fallback seguro e handoff por conhecimento insuficiente;
 - telemetria técnica das chamadas de modelo.
 
@@ -118,13 +121,13 @@ produto ainda não é um SaaS de produção autônomo.
 - dados demo para `ciro@ciro.com`;
 - tela `/app/agendamentos`;
 - toggle `appointments_enabled` por Funcionário Virtual, desligado por padrão;
-- detecção conversacional simples de pedido de agenda;
-- `AppointmentDraft` por Conversation;
-- oferta de slots reais;
-- oferta agrupada por período quando houver horários em mais de um turno;
-- preferência de período/profissional preservada no rascunho;
-- escolha de opção e confirmação explícita;
-- desistência explícita cancela o rascunho e devolve a conversa ao fluxo geral;
+- agenda conversacional pelo especialista V2, único motor desde a 0009
+  (a V1 e seu rascunho `AppointmentDraft` saíram do runtime; a tabela fica):
+  a rota `scheduling` do planner abre/continua a sessão, com serviço, data,
+  período e horário extraídos pelo planner;
+- oferta de slots reais, filtro por período, escolha de opção e confirmação
+  explícita;
+- consulta e cancelamento de reservas confirmadas pela conversa;
 - criação transacional com origem `agent`;
 - confirmação pelo outbox normal.
 
@@ -148,6 +151,15 @@ SPEC não existe nesse provedor):
 
 Relatórios completos em
 `docs/planning/specs/0008-roteador-inferencia-f1/avaliacao/`.
+
+Avaliação final da 0009 (2026-10-27, `gpt-oss:120b`, depois das remoções):
+
+| Modo | Convertidas | Com estado | p95 | Fallback |
+|---|---|---|---|---|
+| `llm` | 100 % | 100 % | 1.434 ms | 0,0 % |
+| `tools` (opt-in) | 86 % | 86,1 % | 1.741 ms | 0,0 % |
+
+O modo `tools` fica abaixo do planner e por isso segue opt-in.
 
 ## Lacunas atuais
 
@@ -202,6 +214,5 @@ Relatórios completos em
 Ao concluir S4, registrar aqui apenas o novo estado e a próxima lacuna. Detalhes
 do contrato ficam em [features/SCHEDULING.md](features/SCHEDULING.md).
 
-A estratégia paralela do especialista interno de agenda está registrada em
-[features/SCHEDULING_AGENT_V2.md](features/SCHEDULING_AGENT_V2.md). Ela ainda
-não substitui a V1 no runtime.
+O especialista de agenda V2 é o único motor conversacional e está descrito em
+[features/SCHEDULING_AGENT_V2.md](features/SCHEDULING_AGENT_V2.md).

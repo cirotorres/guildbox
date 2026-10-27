@@ -132,7 +132,7 @@ Agregados por domínio (tabela → classe está no [MAPA.md](MAPA.md#5-tabelas--
   `conversation_jobs` (outbox: `process_inbound` | `deliver_outbound`).
 - **IA**: `ai_usage_records` (tokens, durações, falha; custos ainda nulos).
 - **Agenda**: profissionais, vínculos com `service_details`, regras semanais,
-  bloqueios, `appointments` + `appointment_items`, `appointment_drafts` (V1),
+  bloqueios, `appointments` + `appointment_items`, `appointment_drafts` (V1 removida na 0009; tabela mantida),
   `scheduling_agent_sessions` (V2).
 
 ### Migrations
@@ -246,7 +246,7 @@ actor. O mesmo vale para `reconcile_channel_delivery_events`.
 `AgentTurnResult(kind, answer, needs_human, warnings, sources, ai_called)`.
 O roteador é escolhido por `AGENT_ROUTER` (spec 0008).
 
-### Roteador `llm` (planner, spec 0008)
+### Roteador `llm` (padrão; planner, specs 0008 e 0009)
 
 1. **Guardrails pré** (determinísticos, sem planner): mensagem vazia → resposta
    fixa (`empty_message`); `HUMAN_PATTERNS` (`agent_runtime/guardrails.py`) →
@@ -260,47 +260,48 @@ O roteador é escolhido por `AGENT_ROUTER` (spec 0008).
    `PlannerDecision` (sem `$ref`, `additionalProperties: false`) vai como
    `format`. Timeout (`AGENT_ROUTER_TIMEOUT_SECONDS`), erro HTTP, JSON inválido
    ou schema inválido → `source="fallback"` com `timeout`, `provider_error`,
-   `invalid_json` ou `schema_violation`. Confiança abaixo de
-   `AGENT_ROUTER_MIN_CONFIDENCE` vira `clarify` mantendo os campos.
-   `AGENT_ROUTER_THINK` envia `think` ao Ollama (ex.: `low` no gpt-oss).
-3. **Fallback**: o turno roda o roteador determinístico (abaixo), inclusive a
-   leitura regex da oferta de humano (`agent_runtime/human_offer.py`), para a
-   resposta ser a mesma do modo `deterministic`; avisos
-   `router_source:fallback` e `router_fallback:<código>`.
+   `invalid_json` ou `schema_violation` (`error_detail` para diagnóstico).
+   Confiança abaixo de `AGENT_ROUTER_MIN_CONFIDENCE` vira `clarify` mantendo os
+   campos. `AGENT_ROUTER_THINK` envia `think` ao Ollama (ex.: `low` no gpt-oss).
+3. **Fallback final** (emenda E5): falha do planner responde
+   `replies.PLANNER_FAILURE_MESSAGE` (pede para reformular e indica "quero
+   falar com um atendente", que passa pelo guardrail pré); não chama o modelo
+   principal nem a agenda. Avisos `planner_unavailable`,
+   `router_source:fallback`, `router_fallback:<código>`.
 4. **Executor por rota**: `human` → handoff; `human_offer_reply` → aceite
    (handoff, `human_offer_accepted`) ou recusa (`human_offer_declined`);
    `social` → `replies.social_reply(social_kind)`; `clarify` → esclarecimento;
    `scheduling` → `AppointmentCapabilityV2` com `context.planner`
    (`operation=info` segue para `answer`; agenda desligada responde
-   `APPOINTMENT_DISABLED_MESSAGE`; `scheduling_signal` preenche a memória antes
-   dos detectores, e `_is_catalog_question`/`_is_available_days_question` são
-   pulados); `catalog` → engine com `catalog_query` do planner;
-   `answer` → engine com `retrieval_query`. Avisos `router:<rota>` e
-   `router_source:llm`.
-5. O pipeline só intercepta a oferta de humano por regex no modo
-   `deterministic`; no `llm` quem decide é o planner.
-6. O Playground segue o mesmo planner sem histórico nem estado; a rota
+   `APPOINTMENT_DISABLED_MESSAGE`); `catalog` → engine com a `catalog_query`
+   do planner; `answer` → engine com `retrieval_query`. Avisos `router:<rota>`
+   e `router_source:llm`.
+5. O Playground segue o mesmo planner sem histórico nem estado; a rota
    `scheduling` responde com o guardrail de agenda (o Playground não reserva).
 
-### Roteador `deterministic` (padrão até a 0009)
+### Modo `tools` (opt-in, spec 0009)
 
-1. **Intenção** (`intent_classifier.classify_intent`): regex
-   (`intents.detect_intent`), opcionalmente embeddings de exemplos
-   (`INTENT_EMBEDDINGS_ENABLED`) e LLM pequeno (`INTENT_CLASSIFIER_ENABLED`),
-   com calibração e políticas por intenção. Com os defaults é 100%
-   determinística. `evaluations/intent_cases_50.json` e
-   `tests/test_intent_evaluation_cases.py` protegem esse comportamento.
-2. **Atalhos**: `human_request` vira `waiting_human`; `clarification_required`
-   pergunta se é ação ou dúvida (textos em `agent_runtime/replies.py`).
-3. **Capability de agenda** (`agent_runtime/scheduling.py`, V1 ou V2 conforme
-   `SCHEDULING_ENGINE_VERSION`). Se ela responde, a IA não é chamada.
-4. **AI Engine**, abaixo, com resposta instantânea e guardrail regex de agenda.
+`runtime._run_tools_turn`: o modelo principal recebe o `system` de
+`build_agent_messages` com `_TOOLS_INSTRUCTIONS` e o estado, o histórico, a
+mensagem e `tools.tool_schemas()`. `tools.ToolSession` executa as chamadas
+(`search_knowledge`, `lookup_catalog`, `open_scheduling`, `request_human`,
+`reply_human_offer`) com os limites da emenda E6: 3 chamadas por rodada,
+10 itens/5 fontes, 4000 caracteres por resultado (JSON com `truncated`),
+argumentos inválidos/ferramenta inexistente/erro interno como resultado de
+erro, cache por (nome, argumentos) no turno e uma única ação terminal por
+turno (precedência `request_human` > aceite da oferta > `open_scheduling` >
+recusa; demais chamadas do lote não executam). Até
+`AGENT_ROUTER_MAX_TOOL_ROUNDS` rodadas; esgotadas, responde o texto disponível
+ou oferece humano (`tool_rounds_exhausted`). `AIProviderToolsUnsupportedError`
+(HTTP 400 "does not support tools") ou outra falha do provedor → modo `llm` no
+mesmo turno (`router_fallback:<código>`). Cada chamada ao modelo grava
+`ai_usage_records`.
 
 ### AI Engine (`ai/engine.run_for_agent`, specs 0005 e 0006)
 
-1. Só no modo determinístico: `instant_responses.answer_if_instant` (sociais e
-   identidade) e o guardrail de agenda.
-2. `retrieval.search_knowledge(retrieval_query or message)`: políticas, FAQ,
+Atende as rotas `answer` e `catalog` já decididas pelo roteador.
+
+1. `retrieval.search_knowledge(retrieval_query or message)`: políticas, FAQ,
    catálogo e Perfil por embedding (`structured_knowledge_embeddings`, quando
    indexado) unido ao lexical; documentos (`document_chunks`) **sempre**, com
    `AI_RETRIEVAL_TOP_K` e `AI_RETRIEVAL_MIN_SCORE`; mescla por score com
@@ -308,35 +309,34 @@ O roteador é escolhido por `AGENT_ROUTER` (spec 0008).
    corte em `AI_STRUCTURED_MAX_ITEMS`. Falha do embedding: só lexical com
    `retrieval_degraded`; sem resultado lexical, `SAFE_FALLBACK` com
    `retrieval_unavailable`.
-3. Catálogo consultado: `catalog_query` do planner, ou
-   `catalog_lookup.query_from_message` no modo determinístico, chama
+2. Catálogo consultado: a `catalog_query` do planner chama
    `catalog_lookup.lookup` (trigram `pg_trgm` + ILIKE + embedding
    complementar). Com itens, as fontes de catálogo saem da evidência e o turno
    ganha o bloco `CATÁLOGO CONSULTADO` com os campos da tabela.
-4. Sem fontes, sem itens e sem Perfil publicado: `HUMAN_OFFER_FALLBACK`
+3. Sem fontes, sem itens e sem Perfil publicado: `HUMAN_OFFER_FALLBACK`
    (`human_offer_pending`) sem chamar o modelo. Com Perfil, o modelo é chamado
    com a Ficha (o Perfil publicado conta como evidência institucional).
-5. `context_builder.build_agent_messages`: `system` = [PLATAFORMA] +
+4. `context_builder.build_agent_messages`: `system` = [PLATAFORMA] +
    [FUNCIONÁRIO] + [COMPLEMENTO] + [FICHA DA EMPRESA] (sem
    `profile_excluded_fields`); histórico como turnos `user`/`assistant`
    (mensagens `system` descartadas); último `user` com `DADOS RECUPERADOS`,
    `CATÁLOGO CONSULTADO` e a mensagem. Partilha de `AI_CONTEXT_MAX_CHARACTERS`:
    35 % system, 25 % histórico, restante evidência; corte gera
    `context_truncated:<bloco>`.
-6. `usage.start` grava `ai_usage_records` (`prompt_characters`,
+5. `usage.start` grava `ai_usage_records` (`prompt_characters`,
    `evidence_count`) antes de `OllamaProvider.chat(messages)`.
-7. Provedor indisponível: FAQ com score ≥ 0,70 como melhor fonte → texto
+6. Provedor indisponível: FAQ com score ≥ 0,70 como melhor fonte → texto
    literal (`faq_direct_fallback`); senão itens do catálogo por `format_price`
    (`catalog_price_fallback`); senão `SAFE_FALLBACK` com `needs_human=True`.
-8. `validator.validate_answer`: resposta vazia ou acima de
+7. `validator.validate_answer`: resposta vazia ou acima de
    `AI_ANSWER_MAX_CHARACTERS` é rejeitada; `[NEEDS_HUMAN]` ou admissão de falta
    de informação viram oferta de humano; `leak_check` troca por oferta de
    humano a resposta que repete item de `never_promise`/`forbidden_topics`
    (≥ 12 caracteres; `instruction_leak`).
 
 `ai_usage_records` mede o chat principal (`origin=playground|conversation`) e
-o planner (`origin=router`, com `failure_code` em falha). Classificador,
-extractor e especialista V2 não são medidos. Prompts e respostas não são
+o planner (`origin=router`, com `failure_code` em falha). O especialista V2 não
+é medido. Prompts e respostas não são
 persistidos.
 
 ## Agenda
@@ -361,27 +361,14 @@ de confirmação inbound do cliente quando a origem é `agent`, início no futur
 e encaixe na disponibilidade. Conflito de sobreposição é absorvido pela
 exclusion constraint e vira 409.
 
-### V1 (padrão, `SCHEDULING_ENGINE_VERSION=v1`)
+### Agenda conversacional (V2, único motor desde a 0009)
 
-`agent_runtime/scheduling.AppointmentCapability` → `scheduling/core` →
-`scheduling/conversation.try_handle_scheduling_message`. Um
-`AppointmentDraft` por conversa guarda `collected_data`. O parser é
-determinístico (regex para data, hora, período, índice de opção, confirmação,
-desistência); o extractor por LLM (`APPOINTMENT_EXTRACTOR_ENABLED`) só sugere
-texto auxiliar. Estados: `collecting → awaiting_slot → awaiting_confirmation →
-completed | cancelled | handoff`. A confirmação cria a reserva com
-`idempotency_key = uuid5(draft.id, message.id)` e `source=agent`.
-
-Agent com `appointments_enabled=false` recebe mensagem fixa e `waiting_human`
-quando a intenção é de criação; perguntas informativas sobre agenda seguem
-para o conhecimento.
-
-### V2 (`SCHEDULING_ENGINE_VERSION=v2`)
-
-`AppointmentCapabilityV2` abre uma `SchedulingAgentSession` por conversa e
-mantém `memory` JSONB. Antes do modelo, handlers determinísticos resolvem
-cancelamento de reserva real, consulta de status, seleção de slot ofertado,
-confirmação, pergunta de catálogo e dias disponíveis. Só então
+`AppointmentCapabilityV2` só age com `context.planner` (rota `scheduling` ou
+ferramenta `open_scheduling`). Abre uma `SchedulingAgentSession` por conversa
+e mantém `memory` JSONB, preenchida pelo `scheduling_signal`
+(`_apply_planner_signal`). `operation=cancel` busca e cancela reserva real com
+confirmação explícita; `operation=status` lista as reservas; seleção de slot
+ofertado e confirmação por texto curto são determinísticas. Só então
 `agent_v2/core.start_or_continue` consulta o modelo dedicado
 (`SCHEDULING_AGENT_V2_*`), valida o JSON (`answer`, `state`, `action`) e cai
 em decisão determinística se falhar. Ações `OFFER_SLOTS`, `SELECT_SLOT`,
@@ -505,11 +492,9 @@ Defaults relevantes de `Settings` (`app/core/config.py`):
 | Flag | Default | Efeito quando ligada |
 |---|---|---|
 | `PLAN_LIMITS_ENABLED` | false | limita canais e Agents por plano (`billing/plans.py`) |
-| `INTENT_EMBEDDINGS_ENABLED` | false | classificação semântica por exemplos antes do LLM pequeno |
-| `INTENT_CLASSIFIER_ENABLED` | false | LLM pequeno para intenção quando as camadas anteriores não decidem |
-| `APPOINTMENT_EXTRACTOR_ENABLED` | false | LLM pequeno sugere serviço/data/hora para a V1 |
-| `SCHEDULING_ENGINE_VERSION` | `v1` | `v2` troca a capability de agenda pelo especialista com sessão |
-| `AGENT_ROUTER` | `deterministic` | `llm` usa o planner (spec 0008), com fallback para o determinístico |
+| `AGENT_ROUTER` | `llm` | `tools` deixa o modelo principal planejar com ferramentas (cai no `llm` sem suporte) |
+| `AGENT_ROUTER_THINK` | vazio | envia `think` ao Ollama no planner (ex.: `low`) |
+| `AGENT_ROUTER_MAX_TOOL_ROUNDS` | 2 | rodadas de ferramentas no modo `tools` |
 | `CHANNEL_DELIVERY_MODE` | `disabled` | ver tabela de entrega acima |
 | `ZERNIO_SEND_ENABLED` | false | segunda trava dos modos reais |
 | `Agent.appointments_enabled` | false (por Agent) | permite agenda conversacional |
@@ -532,8 +517,8 @@ importar a aplicação, e trunca `companies` em cascata antes de cada teste
 
 **A suíte não depende do `.env`.** `PINNED_TEST_ENVIRONMENT` em
 `conftest.py` fixa, antes de importar `app`, Ollama falso
-(`http://ollama.test`, `test-key`), classificador/embeddings de intenção e
-extractor desligados, `SCHEDULING_ENGINE_VERSION=v1`,
+(`http://ollama.test`, `test-key`), `AGENT_ROUTER=llm` com endpoint/chave
+do roteador vazios,
 `CHANNEL_DELIVERY_MODE=disabled`, `PLAN_LIMITS_ENABLED=false`, Zernio e Resend
 sem chave e `REDIS_URL` numa porta local fechada. Dois fakes globais:
 
@@ -541,6 +526,8 @@ sem chave e `REDIS_URL` numa porta local fechada. Dois fakes globais:
   um `httpx.MockTransport` que levanta `ConnectError`; qualquer
   `OllamaProvider` sem transporte injetado falha como `AIProviderError` sem
   rede (`tests/test_conftest_isolation.py`).
+- `fake_planner` (autouse): `planner.build_router_provider` devolve um planner
+  fake que manda tudo para `answer`; testes de outra rota instalam o próprio.
 - `fake_embeddings` (autouse): `retrieval`, `structured_indexing` e
   `documents.indexing.get_embedding_provider` devolvem vetores unitários
   determinísticos por hash do texto; o marker `real_embedding_contract`
@@ -599,24 +586,18 @@ documentação.
 - **Convite expirado continua `pending`** e bloqueia novo convite ao mesmo
   e-mail até ser revogado.
 - **Código sem uso**: `channels/adapters/instagram.py`, protocolos legados em
-  `adapters/base.py`, `shared/schemas.Page`, `ai/context_builder.build_playground_context`,
-  `intent_embeddings.classify_intent_by_embedding` (só testes), o ramo pós-LLM
-  de `direct_faq_answer` em `ai/engine.py`, e funções de ingestão síncrona em
+  `adapters/base.py`, `shared/schemas.Page` e funções de ingestão síncrona em
   `channels/gateway.py` e `channels/adapters/zernio.py` usadas só em testes.
 - **Docstrings desatualizadas**: `agents/router.py` (diz que change requests
   não existem), `agent_runtime/runtime.py` (capability só com
   `appointments_enabled`), `channels/adapters/zernio.py` ("futura validação de
   assinatura"), `agent_v2/core.py` e `.env.example` (V2 como "ciclo futuro").
-- **`parser.is_confirmation` usa substring**: "sim" casa em "simples";
-  `extract_option_index` casa qualquer dígito isolado de 1 a 9.
 - **`requeue` em `zernio_manual`** não limpa `delivery_authorized_at`; o job
   reenfileirado continua elegível sem nova autorização.
 - **`refresh_health` força `connected`** mesmo em canal previamente
   desconectado; `account.connected` não liga `is_active` (exige `PATCH`).
 - **Fora do horário com `pause_automatically`** pausa o Agent inteiro; novas
   mensagens passam a receber 409 no webhook até reativação.
-- **Idempotência diferente entre V1 e V2** na criação da reserva
-  (`uuid5(draft, message)` vs `inbound_message.id`).
 - **`seed_scheduling_demo.py`** consulta regras e vínculos sem filtrar
   `company_id`; o seed de barbearia filtra.
 - **`DELETE /scheduling/appointments/{id}`** existe no código e não consta em

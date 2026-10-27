@@ -67,11 +67,12 @@ Fluxo normal:
 2. verificar estado da conversa e horário do Agent;
 3. recuperar memória recente válida;
 4. chamar `agent_runtime.run_agent_turn`;
-5. testar capabilities habilitadas do Agent, como agenda conversacional;
-6. quando nenhuma capability determinística responder, chamar o AI Engine;
-7. buscar somente conhecimento permitido;
-8. construir contexto interno;
-9. executar o modelo configurado;
+5. guardrails pré (mensagem vazia, pedido explícito de humano);
+6. roteador por inferência decide a rota do turno (planner no modo `llm`,
+   padrão; modelo principal com ferramentas no modo `tools`);
+7. executar a rota: resposta fixa, handoff, agenda V2 ou AI Engine;
+8. no AI Engine, buscar somente conhecimento permitido e o catálogo da tabela;
+9. construir as mensagens do modelo e executá-lo;
 10. validar resposta, evidência e necessidade de humano;
 11. persistir Message e job do outbox;
 12. entregar pelo adapter configurado.
@@ -82,33 +83,6 @@ responsável por RAG, prompt, provider, validação e telemetria de uso do model
 Essa separação prepara futuras skills/tools sem acoplar o domínio a LangChain,
 LangGraph ou outro framework cedo demais.
 
-Antes das capabilities, o runtime classifica a mensagem em `AgentIntent`. O
-roteador determinístico cobre saudações, agradecimentos, despedidas, pedido de
-humano, pergunta informativa sobre agenda, pedido operacional de agendamento,
-ambiguidade de agenda e assunto geral.
-
-O roteamento de intenção possui camadas progressivas:
-
-1. **Determinístico bloqueante:** casos óbvios, como cumprimento,
-   agradecimento, despedida e pedido humano, são decididos sem embeddings ou
-   LLM.
-2. **Intent embeddings opcional:** quando `INTENT_EMBEDDINGS_ENABLED=true`, a
-   mensagem é comparada com exemplos versionados por intenção em
-   `agent_runtime/intent_embeddings.py`. A decisão só é aceita quando passa por
-   `INTENT_EMBEDDINGS_MIN_SIMILARITY` e também abre margem mínima contra a
-   segunda melhor intenção em `INTENT_EMBEDDINGS_MARGIN`.
-3. **LLM pequeno opcional:** quando `INTENT_CLASSIFIER_ENABLED=true`, um modelo
-   pequeno classifica a intenção apenas se as camadas anteriores não resolverem.
-   Ele deve retornar somente `{intent, confidence}` dentro do contrato
-   `AgentIntent`.
-4. **Fallback determinístico:** falha de embedding, falha de LLM, JSON inválido,
-   baixa confiança ou empate semântico voltam para o roteador determinístico.
-
-Essa arquitetura permite manter `OLLAMA_CHAT_MODEL` com um modelo maior, como
-`gpt-oss:120b`, usar `INTENT_CLASSIFIER_MODEL` com um modelo menor, como
-`qwen3.5:4b`, e usar o provider de embeddings já configurado para documentos
-como roteador semântico barato antes de consumir chat.
-
 Capabilities do runtime seguem contrato simples: recebem Company, Customer,
 Conversation, Agent, mensagem inbound e histórico recente; podem retornar uma
 resposta ou `None`; nunca enviam mensagem por canal. Hoje a capability de agenda
@@ -116,14 +90,19 @@ usa o motor interno do GuildBox. Futuramente, um adapter GiroBox pode substituir
 ou complementar consulta de disponibilidade e criação de reserva sem alterar o
 pipeline de Conversations.
 
-Roteamento por inferência (spec 0008): com `AGENT_ROUTER=llm`, um planner com
-saída JSON validada decide a rota do turno (resposta, catálogo, agenda,
-humano, esclarecimento, social ou resposta a oferta de humano) vendo histórico
-e estado; guardrails determinísticos rodam antes (pedido explícito de humano)
-e depois (validador), e qualquer falha do planner cai no roteador
-determinístico, que continua sendo o padrão até a meta de avaliação.
+Roteamento por inferência (specs 0008 e 0009): com `AGENT_ROUTER=llm`
+(padrão), um planner com saída JSON validada decide a rota do turno (resposta,
+catálogo, agenda, humano, esclarecimento, social ou resposta a oferta de
+humano) vendo histórico e estado; guardrails determinísticos rodam antes
+(pedido explícito de humano) e depois (validador). Falha do planner tem um
+fallback final explícito e seguro (resposta fixa que pede para reformular e
+indica como chamar um atendente), sem modelo principal nem agenda. Com
+`AGENT_ROUTER=tools` (opt-in), o modelo principal planeja e responde na mesma
+chamada usando ferramentas com limites e precedência terminal, e cai no `llm`
+quando o modelo não suporta ferramentas. O roteador determinístico por
+intenção, os classificadores e a agenda V1 foram removidos na 0009.
 
-Detalhes operacionais de intenção, ordem de parada e busca de conhecimento ficam
+Detalhes operacionais de roteamento, ordem de parada e busca de conhecimento ficam
 em `docs/features/CONVERSATION_FLOW.md`.
 
 O prompt final é construção interna (spec 0005): um `system` com as regras da
@@ -132,7 +111,7 @@ plataforma, o bloco do Funcionário (identidade, objetivo, tom, emojis,
 livres), o complemento do Agent e a Ficha da Empresa; o histórico como turnos
 reais `user`/`assistant`; e um último `user` com os dados recuperados
 (marcados como não instruções) e a mensagem do cliente. O provider recebe
-essas mensagens por `AIProvider.chat(messages, response_format=...)`. Regras
+essas mensagens por `AIProvider.chat(messages, response_format=..., tools=...)`. Regras
 do Agent não substituem regras da plataforma. Quando a evidência é insuficiente, o pipeline informa o cliente e
 move a Conversation para `waiting_human`.
 
@@ -167,7 +146,8 @@ O motor de agenda é determinístico:
 - profissionais, regras e bloqueios são relacionais;
 - slots consideram fuso, duração, bloqueios e reservas;
 - exclusion constraint impede sobreposição;
-- `AppointmentDraft` prepara a futura coleta conversacional;
+- a conversa de agenda é conduzida pelo especialista V2 a partir da decisão do
+  roteador (`AppointmentDraft` da V1 ficou só como tabela);
 - o comando final revalida tudo sem confiar no LLM.
 
 ## Memória do cliente

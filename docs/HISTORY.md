@@ -3,6 +3,29 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — Roteador por inferência, fase 2: tools e limpeza (spec 0009)
+
+- `AGENT_ROUTER=llm` passa a ser o padrão; `tools` (opt-in) deixa o modelo
+  principal planejar com `search_knowledge`, `lookup_catalog`,
+  `open_scheduling`, `request_human` e `reply_human_offer`, com limites de
+  chamadas, rodadas, itens e caracteres, cache por turno e uma única ação
+  terminal por turno (emenda E6); sem suporte a tools cai no `llm`;
+- falha do planner tem fallback final explícito e seguro (emenda E5), sem
+  modelo principal nem agenda, testado para timeout, erro HTTP, JSON e schema;
+- removidos: roteador determinístico, classificadores de intenção (regex,
+  embeddings, LLM pequeno), respostas instantâneas, agenda V1 (10 módulos,
+  extractor e `SCHEDULING_ENGINE_VERSION`), detectores da V2, heurísticas de
+  retrieval, leitura regex da oferta de humano, `provider.complete`, avaliação
+  de intenções e a tabela `knowledge_onboarding_templates` (migration
+  `e1f2a3b4c5d6`); `appointment_drafts` permanece;
+- **linhas em `backend/app` na 0009: −3.556 / +750 (líquido −2.806)**; só os
+  blocos de remoção: −3.498 / +88; arquivos apagados somavam 2.644 linhas;
+- autocorreções: período "amanhã" lido como "manhã" na V2; descrições das
+  ferramentas sem valores aceitos (modo tools 54 % → 85 %);
+- avaliação final: `llm` 100 %/100 %, p95 1,43 s, fallback 0 %; `tools` 86 %,
+  p95 1,74 s (opt-in);
+- validação: números no PLANO da 0009 e no handoff do Ciclo 2.
+
 ## 2026-10-27 — Roteador por inferência, fase 1 (spec 0008)
 
 - `agent_runtime/planner.py`: `PlannerDecision` validado (schema sem `$ref`

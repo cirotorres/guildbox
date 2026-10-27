@@ -1,0 +1,681 @@
+{
+  "mode": "tools",
+  "provider": "ollama",
+  "model": "gpt-oss:120b",
+  "total": 87,
+  "accuracy": 0.5402,
+  "converted_accuracy": 0.48,
+  "state_accuracy": 0.6389,
+  "fallback_rate": 0.0,
+  "p50_ms": 1023,
+  "p95_ms": 1433,
+  "groups": {
+    "ambiguous": {
+      "total": 5,
+      "accuracy": 0.2
+    },
+    "appointment_create": {
+      "total": 10,
+      "accuracy": 0.1
+    },
+    "appointment_info": {
+      "total": 6,
+      "accuracy": 0.3333
+    },
+    "appointment_status": {
+      "total": 5,
+      "accuracy": 0.2
+    },
+    "business_info": {
+      "total": 7,
+      "accuracy": 0.8571
+    },
+    "catalog_followup": {
+      "total": 5,
+      "accuracy": 0.8
+    },
+    "general": {
+      "total": 2,
+      "accuracy": 0.5
+    },
+    "history_followup": {
+      "total": 6,
+      "accuracy": 0.8333
+    },
+    "human": {
+      "total": 3,
+      "accuracy": 1.0
+    },
+    "human_offer": {
+      "total": 10,
+      "accuracy": 0.3
+    },
+    "identity": {
+      "total": 2,
+      "accuracy": 0.5
+    },
+    "institutional": {
+      "total": 4,
+      "accuracy": 0.75
+    },
+    "mixed_intent": {
+      "total": 4,
+      "accuracy": 0.5
+    },
+    "scheduling_session": {
+      "total": 12,
+      "accuracy": 0.6667
+    },
+    "social_pure": {
+      "total": 6,
+      "accuracy": 1.0
+    }
+  },
+  "failures": [
+    {
+      "id": "mixed_001",
+      "message": "Oi, queria fazer um agendamento",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "mixed_003",
+      "message": "Legal, posso marcar para amanhã?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "business_007",
+      "message": "Onde vocês ficam?",
+      "expected": {
+        "route": "answer"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_info_001",
+      "message": "Vocês trabalham com agendamento?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "info"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_info_003",
+      "message": "Precisa agendar antes?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "info"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_info_004",
+      "message": "Como funciona o agendamento?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "info"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_info_005",
+      "message": "Vocês atendem com hora marcada?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "info"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_001",
+      "message": "Quero agendar amanhã",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_002",
+      "message": "Consegue fazer agendamento pra mim?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_003",
+      "message": "Gostaria de realizar um agendamento",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_004",
+      "message": "Quero marcar um horário",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_005",
+      "message": "Pode reservar para sexta?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_006",
+      "message": "Preciso agendar um corte",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_007",
+      "message": "Quero fazer outro agendamento",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_008",
+      "message": "Posso fazer uma reserva?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_create_009",
+      "message": "Queria reservar amanhã",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "create"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_status_002",
+      "message": "Meu horário está confirmado?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "status"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_status_003",
+      "message": "Confirmou minha reserva?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "status"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_status_004",
+      "message": "Quero cancelar meu horário",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "cancel"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "appointment_status_005",
+      "message": "Meu agendamento pode ser cancelado?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "cancel"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "ambiguous_002",
+      "message": "Tem horário?",
+      "expected": {
+        "route": "clarify"
+      },
+      "got": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "date_text": null,
+          "operation": "status",
+          "period": null,
+          "service_text": null,
+          "time_text": null
+        }
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "ambiguous_003",
+      "message": "Tem vaga amanhã?",
+      "expected": {
+        "route": "clarify"
+      },
+      "got": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "date_text": "amanhã",
+          "operation": "consultar",
+          "period": null,
+          "service_text": null,
+          "time_text": null
+        }
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "ambiguous_004",
+      "message": "Quais horários disponíveis?",
+      "expected": {
+        "route": "clarify"
+      },
+      "got": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "date_text": null,
+          "operation": "status",
+          "period": null,
+          "service_text": null,
+          "time_text": null
+        }
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "ambiguous_005",
+      "message": "Horário?",
+      "expected": {
+        "route": "clarify"
+      },
+      "got": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "date_text": null,
+          "operation": "status",
+          "period": null,
+          "service_text": null,
+          "time_text": null
+        }
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "identity_002",
+      "message": "Estou falando com uma pessoa?",
+      "expected": {
+        "route": "social",
+        "social_kind": "identity"
+      },
+      "got": {
+        "route": "human"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "general_001",
+      "message": "Quais serviços vocês oferecem?",
+      "expected": {
+        "route": "catalog"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_001",
+      "message": "pode sim",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "accept"
+      },
+      "got": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "pode sim"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_002",
+      "message": "sim, por favor",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "accept"
+      },
+      "got": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "sim"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_003",
+      "message": "manda alguém falar comigo então",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "accept"
+      },
+      "got": {
+        "route": "human"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_004",
+      "message": "não precisa, obrigado",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "decline"
+      },
+      "got": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "não precisa, obrigado"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_005",
+      "message": "deixa pra lá",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "decline"
+      },
+      "got": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "recusa"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_006",
+      "message": "agora não",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "decline"
+      },
+      "got": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "reject"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_010",
+      "message": "beleza, quero sim",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "accept"
+      },
+      "got": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "sim"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "sched_004",
+      "message": "tem mais tarde?",
+      "expected": {
+        "route": "scheduling"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "sched_008",
+      "message": "prefiro falar com alguém de verdade",
+      "expected": {
+        "route": "human"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "sched_009",
+      "message": "na verdade quero barba em vez de corte",
+      "expected": {
+        "route": "scheduling"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "sched_010",
+      "message": "não, desisto, obrigado",
+      "expected": {
+        "route": "scheduling"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "cat_001",
+      "message": "e qual o mais barato de vocês?",
+      "expected": {
+        "route": "catalog",
+        "catalog_query": {
+          "sort": "price_asc"
+        }
+      },
+      "got": {
+        "route": "catalog",
+        "catalog_query": {
+          "category": "Barba",
+          "kind": null,
+          "max_price": null,
+          "min_price": null,
+          "sort": null,
+          "text": null
+        }
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "inst_001",
+      "message": "me conta um pouco sobre vocês",
+      "expected": {
+        "route": "answer"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "fu_004",
+      "message": "e domingo?",
+      "expected": {
+        "route": "answer"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    }
+  ],
+  "gate": {
+    "targets": {
+      "converted_accuracy": 0.95,
+      "state_accuracy": 0.9,
+      "p95_ms": 2500,
+      "fallback_rate": 0.03
+    },
+    "checks": {
+      "converted_accuracy": false,
+      "state_accuracy": false,
+      "p95_ms": true,
+      "fallback_rate": true
+    },
+    "passed": false
+  }
+}

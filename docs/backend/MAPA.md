@@ -35,11 +35,10 @@ backend/
 ├── Dockerfile                  mesma imagem para api e worker
 ├── .env.example                inventário comentado de TODAS as variáveis
 ├── evaluations/
-│   ├── intent_cases_50.json    50 frases versionadas para regressão de intenção
-│   └── router_cases.json       87 casos do roteador por inferência (spec 0008)
+│   └── router_cases.json       87 casos do roteador por inferência (specs 0008/0009)
 ├── migrations/
 │   ├── env.py                  importa todos os models; URL = settings.database_url
-│   └── versions/               38 revisões lineares; head ba8b08f2edcc
+│   └── versions/               41 revisões lineares; head e1f2a3b4c5d6
 ├── scripts/                    utilitários de operação local (sem HTTP/auth)
 ├── tests/                      pytest contra PostgreSQL real (DATABASE_URL_TEST)
 │   └── fixtures/               payloads Zernio e eventos de canal
@@ -76,25 +75,21 @@ backend/
     ├── agents/                 Funcionário Virtual: CRUD, ativação, change requests
     │   └── suggestions.py      sugestões determinísticas a partir do Perfil
     │   └── availability.py     is_available(agent, at) pelo weekly_schedule
-    ├── agent_runtime/          turno do Agent: roteador (llm|deterministic) → capabilities → IA
+    ├── agent_runtime/          turno do Agent: guardrails → roteador (llm|tools) → executor
     │   ├── runtime.py          run_agent_turn; executor por rota do planner
     │   ├── planner.py          contrato PlannerDecision e plan_turn (spec 0008)
     │   ├── planner_prompt.txt  system versionado do planner
     │   ├── replies.py          respostas fixas (handoff, recusa, esclarecimento, sociais)
-    │   ├── guardrails.py       pedido explícito de humano antes do planner
-    │   ├── human_offer.py      leitura regex da oferta de humano (modo deterministic)
+    │   ├── tools.py            ferramentas do modo tools, limites e precedência terminal
+    │   ├── guardrails.py       HUMAN_PATTERNS, normalize_message (antes do planner)
     │   ├── capabilities.py     AgentTurnContext/Result, AgentTurnKind
-    │   ├── intents.py          AgentIntent + roteador determinístico (regex)
-    │   ├── intent_classifier.py  candidatos, calibração, políticas, LLM opcional
-    │   ├── intent_embeddings.py  exemplos por intenção + ranking por cosseno
-    │   └── scheduling.py       AppointmentCapability (V1) e AppointmentCapabilityV2
+    │   └── scheduling.py       AppointmentCapabilityV2 (agenda pela decisão do planner)
     ├── ai/                     AI Engine: provider, retrieval, contexto, validação
     │   ├── router.py           playground e knowledge-search
     │   ├── engine.py           run_for_agent / run_playground
     │   ├── provider.py         OllamaProvider (chat(messages) e embed) + builders por papel
     │   ├── retrieval.py        search_knowledge: estruturado (semântico+lexical) + documentos
     │   ├── context_builder.py  build_agent_messages: system/histórico/turno com orçamentos
-    │   ├── instant_responses.py respostas fixas sem LLM
     │   ├── validator.py        SAFE_FALLBACK, HUMAN_OFFER_FALLBACK, [NEEDS_HUMAN], leak_check
     │   ├── usage.py            AIUsageRecord (telemetria do chat principal)
     │   └── models.py           ai_usage_records
@@ -115,13 +110,9 @@ backend/
     │   ├── pipeline.py         accept_inbound_message / process_inbound_message
     │   ├── outbox.py           jobs duráveis, lease, retry, dead-letter, adapters
     │   └── service.py          estados, handoff, resposta humana, lease de IA
-    ├── scheduling/             agenda: dados, slots, reservas, fluxo V1 e V2
+    ├── scheduling/             agenda: dados, slots, reservas e especialista V2
     │   ├── service.py          list_available_slots / create_confirmed_appointment
-    │   ├── core.py             fachada usada pelo runtime (V1)
-    │   ├── conversation.py     fluxo conversacional V1 (rascunho)
-    │   ├── parser.py / resolver.py / slots.py / policy.py / responses.py  V1
-    │   ├── extractor.py        LLM pequeno opcional para extrair JSON de agenda
-    │   ├── confirmation.py / drafts.py   criação a partir do rascunho (V1)
+    │   ├── slots.py            períodos, filtro e serialização de slots
     │   └── agent_v2/           especialista de agenda V2 (sessão, prompts, adapter)
     └── workers/
         ├── broker.py           RedisBroker(effective_redis_url)
@@ -345,7 +336,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | `product_details` | `ProductDetails` | `f36a9b0c2d74` |
 | `service_details` | `ServiceDetails` | `f36a9b0c2d74` |
 | `structured_knowledge_embeddings` | `StructuredKnowledgeEmbedding` (`id` próprio e `knowledge_id` nullable desde `b141b129d766`) | `f9b1c3d4e5a6` |
-| `knowledge_onboarding_templates` | `KnowledgeOnboardingTemplate` (sem uso no código) | `c6d8f2a1b9e4` |
+| ~~`knowledge_onboarding_templates`~~ | removida na spec 0009 (o template vem do JSON) | `c6d8f2a1b9e4` → drop em `e1f2a3b4c5d6` |
 | `knowledge_onboarding_runs` | `KnowledgeOnboardingRun` | `c6d8f2a1b9e4` |
 | `knowledge_onboarding_publications` | `KnowledgeOnboardingPublication` | `c6d8f2a1b9e4` |
 | `documents` | `Document` (`documents/models.py`) | `a82d6c4e19f0` |
@@ -362,7 +353,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 | `scheduling_availability_blocks` | `AvailabilityBlock` | `a47d9c2e6b10` |
 | `appointments` | `Appointment` (exclusion constraint GiST) | `a47d9c2e6b10` |
 | `appointment_items` | `AppointmentItem` | `a47d9c2e6b10` |
-| `appointment_drafts` | `AppointmentDraft` (V1) | `a47d9c2e6b10` |
+| `appointment_drafts` | `AppointmentDraft` (V1 removida; tabela mantida) | `a47d9c2e6b10` |
 | `scheduling_agent_sessions` | `SchedulingAgentSession` (V2) | `a8d2f4b9c701` |
 
 Extensões exigidas: `vector` (criada em `d15f8a63bc42`) e `btree_gist`
@@ -383,9 +374,8 @@ Inventário completo e comentado: `.env.example`. Campos em
 | Auth | `JWT_*`, `PASSWORD_RESET_EXPIRE_MINUTES`, `INVITATION_EXPIRE_HOURS` | `core/security.py`, `auth/service.py`, `companies/service.py` |
 | E-mail | `RESEND_API_KEY`, `EMAIL_FROM` | `core/email.py` |
 | IA | `AI_PROVIDER`, `OLLAMA_*`, `AI_RETRIEVAL_*`, `AI_STRUCTURED_MAX_ITEMS`, `AI_CONTEXT_MAX_CHARACTERS`, `AI_ANSWER_MAX_CHARACTERS`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_BATCH_SIZE` | `ai/provider.py`, `ai/engine.py`, `ai/retrieval.py`, `documents/indexing.py`, `knowledge/structured_indexing.py` |
-| Intenção | `INTENT_CLASSIFIER_*`, `INTENT_EMBEDDINGS_*`, `INTENT_DECISION_*` | `agent_runtime/intent_classifier.py`, `agent_runtime/intent_embeddings.py`, `ai/provider.py` |
-| Roteador | `AGENT_ROUTER`, `AGENT_ROUTER_*` | `agent_runtime/planner.py`, `agent_runtime/runtime.py`, `ai/provider.py` (`build_router_provider`) |
-| Agenda | `APPOINTMENT_EXTRACTOR_*`, `SCHEDULING_ENGINE_VERSION`, `SCHEDULING_AGENT_V2_*` | `scheduling/extractor.py`, `agent_runtime/scheduling.py`, `scheduling/agent_v2/sessions.py`, `ai/provider.py` |
+| Roteador | `AGENT_ROUTER`, `AGENT_ROUTER_*` (inclui `THINK` e `MAX_TOOL_ROUNDS`) | `agent_runtime/planner.py`, `agent_runtime/runtime.py`, `agent_runtime/tools.py`, `ai/provider.py` (`build_router_provider`) |
+| Agenda | `SCHEDULING_AGENT_V2_*` | `agent_runtime/scheduling.py`, `scheduling/agent_v2/sessions.py`, `ai/provider.py` |
 | Conversas | `CONVERSATION_MESSAGE_MAX_CHARACTERS`, `AI_CONVERSATION_HISTORY_MAX_MESSAGES`, `AI_CONVERSATION_PROCESSING_LEASE_SECONDS`, `CONVERSATION_OUTBOX_*`, `CHANNEL_DELIVERY_MODE` | `conversations/service.py`, `conversations/pipeline.py`, `conversations/outbox.py` |
 | Documentos | `DOCUMENT_*` | `documents/service.py`, `documents/processing.py`, `documents/indexing.py` |
 | Zernio | `ZERNIO_*` | `channels/webhook_router.py`, `channels/connections.py`, `conversations/outbox.py`, `channels/adapters/zernio_*.py` |
@@ -413,9 +403,8 @@ responsabilidade do outbox, não do Dramatiq).
 
 | Script | Para quê | Toca |
 |---|---|---|
-| `debug_agent_message.py --message [--planner]` | mostra intenção determinística, decisão do planner (com `AGENT_ROUTER=llm` ou `--planner`), flags de agenda, resposta instantânea, fontes de `search_knowledge`, catálogo consultado e blocos do system; não chama o modelo principal | leitura; chama embeddings e, com planner, o provedor do roteador |
-| `evaluate_router.py [--json] [--check] [--group] [--id] [--provider fake]` | roda `evaluations/router_cases.json` contra o planner (`AGENT_ROUTER_*`); acurácia (geral, 50 convertidas, com estado, por grupo), p50/p95 e fallback; `--check` sai com 1 fora da meta | nada no banco |
-| `evaluate_intents.py` | roda `evaluations/intent_cases_50.json` contra `classify_intent_decision` (sem LLM); sai com 1 se falhar | nada no banco |
+| `debug_agent_message.py --message [--planner]` | mostra a decisão do planner, as fontes de `search_knowledge`, o catálogo consultado e os blocos do system; não chama o modelo principal | leitura; chama embeddings e o provedor do roteador |
+| `evaluate_router.py [--mode llm\|tools] [--json] [--check] [--group] [--id] [--provider fake]` | roda `evaluations/router_cases.json` contra o planner (`llm`) ou contra o modelo principal com ferramentas (`tools`); acurácia (geral, 50 convertidas, com estado, por grupo), p50/p95 e fallback; `--check` sai com 1 fora da meta | nada no banco |
 | `index_structured_knowledge.py [--base]` | reconstrói embeddings estruturados da Base principal (ou da ativa mais recente; `--base` escolhe) | `structured_knowledge_embeddings`, `knowledge_bases.structured_index_*` |
 | `ollama_smoke.py` | testa embed e chat do `OllamaProvider` | nada no banco |
 | `seed_barbershop_knowledge_demo.py` | base "Barbearia Vintage Demo" (principal se faltar): Perfil, políticas, FAQ, serviços, produtos, profissionais Ana/Rafael e grade semanal; associa a todos os Agents | `company_profiles`, knowledge, scheduling, `agent_knowledge_bases` |
@@ -447,9 +436,14 @@ antes de cada teste (exceto marker `no_db`).
 | `test_zernio_delivery.py` | payload de envio e classificação de falhas |
 | `test_agents.py` | CRUD, ativação única por canal, troca de canal, permissões, comportamento, Base principal padrão, `apply_onboarding_run_id` |
 | `test_agent_change_requests.py` | propostas Operator → Owner, staleness, uma pendente por Agent |
-| `test_agent_intent_classifier.py` | roteador determinístico, embeddings, LLM pequeno, fallbacks |
-| `test_intent_evaluation_cases.py` | os 50 casos versionados continuam passando |
-| `test_ai_instant_responses.py` | respostas sociais sem LLM |
+| `test_agent_planner.py` | contrato do planner, fallback por falha, corte por confiança, prompt |
+| `test_agent_runtime_router.py` | runtime `llm`: guardrails, rotas, oferta de humano, fallback E5 |
+| `test_agent_tools.py` | ferramentas: schemas, limites, erros, cache, precedência terminal (E6) |
+| `test_agent_runtime_tools.py` | modo `tools`: rodadas, terminais, fallback para `llm` |
+| `test_router_cases.py` | `router_cases.json` válido e cada rota na capability certa |
+| `test_evaluate_router_script.py` | script de avaliação nos modos `llm` e `tools` (oráculo) |
+| `test_architecture_cleanup.py` | ausência do roteador determinístico, V1 e variáveis removidas |
+| `test_agent_replies.py` | respostas fixas por `social_kind` |
 | `test_ai_provider.py` | `OllamaProvider` (headers, endpoints, dimensões) |
 | `test_ai_playground.py` | preferência por estruturado, FAQ forte, fallback vetorial |
 | `test_knowledge_bases.py` | bases, associação com Agents, bloqueio de arquivamento, Base principal |
@@ -471,11 +465,11 @@ antes de cada teste (exceto marker `no_db`).
 | `test_documents.py` | upload, limites, zip-bomb, processamento, preview, reprocesso, storage |
 | `test_vector_retrieval.py` | indexação, HNSW, retrieval por base do Agent, dimensão inválida |
 | `test_conversations.py` | ingestão idempotente, estados, handoff, resposta humana, outbox |
-| `test_conversation_pipeline.py` | pipeline completo, agenda V1, oferta humana, lease, dead-letter, entrega |
+| `test_conversation_pipeline.py` | pipeline completo com planner fake, agenda V2 ponta a ponta, oferta humana, lease, dead-letter, entrega |
 | `test_scheduling.py` | slots, bloqueios, idempotência, sobreposição, comando do Agent |
 | `test_scheduling_api.py` | contrato HTTP administrativo da agenda |
-| `test_scheduling_core_units.py` | parser, policy, slots, resolver, respostas, drafts (V1) |
-| `test_scheduling_extractor.py` | extractor opcional por LLM |
+| `test_scheduling_slots.py` | filtro e serialização de slots |
+| `test_scheduling_agent_v2_catalog.py` | serviços agendáveis da V2 pelo `lookup` |
 | `test_scheduling_agent_v2.py` | núcleo do especialista V2 e adapter GuildBox |
 | `test_scheduling_agent_v2_runtime.py` | capability V2 no runtime: sessão, slots, confirmação, cancelamento |
 
@@ -495,8 +489,8 @@ Estado da suíte no HEAD atual está registrado em
 | mudar o que a IA recebe no prompt | `app/ai/context_builder.py` (orçamentos, `behavior_lines`, filtro do Perfil) e `app/ai/retrieval.py` (evidência) |
 | mudar campos do Perfil da Empresa | `app/companies/profile.py` (`PROFILE_FIELDS`, seções) + `companies/schemas.py` + migration |
 | mudar quando a IA chama humano | `app/ai/validator.py`; aceite/recusa da oferta em `conversations/pipeline.py` |
-| mudar classificação de intenção | `agent_runtime/intents.py` (regex), `intent_classifier.py` (políticas e calibração), `intent_embeddings.py` (exemplos); rodar `make local-eval-intents` |
-| mexer no fluxo de agenda por conversa | V1: `scheduling/conversation.py` e vizinhos; V2: `agent_runtime/scheduling.py` + `scheduling/agent_v2/` |
+| mudar o roteamento | `agent_runtime/planner_prompt.txt` (subir `PLANNER_PROMPT_VERSION`), `evaluations/router_cases.json`; rodar `make local-eval-router` |
+| mexer no fluxo de agenda por conversa | `agent_runtime/scheduling.py` + `scheduling/agent_v2/` |
 | mexer no cálculo de slots ou na criação de reserva | `scheduling/service.py` (`list_available_slots`, `create_confirmed_appointment`) |
 | mudar entrega por canal, retry ou dead-letter | `conversations/outbox.py`; adapter Zernio em `channels/adapters/zernio_delivery.py` |
 | mudar o webhook da Zernio | `channels/webhook_router.py` (fronteira HTTP) e `channels/adapters/zernio.py` (parsing) |
