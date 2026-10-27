@@ -5,6 +5,7 @@ ficam no Agent (`profile_extra_context`, `profile_excluded_fields`) e nunca
 alteram o Perfil.
 """
 
+import uuid
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -52,6 +53,25 @@ PROFILE_FIELD_LABELS: dict[str, str] = {
     "parking_or_access": "Estacionamento ou acesso",
     "official_contacts": "Contatos oficiais",
 }
+# Fontes do índice estruturado: no máximo quatro, nunca vazias (SPEC 0003 §1).
+PROFILE_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "identidade",
+        "identidade",
+        (
+            "public_name",
+            "segment",
+            "short_description",
+            "main_offers",
+            "differentiators",
+            "not_served",
+        ),
+    ),
+    ("localizacao", "localização", ("address", "reference_point", "parking_or_access")),
+    ("atendimento", "atendimento", ("service_hours", "holidays", "official_contacts")),
+    ("pagamento", "pagamento", ("payment_methods",)),
+)
+PROFILE_SECTION_TITLE_PREFIX = "Perfil da empresa: "
 PROFILE_COMPLETION_WEIGHTS: dict[str, int] = {
     "public_name": 15,
     "segment": 10,
@@ -111,6 +131,31 @@ def render_profile_text(profile: Any, fields: tuple[str, ...] = PROFILE_FIELDS) 
         rendered = ", ".join(value) if field in PROFILE_LIST_FIELDS else str(value)
         lines.append(f"{PROFILE_FIELD_LABELS[field]}: {rendered}")
     return "\n".join(lines)
+
+
+def render_profile_sections(
+    profile: Any, excluded_fields: list[str] | tuple[str, ...] = ()
+) -> list[tuple[str, str, str]]:
+    """`(chave, título, texto)` das seções com algum campo preenchido e permitido."""
+    sections = []
+    for key, label, fields in PROFILE_SECTIONS:
+        allowed = tuple(field for field in fields if field not in excluded_fields)
+        text = render_profile_text(profile, allowed)
+        if text:
+            sections.append((key, f"{PROFILE_SECTION_TITLE_PREFIX}{label}", text))
+    return sections
+
+
+def profile_section_key(title: str) -> str | None:
+    for key, label, _fields in PROFILE_SECTIONS:
+        if title == f"{PROFILE_SECTION_TITLE_PREFIX}{label}":
+            return key
+    return None
+
+
+def profile_source_id(company_id: uuid.UUID, section_key: str) -> uuid.UUID:
+    """Id estável da fonte, igual na busca semântica e na lexical."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"guildbox:company_profile:{company_id}:{section_key}")
 
 
 def strip_excluded_fields(text: str, excluded_fields: list[str] | tuple[str, ...]) -> str:

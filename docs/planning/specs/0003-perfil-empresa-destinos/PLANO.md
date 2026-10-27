@@ -386,6 +386,28 @@ Validação:
   ensaio corrigiu a escolha do run e a ordem de `not_served`. Depois de
   aplicada, ela não foi mais editada.
 
+### T10 — Perfil também na busca lexical, com texto sempre atual
+
+- **Busca lexical do Perfil.** A SPEC só fala do índice semântico. Só que a
+  migration B arquiva as FAQs sintéticas (que respondiam endereço, horário e
+  identidade lexicalmente) e deixa o índice `pending`. Só com busca
+  semântica, um Agent deixaria de responder "qual o endereço?" até alguém
+  reindexar, uma regressão. As seções do Perfil entram também no ranking
+  lexical, como FAQ e catálogo; a seção `identidade` recebe o mesmo reforço
+  institucional da antiga FAQ "Quem é a empresa e o que ela oferece?".
+- **Texto atual, não o indexado.** Um hit semântico de `company_profile` só
+  dá o score; o texto vem do Perfil vigente, já filtrado por
+  `profile_excluded_fields`. Seção que ficou vazia ou foi excluída some.
+  Assim um Perfil alterado e ainda não reindexado nunca devolve fato antigo.
+- `source_id` das fontes do Perfil é determinístico
+  (`uuid5(company_id, seção)`) e igual nos dois caminhos, para o merge
+  semântico + lexical.
+- O conteúdo indexado de cada seção é só `Rótulo: valor` por linha, sem
+  cabeçalho, para o filtro por campo funcionar sobre o mesmo texto.
+- Sem Base principal ativa, o Perfil não aparece na busca. A fonte precisa
+  de uma Base, e a principal é criada na primeira publicação (T8) ou pela
+  0004.
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |

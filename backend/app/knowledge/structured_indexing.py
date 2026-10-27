@@ -15,7 +15,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.ai.provider import EmbeddingProvider, build_embedding_provider
-from app.companies.models import Company
+from app.companies.models import Company, CompanyProfile
+from app.companies.profile import render_profile_sections
 from app.core.config import get_settings
 from app.core.exceptions import DomainError, NotFoundError
 from app.knowledge.models import (
@@ -84,6 +85,9 @@ def _drafts_for_base(
         raise NotFoundError("Base de Conhecimento não encontrada ou arquivada.")
 
     drafts: list[StructuredKnowledgeDraft] = []
+    if base.is_primary:
+        # O Perfil é da Company e é indexado só na Base principal (D3).
+        drafts.extend(_profile_drafts(db.get(CompanyProfile, company.id), base))
 
     policy_rows = db.execute(
         select(Knowledge, CustomerPolicy)
@@ -206,6 +210,23 @@ def _drafts_for_base(
             )
 
     return base, drafts
+
+
+def _profile_drafts(
+    profile: CompanyProfile | None, base: KnowledgeBase
+) -> list[StructuredKnowledgeDraft]:
+    if profile is None:
+        return []
+    return [
+        StructuredKnowledgeDraft(
+            knowledge_id=None,
+            knowledge_base_id=base.id,
+            kind=StructuredSourceKind.COMPANY_PROFILE,
+            title=title,
+            content=text,
+        )
+        for _key, title, text in render_profile_sections(profile)
+    ]
 
 
 def _mark_index_failed(

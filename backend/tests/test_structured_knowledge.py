@@ -328,3 +328,247 @@ def test_structured_content_validation(client: TestClient) -> None:
         json={},
         headers=_auth(token),
     ).status_code == 422
+
+
+# --- Perfil e políticas no índice e no retrieval (spec 0003 §1/§2, CA-13) --
+
+PROFILE = {
+    "public_name": "Barbearia Vintage",
+    "segment": "barbearia",
+    "main_offers": ["Corte", "Barba"],
+    "address": "Rua das Acácias, 128",
+    "reference_point": "Em frente à Praça do Relógio",
+    "service_hours": "Segunda a sexta, das 8h às 19h.",
+    "payment_methods": ["PIX", "Cartão"],
+}
+
+
+class KeywordEmbeddingProvider:
+    """Vetores por palavra-chave: endereço, política de cancelamento e o resto."""
+
+    def embed(self, inputs):
+        values = [inputs] if isinstance(inputs, str) else list(inputs)
+        vectors = []
+        for value in values:
+            folded = value.casefold()
+            vector = [0.0] * 768
+            if "endereço" in folded or "endereco" in folded or "onde fica" in folded:
+                vector[0] = 1.0
+            elif "cancel" in folded:
+                vector[1] = 1.0
+            else:
+                vector[2] = 1.0
+            vectors.append(vector)
+        return vectors
+
+
+def _company(db_session, name: str = "Loja A"):
+    from sqlalchemy import select
+
+    from app.companies.models import Company
+
+    return db_session.scalar(select(Company).where(Company.name == name))
+
+
+def _agent_for(client: TestClient, token: str, base_ids: list[str], **fields) -> dict:
+    channel = client.post(
+        "/api/v1/channels", json={"type": "instagram", "name": "Instagram"}, headers=_auth(token)
+    ).json()
+    agent = client.post(
+        "/api/v1/agents",
+        json={
+            "channel_id": channel["id"],
+            "name": "Atendente",
+            "objective": "Atender.",
+            "personality": "Prestativo.",
+            "communication_tone": "Profissional",
+            **fields,
+        },
+        headers=_auth(token),
+    ).json()
+    assert client.put(
+        f"/api/v1/agents/{agent['id']}/knowledge-bases",
+        json={"knowledge_base_ids": base_ids},
+        headers=_auth(token),
+    ).status_code == 200
+    return agent
+
+
+def _primary_with_profile(client: TestClient, token: str, profile: dict = PROFILE) -> dict:
+    primary = _create_base(client, token, "Conhecimento principal")
+    assert client.patch(
+        f"/api/v1/knowledge/bases/{primary['id']}",
+        json={"is_primary": True},
+        headers=_auth(token),
+    ).status_code == 200
+    assert client.put(
+        "/api/v1/companies/me/profile", json=profile, headers=_auth(token)
+    ).status_code == 200
+    return primary
+
+
+def _index(client: TestClient, token: str, base_id: str) -> dict:
+    response = client.post(
+        f"/api/v1/knowledge/bases/{base_id}/structured-index", headers=_auth(token)
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_index_primary_base_generates_profile_sources(client: TestClient, monkeypatch) -> None:
+    from app.knowledge import structured_indexing
+
+    monkeypatch.setattr(structured_indexing, "get_embedding_provider", KeywordEmbeddingProvider)
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    primary = _primary_with_profile(client, token)
+    secondary = _create_base(client, token, "Secundária")
+    _create_policy(client, token, primary["id"])
+    _create_faq(client, token, primary["id"])
+    _create_faq(client, token, secondary["id"])
+
+    assert _index(client, token, primary["id"])["indexed"] == 6
+    assert _index(client, token, secondary["id"])["indexed"] == 1
+
+    with engine.begin() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT e.kind, e.title, e.knowledge_id IS NULL AS no_knowledge, kb.name "
+                "FROM structured_knowledge_embeddings e "
+                "JOIN knowledge_bases kb ON kb.id = e.knowledge_base_id ORDER BY e.title"
+            )
+        ).mappings().all()
+    profile_rows = [row for row in rows if row["kind"] == "company_profile"]
+    assert [row["title"] for row in profile_rows] == [
+        "Perfil da empresa: atendimento",
+        "Perfil da empresa: identidade",
+        "Perfil da empresa: localização",
+        "Perfil da empresa: pagamento",
+    ]
+    assert all(
+        row["no_knowledge"] and row["name"] == "Conhecimento principal" for row in profile_rows
+    )
+    assert [row["kind"] for row in rows].count("policy") == 1
+
+
+def test_index_skips_empty_profile_sections(client: TestClient, monkeypatch) -> None:
+    from app.knowledge import structured_indexing
+
+    monkeypatch.setattr(structured_indexing, "get_embedding_provider", KeywordEmbeddingProvider)
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    primary = _primary_with_profile(client, token, {"public_name": "Loja A"})
+
+    assert _index(client, token, primary["id"])["indexed"] == 1
+
+
+def test_structured_search_returns_policies_in_rules_not_evidence(
+    client: TestClient, db_session, monkeypatch
+) -> None:
+    from app.ai import retrieval
+    from app.knowledge import structured_indexing
+
+    monkeypatch.setattr(structured_indexing, "get_embedding_provider", KeywordEmbeddingProvider)
+    monkeypatch.setattr(retrieval, "get_embedding_provider", KeywordEmbeddingProvider)
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base = _create_base(client, token)
+    _create_policy(client, token, base["id"])
+    agent = _agent_for(client, token, [base["id"]])
+    _index(client, token, base["id"])
+
+    result = retrieval.search_structured_knowledge(
+        db_session, _company(db_session), agent["id"], "Posso cancelar?", limit=5
+    )
+
+    assert [(rule.kind.value, rule.title) for rule in result.rules] == [("policy", "Cancelamento")]
+    assert all(source.kind.value != "policy" for source in result.evidence)
+
+
+def test_profile_sources_reach_agent_not_linked_to_primary_base(
+    client: TestClient, db_session, monkeypatch
+) -> None:
+    from app.ai import retrieval
+    from app.knowledge import structured_indexing
+
+    monkeypatch.setattr(structured_indexing, "get_embedding_provider", KeywordEmbeddingProvider)
+    monkeypatch.setattr(retrieval, "get_embedding_provider", KeywordEmbeddingProvider)
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    primary = _primary_with_profile(client, token)
+    secondary = _create_base(client, token, "Secundária")
+    agent = _agent_for(client, token, [secondary["id"]])
+    _index(client, token, primary["id"])
+
+    semantic = retrieval.search_structured_knowledge(
+        db_session, _company(db_session), agent["id"], "Qual o endereço de vocês?", limit=5
+    )
+
+    profile_sources = [s for s in semantic.evidence if s.kind.value == "company_profile"]
+    assert profile_sources[0].title == "Perfil da empresa: localização"
+    assert "Rua das Acácias, 128" in profile_sources[0].excerpt
+    assert profile_sources[0].knowledge_base_name == "Conhecimento principal"
+
+
+def test_profile_sources_are_found_lexically_before_reindex(
+    client: TestClient, db_session
+) -> None:
+    from app.ai import retrieval
+
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    _primary_with_profile(client, token)
+    secondary = _create_base(client, token, "Secundária")
+    agent = _agent_for(client, token, [secondary["id"]])
+
+    lexical = retrieval.search_structured_knowledge(
+        db_session, _company(db_session), agent["id"], "Qual o endereço?", limit=5
+    )
+    institutional = retrieval.search_structured_knowledge(
+        db_session, _company(db_session), agent["id"], "Me fale sobre a empresa", limit=5
+    )
+
+    assert lexical.evidence[0].kind.value == "company_profile"
+    assert "Endereço: Rua das Acácias, 128" in lexical.evidence[0].excerpt
+    assert institutional.evidence[0].title == "Perfil da empresa: identidade"
+
+
+def test_structured_search_hides_excluded_profile_fields(
+    client: TestClient, db_session, monkeypatch
+) -> None:
+    from app.ai import retrieval
+    from app.knowledge import structured_indexing
+
+    monkeypatch.setattr(structured_indexing, "get_embedding_provider", KeywordEmbeddingProvider)
+    monkeypatch.setattr(retrieval, "get_embedding_provider", KeywordEmbeddingProvider)
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    primary = _primary_with_profile(client, token)
+    agent = _agent_for(
+        client, token, [primary["id"]], profile_excluded_fields=["address", "payment_methods"]
+    )
+    _index(client, token, primary["id"])
+
+    for query in ("Qual o endereço?", "Onde fica a loja?", "Aceita PIX?"):
+        result = retrieval.search_structured_knowledge(
+            db_session, _company(db_session), agent["id"], query, limit=10
+        )
+        excerpts = "\n".join(source.excerpt for source in result.evidence)
+        assert "Rua das Acácias" not in excerpts, query
+        assert "PIX" not in excerpts, query
+        assert "Perfil da empresa: pagamento" not in [s.title for s in result.evidence]
+    located = retrieval.search_structured_knowledge(
+        db_session, _company(db_session), agent["id"], "Onde fica a loja?", limit=10
+    )
+    location = [s for s in located.evidence if s.title == "Perfil da empresa: localização"]
+    assert location and "Praça do Relógio" in location[0].excerpt
+
+
+def test_profile_sources_are_isolated_by_company(client: TestClient, db_session) -> None:
+    from app.ai import retrieval
+
+    token_a = _signup(client, "a@example.com", "Loja A")["access_token"]
+    token_b = _signup(client, "b@example.com", "Loja B")["access_token"]
+    _primary_with_profile(client, token_a)
+    base_b = _create_base(client, token_b, "Base B")
+    agent_b = _agent_for(client, token_b, [base_b["id"]])
+
+    result = retrieval.search_structured_knowledge(
+        db_session, _company(db_session, "Loja B"), agent_b["id"], "Qual o endereço?", limit=5
+    )
+
+    assert all(source.kind.value != "company_profile" for source in result.evidence)

@@ -16,7 +16,12 @@ from app.ai.schemas import (
     PlaygroundSource,
     PlaygroundSourceKind,
 )
-from app.companies.models import Company
+from app.companies.models import Company, CompanyProfile
+from app.companies.profile import (
+    profile_section_key,
+    profile_source_id,
+    render_profile_sections,
+)
 from app.core.config import get_settings
 from app.core.exceptions import DomainError, NotFoundError
 from app.documents.models import (
@@ -274,6 +279,7 @@ def _search_structured_embeddings(
         .join(agent_knowledge_bases, base_join)
         .where(
             StructuredKnowledgeEmbedding.company_id == company.id,
+            StructuredKnowledgeEmbedding.kind != StructuredSourceKind.COMPANY_PROFILE,
             KnowledgeBase.company_id == company.id,
             KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
             agent_knowledge_bases.c.agent_id == agent_id,
@@ -281,8 +287,22 @@ def _search_structured_embeddings(
         .order_by(distance)
         .limit(limit)
     ).all()
+    # O Perfil chega a todo Agent da Company, associado ou não à Base principal.
+    profile_rows = db.execute(
+        select(StructuredKnowledgeEmbedding, KnowledgeBase, distance)
+        .join(KnowledgeBase, KnowledgeBase.id == StructuredKnowledgeEmbedding.knowledge_base_id)
+        .where(
+            StructuredKnowledgeEmbedding.company_id == company.id,
+            StructuredKnowledgeEmbedding.kind == StructuredSourceKind.COMPANY_PROFILE,
+            KnowledgeBase.company_id == company.id,
+            KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
+            KnowledgeBase.is_primary.is_(True),
+        )
+        .order_by(distance)
+        .limit(limit)
+    ).all()
     sources: list[PlaygroundSource] = []
-    for item, base, row_distance in rows:
+    for item, base, row_distance in [*rows, *profile_rows]:
         score = max(-1.0, min(1.0, 1.0 - float(row_distance)))
         if score < settings.ai_retrieval_min_score:
             continue
@@ -291,10 +311,16 @@ def _search_structured_embeddings(
         # como evidência duplicaria o conteúdo.
         if source_kind is None or source_kind == PlaygroundSourceKind.POLICY:
             continue
+        source_id = item.knowledge_id
+        if source_kind == PlaygroundSourceKind.COMPANY_PROFILE:
+            section_key = profile_section_key(item.title)
+            if section_key is None:
+                continue
+            source_id = profile_source_id(company.id, section_key)
         sources.append(
             PlaygroundSource(
                 kind=source_kind,
-                source_id=item.knowledge_id,
+                source_id=source_id,
                 knowledge_base_id=item.knowledge_base_id,
                 knowledge_base_name=base.name,
                 title=item.title,
@@ -440,6 +466,13 @@ def search_structured_knowledge(
                     score=score,
                 ))
 
+    live_profile = _live_profile_sources(db, company, agent, query, query_tokens)
+    semantic_candidates = [
+        _with_live_profile_text(source, live_profile)
+        for source in semantic_candidates
+        if source.kind != PlaygroundSourceKind.COMPANY_PROFILE or source.source_id in live_profile
+    ]
+    candidates.extend(source for source in live_profile.values() if source.score)
     candidates = _merge_structured_sources(semantic_candidates, candidates)
     candidates.sort(
         key=lambda item: (
@@ -449,6 +482,57 @@ def search_structured_knowledge(
         )
     )
     return StructuredKnowledge(rules=rules, evidence=candidates[:limit])
+
+
+# Mesma pergunta da antiga FAQ sintética de identidade, para o mesmo reforço.
+_PROFILE_IDENTITY_TOPIC = "Quem é a empresa e o que ela oferece?"
+
+
+def _live_profile_sources(
+    db: Session, company: Company, agent, query: str, query_tokens: set[str]
+) -> dict[uuid.UUID, PlaygroundSource]:
+    """Seções atuais do Perfil, já sem os campos excluídos pelo Agent.
+
+    O texto vem sempre do Perfil vigente, não do índice, para que um Perfil
+    alterado e ainda não reindexado nunca devolva um fato antigo.
+    """
+    profile = db.get(CompanyProfile, company.id)
+    primary = db.scalar(
+        select(KnowledgeBase).where(
+            KnowledgeBase.company_id == company.id,
+            KnowledgeBase.is_primary.is_(True),
+            KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
+        )
+    )
+    if profile is None or primary is None:
+        return {}
+    sources: dict[uuid.UUID, PlaygroundSource] = {}
+    excluded = list(agent.profile_excluded_fields or [])
+    for key, title, text in render_profile_sections(profile, excluded):
+        score = _relevance(query_tokens, title, text)
+        if key == "identidade":
+            boost = _institutional_boost(query, query_tokens, _PROFILE_IDENTITY_TOPIC)
+            score = min(1.0, score + boost)
+        source_id = profile_source_id(company.id, key)
+        sources[source_id] = PlaygroundSource(
+            kind=PlaygroundSourceKind.COMPANY_PROFILE,
+            source_id=source_id,
+            knowledge_base_id=primary.id,
+            knowledge_base_name=primary.name,
+            title=title,
+            excerpt=text,
+            score=score,
+        )
+    return sources
+
+
+def _with_live_profile_text(
+    source: PlaygroundSource, live_profile: dict[uuid.UUID, PlaygroundSource]
+) -> PlaygroundSource:
+    if source.kind != PlaygroundSourceKind.COMPANY_PROFILE:
+        return source
+    live = live_profile[source.source_id]
+    return source.model_copy(update={"excerpt": live.excerpt, "title": live.title})
 
 
 def get_embedding_provider() -> EmbeddingProvider:
