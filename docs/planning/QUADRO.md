@@ -11,6 +11,9 @@ Atualizar sempre que uma spec mudar de status.
   branch isolada, `feat/refactor-0002-0009`, sem merge em `main`
   ([guia mestre](EXECUCAO_REFATORACAO_0002_0009.md)). Ciclo 1: 0002 → 0003 →
   0004 → 0007; Ciclo 2: 0005 → 0006 → 0008 → 0009.
+- **Ciclo 1 concluído (2026-10-27):** `CYCLE1_GREEN_READY_FOR_CYCLE2`;
+  evidências em [handoffs/CYCLE1_FOUNDATION_HANDOFF.md](handoffs/CYCLE1_FOUNDATION_HANDOFF.md).
+  Próxima: 0005.
 - **Análise concluída:** [0001 — Conhecimento, RAG e roteamento por
   inferência](specs/0001-conhecimento-rag-roteamento/SPEC.md), aprovada em
   2026-10-09 com a observação da D3 (refinamento por Agent fica no Agent) e

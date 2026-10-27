@@ -153,9 +153,9 @@ substituem `send`.
 `test_company_readiness.py` cobre Base `failed` com `structured_index_error`,
 coluna criada na T3. A T3 (schema) foi feita antes da T1 para o RED da T1
 falhar só pela ausência da rota. Incidente: o arquivo de teste da T1 (ainda
-RED) entrou por engano no primeiro commit da T3. O commit era local e não
-compartilhado; foi refeito sem o arquivo antes de seguir (`1c75fa0`). A
-partir daí, as cadeias de commit usam `pipefail`.
+RED) entrou por engano no primeiro commit da T3 (`1c75fa0`, descartado). O
+commit era local e não compartilhado; foi refeito sem o arquivo antes de
+seguir (`cbac4ea`). A partir daí, as cadeias de commit usam `pipefail`.
 
 ### T4 + emenda E4 — reindexação automática e recuperação de órfãos
 
