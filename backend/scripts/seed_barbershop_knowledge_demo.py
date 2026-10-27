@@ -20,13 +20,14 @@ from app.core.database import SessionLocal
 from app.knowledge.models import (
     AvailabilityStatus,
     CatalogItem,
-    CompanyRule,
+    CustomerPolicy,
     FrequentlyAskedQuestion,
     Knowledge,
     KnowledgeBase,
     KnowledgeBaseStatus,
     KnowledgeKind,
     KnowledgeStatus,
+    PolicyCategory,
     PriceMode,
     ProductDetails,
     ServiceDetails,
@@ -36,31 +37,34 @@ from app.scheduling.models import AvailabilityRule, Professional, ProfessionalSe
 
 DEFAULT_BASE_NAME = "Barbearia Vintage Demo"
 
-RULES = (
+POLICIES = (
     {
         "title": "Tom de atendimento",
-        "instruction": (
+        "content": (
             "Responda de forma cordial, objetiva e confiante. Use linguagem simples. "
             "Não invente valores, horários, profissionais ou políticas; quando faltar "
             "informação, diga que vai chamar atendimento humano."
         ),
+        "category": PolicyCategory.OTHER,
         "priority": 10,
     },
     {
         "title": "Escopo de respostas",
-        "instruction": (
+        "content": (
             "A Barbearia Vintage atende corte masculino, barba, cabelo infantil, "
             "tratamentos capilares e venda de produtos de finalização. Não ofereça "
             "serviços fora desse escopo."
         ),
+        "category": PolicyCategory.OTHER,
         "priority": 20,
     },
     {
         "title": "Política de agenda",
-        "instruction": (
+        "content": (
             "Para agendamentos, colete serviço, data, período ou horário desejado e, "
             "se o cliente preferir, profissional. Sempre confirme antes de finalizar."
         ),
+        "category": PolicyCategory.RESCHEDULING,
         "priority": 30,
     },
 )
@@ -273,44 +277,45 @@ def _touch_base(base: KnowledgeBase, changed: bool) -> None:
         base.content_version += 1
 
 
-def _upsert_rule(db, company_id, base: KnowledgeBase, definition: dict) -> bool:
+def _upsert_policy(db, company_id, base: KnowledgeBase, definition: dict) -> bool:
     row = db.execute(
-        select(Knowledge, CompanyRule)
-        .join(CompanyRule, CompanyRule.knowledge_id == Knowledge.id)
+        select(Knowledge, CustomerPolicy)
+        .join(CustomerPolicy, CustomerPolicy.knowledge_id == Knowledge.id)
         .where(
             Knowledge.company_id == company_id,
             Knowledge.knowledge_base_id == base.id,
-            Knowledge.kind == KnowledgeKind.COMPANY_RULE,
-            func.lower(CompanyRule.title) == definition["title"].lower(),
+            Knowledge.kind == KnowledgeKind.POLICY,
+            func.lower(CustomerPolicy.title) == definition["title"].lower(),
         )
     ).first()
     if row is None:
         item = Knowledge(
             company_id=company_id,
             knowledge_base_id=base.id,
-            kind=KnowledgeKind.COMPANY_RULE,
+            kind=KnowledgeKind.POLICY,
             status=KnowledgeStatus.ACTIVE,
         )
         db.add(item)
         db.flush()
         db.add(
-            CompanyRule(
+            CustomerPolicy(
                 knowledge_id=item.id,
                 title=definition["title"],
-                instruction=definition["instruction"],
+                content=definition["content"],
+                category=definition["category"],
                 priority=definition["priority"],
             )
         )
         return True
 
-    item, rule = row
+    item, policy = row
     changed = False
     if item.status != KnowledgeStatus.ACTIVE:
         item.status = KnowledgeStatus.ACTIVE
         changed = True
-    for field in ("title", "instruction", "priority"):
-        if getattr(rule, field) != definition[field]:
-            setattr(rule, field, definition[field])
+    for field in ("title", "content", "category", "priority"):
+        if getattr(policy, field) != definition[field]:
+            setattr(policy, field, definition[field])
             changed = True
     return changed
 
@@ -578,8 +583,8 @@ def seed(email: str, base_name: str, *, link_agents: bool) -> dict[str, int | st
 
         base = _get_or_create_base(db, user.company_id, base_name)
         changed = 0
-        for definition in RULES:
-            changed += int(_upsert_rule(db, user.company_id, base, definition))
+        for definition in POLICIES:
+            changed += int(_upsert_policy(db, user.company_id, base, definition))
         for definition in FAQS:
             changed += int(_upsert_faq(db, user.company_id, base, definition))
         for definition in SERVICES:
@@ -613,7 +618,7 @@ def seed(email: str, base_name: str, *, link_agents: bool) -> dict[str, int | st
             "knowledge_base_id": str(base.id),
             "knowledge_base_name": base.name,
             "changed_items": changed,
-            "rules": len(RULES),
+            "policies": len(POLICIES),
             "faqs": len(FAQS),
             "services": len(SERVICES),
             "products": len(PRODUCTS),
@@ -636,7 +641,7 @@ def main() -> None:
     print(
         "Conhecimento demo pronto: "
         f"base '{result['knowledge_base_name']}', "
-        f"{result['rules']} regras, {result['faqs']} FAQs, "
+        f"{result['policies']} políticas, {result['faqs']} FAQs, "
         f"{result['services']} serviços, {result['products']} produtos, "
         f"{result['agents_linked']} agentes associados, "
         f"{result['schedule_links']} vínculos de agenda, "

@@ -34,7 +34,6 @@ class KnowledgeBaseStatus(StrEnum):
 
 
 class KnowledgeKind(StrEnum):
-    COMPANY_RULE = "company_rule"
     POLICY = "policy"
     FAQ = "faq"
     PRODUCT = "product"
@@ -92,7 +91,6 @@ class KnowledgeOnboardingRunStatus(StrEnum):
 
 
 class KnowledgeOnboardingPublicationTargetKind(StrEnum):
-    COMPANY_RULE = "company_rule"
     POLICY = "policy"
     AGENT_BEHAVIOR = "agent_behavior"
     FAQ = "faq"
@@ -193,7 +191,11 @@ class Knowledge(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
 
 
 class CompanyRule(Base):
-    """Regra aplicada diretamente às instruções, sem busca vetorial (BR-029)."""
+    """Legado da spec 0003: tabela mantida só até a migration B (`68a3dc740060`).
+
+    Nenhum código da aplicação lê ou grava aqui; o model existe para o
+    `alembic check` refletir o schema enquanto a tabela não é removida.
+    """
 
     __tablename__ = "company_rules"
 

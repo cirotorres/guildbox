@@ -1,4 +1,4 @@
-"""Regras da Empresa e FAQ estruturadas dentro das Knowledge Bases."""
+"""Políticas e FAQ estruturadas dentro das Knowledge Bases."""
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -34,18 +34,23 @@ def _create_base(client: TestClient, token: str, name: str = "Geral") -> dict:
     return response.json()
 
 
-def _create_rule(
+def _create_policy(
     client: TestClient,
     token: str,
     base_id: str,
     *,
-    title: str = "Não inventar informações",
-    instruction: str = "Informe somente dados cadastrados pela empresa.",
+    title: str = "Cancelamento",
+    content: str = "Cancelamentos com 24h de antecedência não têm custo.",
     priority: int = 100,
 ):
     return client.post(
-        f"/api/v1/knowledge/bases/{base_id}/rules",
-        json={"title": title, "instruction": instruction, "priority": priority},
+        f"/api/v1/knowledge/bases/{base_id}/policies",
+        json={
+            "title": title,
+            "content": content,
+            "category": "cancellation",
+            "priority": priority,
+        },
         headers=_auth(token),
     )
 
@@ -96,7 +101,7 @@ def _base(client: TestClient, token: str, base_id: str) -> dict:
     ).json()
 
 
-def test_owner_creates_lists_and_updates_ordered_company_rules(
+def test_owner_creates_lists_and_updates_ordered_policies(
     client: TestClient,
 ) -> None:
     signup = _signup(client, "owner@example.com", "Loja A")
@@ -104,41 +109,41 @@ def test_owner_creates_lists_and_updates_ordered_company_rules(
     knowledge_base = _create_base(client, token)
     assert knowledge_base["content_version"] == 1
 
-    lower_priority = _create_rule(
+    lower_priority = _create_policy(
         client,
         token,
         knowledge_base["id"],
-        title="Regra secundária",
+        title="Política secundária",
         priority=200,
     )
-    higher_priority = _create_rule(
+    higher_priority = _create_policy(
         client,
         token,
         knowledge_base["id"],
-        title="Regra principal",
-        instruction="Sempre confirme os dados antes de responder.",
+        title="Política principal",
+        content="Reagendamentos são aceitos com 12h de antecedência.",
         priority=10,
     )
     assert lower_priority.status_code == higher_priority.status_code == 201
     assert _base(client, token, knowledge_base["id"])["content_version"] == 3
 
     listed = client.get(
-        f"/api/v1/knowledge/bases/{knowledge_base['id']}/rules",
+        f"/api/v1/knowledge/bases/{knowledge_base['id']}/policies",
         headers=_auth(token),
     )
     assert listed.status_code == 200
     assert [item["title"] for item in listed.json()] == [
-        "Regra principal",
-        "Regra secundária",
+        "Política principal",
+        "Política secundária",
     ]
 
     updated = client.patch(
-        f"/api/v1/knowledge/rules/{higher_priority.json()['id']}",
-        json={"instruction": "Confirme dados e valores antes de responder."},
+        f"/api/v1/knowledge/policies/{higher_priority.json()['id']}",
+        json={"content": "Reagendamentos e trocas de horário com 12h de antecedência."},
         headers=_auth(token),
     )
     assert updated.status_code == 200
-    assert "valores" in updated.json()["instruction"]
+    assert "trocas" in updated.json()["content"]
     assert _base(client, token, knowledge_base["id"])["content_version"] == 4
 
 
@@ -148,12 +153,12 @@ def test_no_op_update_does_not_increment_content_version(
     signup = _signup(client, "owner@example.com", "Loja A")
     token = signup["access_token"]
     knowledge_base = _create_base(client, token)
-    rule = _create_rule(client, token, knowledge_base["id"]).json()
+    policy = _create_policy(client, token, knowledge_base["id"]).json()
     assert _base(client, token, knowledge_base["id"])["content_version"] == 2
 
     response = client.patch(
-        f"/api/v1/knowledge/rules/{rule['id']}",
-        json={"title": rule["title"], "priority": rule["priority"]},
+        f"/api/v1/knowledge/policies/{policy['id']}",
+        json={"title": policy["title"], "priority": policy["priority"]},
         headers=_auth(token),
     )
     assert response.status_code == 200
@@ -189,20 +194,20 @@ def test_categories_remain_separate(client: TestClient) -> None:
     signup = _signup(client, "owner@example.com", "Loja A")
     token = signup["access_token"]
     knowledge_base = _create_base(client, token)
-    _create_rule(client, token, knowledge_base["id"])
+    _create_policy(client, token, knowledge_base["id"])
     _create_faq(client, token, knowledge_base["id"])
 
-    rules = client.get(
-        f"/api/v1/knowledge/bases/{knowledge_base['id']}/rules",
+    policies = client.get(
+        f"/api/v1/knowledge/bases/{knowledge_base['id']}/policies",
         headers=_auth(token),
     ).json()
     faqs = client.get(
         f"/api/v1/knowledge/bases/{knowledge_base['id']}/faqs",
         headers=_auth(token),
     ).json()
-    assert len(rules) == len(faqs) == 1
-    assert "instruction" in rules[0] and "question" not in rules[0]
-    assert "question" in faqs[0] and "instruction" not in faqs[0]
+    assert len(policies) == len(faqs) == 1
+    assert "content" in policies[0] and "question" not in policies[0]
+    assert "question" in faqs[0] and "content" not in faqs[0]
 
 
 def test_archived_items_are_filtered_and_can_be_restored(
@@ -241,18 +246,21 @@ def test_operator_can_read_but_cannot_mutate_content(client: TestClient) -> None
     signup = _signup(client, "owner@example.com", "Loja A")
     owner_token = signup["access_token"]
     knowledge_base = _create_base(client, owner_token)
-    rule = _create_rule(client, owner_token, knowledge_base["id"]).json()
+    policy = _create_policy(client, owner_token, knowledge_base["id"]).json()
     operator_token = _invite_operator(client, owner_token)
 
     assert client.get(
-        f"/api/v1/knowledge/bases/{knowledge_base['id']}/rules",
+        f"/api/v1/knowledge/bases/{knowledge_base['id']}/policies",
         headers=_auth(operator_token),
     ).status_code == 200
     assert _create_faq(
         client, operator_token, knowledge_base["id"]
     ).status_code == 403
+    assert _create_policy(
+        client, operator_token, knowledge_base["id"]
+    ).status_code == 403
     assert client.patch(
-        f"/api/v1/knowledge/rules/{rule['id']}",
+        f"/api/v1/knowledge/policies/{policy['id']}",
         json={"priority": 1},
         headers=_auth(operator_token),
     ).status_code == 403
@@ -266,13 +274,13 @@ def test_structured_knowledge_is_isolated_between_companies(
     token_a = signup_a["access_token"]
     token_b = signup_b["access_token"]
     base_a = _create_base(client, token_a)
-    rule_a = _create_rule(client, token_a, base_a["id"]).json()
+    policy_a = _create_policy(client, token_a, base_a["id"]).json()
 
     assert client.get(
-        f"/api/v1/knowledge/rules/{rule_a['id']}", headers=_auth(token_b)
+        f"/api/v1/knowledge/policies/{policy_a['id']}", headers=_auth(token_b)
     ).status_code == 404
     assert client.get(
-        f"/api/v1/knowledge/bases/{base_a['id']}/rules", headers=_auth(token_b)
+        f"/api/v1/knowledge/bases/{base_a['id']}/policies", headers=_auth(token_b)
     ).status_code == 404
     assert _create_faq(client, token_b, base_a["id"]).status_code == 404
 
@@ -281,7 +289,7 @@ def test_archived_base_rejects_content_mutations(client: TestClient) -> None:
     signup = _signup(client, "owner@example.com", "Loja A")
     token = signup["access_token"]
     knowledge_base = _create_base(client, token)
-    rule = _create_rule(client, token, knowledge_base["id"]).json()
+    policy = _create_policy(client, token, knowledge_base["id"]).json()
     archived = client.patch(
         f"/api/v1/knowledge/bases/{knowledge_base['id']}",
         json={"status": "archived"},
@@ -291,7 +299,7 @@ def test_archived_base_rejects_content_mutations(client: TestClient) -> None:
 
     assert _create_faq(client, token, knowledge_base["id"]).status_code == 409
     assert client.patch(
-        f"/api/v1/knowledge/rules/{rule['id']}",
+        f"/api/v1/knowledge/policies/{policy['id']}",
         json={"priority": 5},
         headers=_auth(token),
     ).status_code == 409
@@ -301,14 +309,14 @@ def test_structured_content_validation(client: TestClient) -> None:
     signup = _signup(client, "owner@example.com", "Loja A")
     token = signup["access_token"]
     knowledge_base = _create_base(client, token)
-    invalid_rule = _create_rule(
+    invalid_policy = _create_policy(
         client,
         token,
         knowledge_base["id"],
         title="   ",
         priority=1001,
     )
-    assert invalid_rule.status_code == 422
+    assert invalid_policy.status_code == 422
     faq = _create_faq(client, token, knowledge_base["id"]).json()
     assert client.patch(
         f"/api/v1/knowledge/faqs/{faq['id']}",

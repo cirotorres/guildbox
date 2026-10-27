@@ -15,7 +15,7 @@ from app.core.exceptions import DomainError, NotFoundError
 from app.knowledge import repository
 from app.knowledge.models import (
     CatalogItem,
-    CompanyRule,
+    CustomerPolicy,
     FrequentlyAskedQuestion,
     Knowledge,
     KnowledgeBase,
@@ -27,6 +27,7 @@ from app.knowledge.models import (
     KnowledgeOnboardingRun,
     KnowledgeOnboardingRunStatus,
     KnowledgeStatus,
+    PolicyCategory,
     PriceMode,
     ProductDetails,
     ServiceDetails,
@@ -39,9 +40,6 @@ from app.knowledge.onboarding_templates import (
     list_onboarding_templates,
 )
 from app.knowledge.schemas import (
-    CompanyRuleCreate,
-    CompanyRuleOut,
-    CompanyRuleUpdate,
     FAQCreate,
     FAQOut,
     FAQUpdate,
@@ -55,6 +53,9 @@ from app.knowledge.schemas import (
     KnowledgeOnboardingRunUpdate,
     KnowledgeOnboardingTemplateDefinitionOut,
     KnowledgeStructuredIndexOut,
+    PolicyCreate,
+    PolicyOut,
+    PolicyUpdate,
     ProductCreate,
     ProductOut,
     ProductUpdate,
@@ -216,14 +217,15 @@ def _bump_content_version(knowledge_base: KnowledgeBase) -> None:
     knowledge_base.structured_index_status = StructuredKnowledgeIndexStatus.PENDING
 
 
-def _rule_out(item: Knowledge, rule: CompanyRule) -> CompanyRuleOut:
-    return CompanyRuleOut(
+def _policy_out(item: Knowledge, policy: CustomerPolicy) -> PolicyOut:
+    return PolicyOut(
         id=item.id,
         company_id=item.company_id,
         knowledge_base_id=item.knowledge_base_id,
-        title=rule.title,
-        instruction=rule.instruction,
-        priority=rule.priority,
+        title=policy.title,
+        content=policy.content,
+        category=policy.category,
+        priority=policy.priority,
         status=item.status,
         created_at=item.created_at,
         updated_at=item.updated_at,
@@ -243,12 +245,12 @@ def _faq_out(item: Knowledge, faq: FrequentlyAskedQuestion) -> FAQOut:
     )
 
 
-def create_company_rule(
+def create_policy(
     db: Session,
     company: Company,
     knowledge_base_id: uuid.UUID,
-    data: CompanyRuleCreate,
-) -> CompanyRuleOut:
+    data: PolicyCreate,
+) -> PolicyOut:
     knowledge_base = _get_owned(
         db, company, knowledge_base_id, for_update=True
     )
@@ -257,90 +259,87 @@ def create_company_rule(
         id=uuid.uuid4(),
         company_id=company.id,
         knowledge_base_id=knowledge_base.id,
-        kind=KnowledgeKind.COMPANY_RULE,
+        kind=KnowledgeKind.POLICY,
         status=KnowledgeStatus.ACTIVE,
     )
     db.add(item)
     db.flush()
-    rule = CompanyRule(
+    policy = CustomerPolicy(
         knowledge_id=item.id,
         title=data.title,
-        instruction=data.instruction,
+        content=data.content,
+        category=data.category,
         priority=data.priority,
     )
     _bump_content_version(knowledge_base)
-    db.add(rule)
+    db.add(policy)
     db.add(knowledge_base)
     db.commit()
     db.refresh(item)
-    db.refresh(rule)
-    return _rule_out(item, rule)
+    db.refresh(policy)
+    return _policy_out(item, policy)
 
 
-def list_company_rules(
+def list_policies(
     db: Session,
     company: Company,
     knowledge_base_id: uuid.UUID,
     *,
     include_archived: bool = False,
-) -> list[CompanyRuleOut]:
+) -> list[PolicyOut]:
     _get_owned(db, company, knowledge_base_id)
-    rows = repository.list_company_rules(
+    rows = repository.list_policies(
         db,
         company.id,
         knowledge_base_id,
         include_archived=include_archived,
     )
-    return [_rule_out(item, rule) for item, rule in rows]
+    return [_policy_out(item, policy) for item, policy in rows]
 
 
-def get_company_rule(
-    db: Session, company: Company, knowledge_id: uuid.UUID
-) -> CompanyRuleOut:
-    row = repository.get_company_rule(db, company.id, knowledge_id)
+def get_policy(db: Session, company: Company, knowledge_id: uuid.UUID) -> PolicyOut:
+    row = repository.get_policy(db, company.id, knowledge_id)
     if row is None:
-        raise NotFoundError("Regra da Empresa não encontrada.")
-    return _rule_out(*row)
+        raise NotFoundError("Política não encontrada.")
+    return _policy_out(*row)
 
 
-def update_company_rule(
+def update_policy(
     db: Session,
     company: Company,
     knowledge_id: uuid.UUID,
-    data: CompanyRuleUpdate,
-) -> CompanyRuleOut:
-    initial = repository.get_company_rule(db, company.id, knowledge_id)
+    data: PolicyUpdate,
+) -> PolicyOut:
+    initial = repository.get_policy(db, company.id, knowledge_id)
     if initial is None:
-        raise NotFoundError("Regra da Empresa não encontrada.")
+        raise NotFoundError("Política não encontrada.")
     knowledge_base = _get_owned(
         db, company, initial[0].knowledge_base_id, for_update=True
     )
     _require_active_base(knowledge_base)
-    row = repository.get_company_rule(
-        db, company.id, knowledge_id, for_update=True
-    )
+    row = repository.get_policy(db, company.id, knowledge_id, for_update=True)
     if row is None:
-        raise NotFoundError("Regra da Empresa não encontrada.")
-    item, rule = row
+        raise NotFoundError("Política não encontrada.")
+    item, policy = row
     changes = data.model_dump(exclude_unset=True)
     changed = False
     if "status" in changes and item.status != changes.pop("status"):
         item.status = data.status
         changed = True
     for field, value in changes.items():
-        if getattr(rule, field) != value:
-            setattr(rule, field, value)
+        if getattr(policy, field) != value:
+            setattr(policy, field, value)
             changed = True
     if changed:
         item.updated_at = datetime.now(UTC)
         _bump_content_version(knowledge_base)
         db.add(item)
-        db.add(rule)
+        db.add(policy)
         db.add(knowledge_base)
         db.commit()
         db.refresh(item)
-        db.refresh(rule)
-    return _rule_out(item, rule)
+        db.refresh(policy)
+    return _policy_out(item, policy)
 
 
 def create_faq(
@@ -1067,22 +1066,24 @@ def publish_onboarding_run(
     skipped = 0
     target_ids: list[uuid.UUID] = []
 
+    # Transição até o template v2 (0003/T7-T8): as "regras" do preview v1
+    # viram políticas genéricas, já que regras deixaram de existir.
     for rule in preview.rules:
         publication = _latest_publication_for_source(
             db,
             company,
             knowledge_base_id,
             rule.source_code,
-            KnowledgeOnboardingPublicationTargetKind.COMPANY_RULE,
+            KnowledgeOnboardingPublicationTargetKind.POLICY,
         )
         if publication and publication.target_id:
-            output = update_company_rule(
+            output = update_policy(
                 db,
                 company,
                 publication.target_id,
-                CompanyRuleUpdate(
+                PolicyUpdate(
                     title=rule.title,
-                    instruction=rule.instruction,
+                    content=rule.instruction,
                     priority=rule.priority,
                     status=KnowledgeStatus.ACTIVE,
                 ),
@@ -1090,13 +1091,14 @@ def publish_onboarding_run(
             action = KnowledgeOnboardingPublicationAction.UPDATED
             updated += 1
         else:
-            output = create_company_rule(
+            output = create_policy(
                 db,
                 company,
                 knowledge_base_id,
-                CompanyRuleCreate(
+                PolicyCreate(
                     title=rule.title,
-                    instruction=rule.instruction,
+                    content=rule.instruction,
+                    category=PolicyCategory.OTHER,
                     priority=rule.priority,
                 ),
             )
@@ -1108,7 +1110,7 @@ def publish_onboarding_run(
             company,
             run,
             source_code=rule.source_code,
-            target_kind=KnowledgeOnboardingPublicationTargetKind.COMPANY_RULE,
+            target_kind=KnowledgeOnboardingPublicationTargetKind.POLICY,
             target_id=output.id,
             action=action,
         )

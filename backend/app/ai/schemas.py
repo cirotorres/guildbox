@@ -32,7 +32,8 @@ class KnowledgeSearchResult(BaseModel):
 
 
 class PlaygroundSourceKind(StrEnum):
-    COMPANY_RULE = "company_rule"
+    POLICY = "policy"
+    COMPANY_PROFILE = "company_profile"
     PRODUCT = "product"
     SERVICE = "service"
     FAQ = "faq"

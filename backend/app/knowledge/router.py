@@ -7,9 +7,6 @@ from fastapi import APIRouter, status
 from app.api.deps import CurrentCompany, CurrentOwner, CurrentUser, DbSession
 from app.knowledge import service
 from app.knowledge.schemas import (
-    CompanyRuleCreate,
-    CompanyRuleOut,
-    CompanyRuleUpdate,
     FAQCreate,
     FAQOut,
     FAQUpdate,
@@ -23,6 +20,9 @@ from app.knowledge.schemas import (
     KnowledgeOnboardingRunUpdate,
     KnowledgeOnboardingTemplateDefinitionOut,
     KnowledgeStructuredIndexOut,
+    PolicyCreate,
+    PolicyOut,
+    PolicyUpdate,
     ProductCreate,
     ProductOut,
     ProductUpdate,
@@ -208,31 +208,29 @@ def index_structured_knowledge_base(
 
 
 @router.post(
-    "/bases/{knowledge_base_id}/rules",
-    response_model=CompanyRuleOut,
+    "/bases/{knowledge_base_id}/policies",
+    response_model=PolicyOut,
     status_code=status.HTTP_201_CREATED,
 )
-def create_company_rule(
+def create_policy(
     knowledge_base_id: uuid.UUID,
-    data: CompanyRuleCreate,
+    data: PolicyCreate,
     db: DbSession,
     company: CurrentCompany,
     _owner: CurrentOwner,
-) -> CompanyRuleOut:
-    return service.create_company_rule(db, company, knowledge_base_id, data)
+) -> PolicyOut:
+    return service.create_policy(db, company, knowledge_base_id, data)
 
 
-@router.get(
-    "/bases/{knowledge_base_id}/rules", response_model=list[CompanyRuleOut]
-)
-def list_company_rules(
+@router.get("/bases/{knowledge_base_id}/policies", response_model=list[PolicyOut])
+def list_policies(
     knowledge_base_id: uuid.UUID,
     db: DbSession,
     company: CurrentCompany,
     _user: CurrentUser,
     include_archived: bool = False,
-) -> list[CompanyRuleOut]:
-    return service.list_company_rules(
+) -> list[PolicyOut]:
+    return service.list_policies(
         db,
         company,
         knowledge_base_id,
@@ -240,25 +238,25 @@ def list_company_rules(
     )
 
 
-@router.get("/rules/{knowledge_id}", response_model=CompanyRuleOut)
-def get_company_rule(
+@router.get("/policies/{knowledge_id}", response_model=PolicyOut)
+def get_policy(
     knowledge_id: uuid.UUID,
     db: DbSession,
     company: CurrentCompany,
     _user: CurrentUser,
-) -> CompanyRuleOut:
-    return service.get_company_rule(db, company, knowledge_id)
+) -> PolicyOut:
+    return service.get_policy(db, company, knowledge_id)
 
 
-@router.patch("/rules/{knowledge_id}", response_model=CompanyRuleOut)
-def update_company_rule(
+@router.patch("/policies/{knowledge_id}", response_model=PolicyOut)
+def update_policy(
     knowledge_id: uuid.UUID,
-    data: CompanyRuleUpdate,
+    data: PolicyUpdate,
     db: DbSession,
     company: CurrentCompany,
     _owner: CurrentOwner,
-) -> CompanyRuleOut:
-    return service.update_company_rule(db, company, knowledge_id, data)
+) -> PolicyOut:
+    return service.update_policy(db, company, knowledge_id, data)
 
 
 @router.post(

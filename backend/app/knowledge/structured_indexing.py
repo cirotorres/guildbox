@@ -1,6 +1,6 @@
 """Indexação semântica de Knowledge estruturado.
 
-Esse índice é separado de `DocumentChunk` porque FAQ, Regras, Produtos e
+Esse índice é separado de `DocumentChunk` porque Políticas, FAQ, Produtos e
 Serviços já nascem normalizados em tabelas próprias. A ideia é permitir RAG
 também sobre esses itens, sem transformar tudo em arquivo/documento.
 """
@@ -20,7 +20,7 @@ from app.core.config import get_settings
 from app.core.exceptions import DomainError, NotFoundError
 from app.knowledge.models import (
     CatalogItem,
-    CompanyRule,
+    CustomerPolicy,
     FrequentlyAskedQuestion,
     Knowledge,
     KnowledgeBase,
@@ -31,6 +31,7 @@ from app.knowledge.models import (
     ServiceDetails,
     StructuredKnowledgeEmbedding,
     StructuredKnowledgeIndexStatus,
+    StructuredSourceKind,
 )
 
 
@@ -40,9 +41,9 @@ class StructuredKnowledgeIndexUnavailableError(DomainError):
 
 @dataclass(frozen=True)
 class StructuredKnowledgeDraft:
-    knowledge_id: uuid.UUID
+    knowledge_id: uuid.UUID | None
     knowledge_base_id: uuid.UUID
-    kind: KnowledgeKind
+    kind: StructuredSourceKind
     title: str
     content: str
 
@@ -84,29 +85,29 @@ def _drafts_for_base(
 
     drafts: list[StructuredKnowledgeDraft] = []
 
-    rule_rows = db.execute(
-        select(Knowledge, CompanyRule)
-        .join(CompanyRule, CompanyRule.knowledge_id == Knowledge.id)
+    policy_rows = db.execute(
+        select(Knowledge, CustomerPolicy)
+        .join(CustomerPolicy, CustomerPolicy.knowledge_id == Knowledge.id)
         .where(
             Knowledge.company_id == company.id,
             Knowledge.knowledge_base_id == base.id,
             Knowledge.status == KnowledgeStatus.ACTIVE,
-            Knowledge.kind == KnowledgeKind.COMPANY_RULE,
+            Knowledge.kind == KnowledgeKind.POLICY,
         )
-        .order_by(CompanyRule.priority, CompanyRule.title)
+        .order_by(CustomerPolicy.priority, CustomerPolicy.title)
     ).all()
-    for knowledge, rule in rule_rows:
+    for knowledge, policy in policy_rows:
         drafts.append(
             StructuredKnowledgeDraft(
                 knowledge_id=knowledge.id,
                 knowledge_base_id=base.id,
-                kind=KnowledgeKind.COMPANY_RULE,
-                title=rule.title,
+                kind=StructuredSourceKind.POLICY,
+                title=policy.title,
                 content="\n".join(
                     [
-                        "Tipo: regra da empresa",
-                        f"Título: {rule.title}",
-                        f"Instrução: {rule.instruction}",
+                        "Tipo: política",
+                        f"Título: {policy.title}",
+                        f"Conteúdo: {policy.content}",
                     ]
                 ),
             )
@@ -128,7 +129,7 @@ def _drafts_for_base(
             StructuredKnowledgeDraft(
                 knowledge_id=knowledge.id,
                 knowledge_base_id=base.id,
-                kind=KnowledgeKind.FAQ,
+                kind=StructuredSourceKind.FAQ,
                 title=faq.question,
                 content="\n".join(
                     [
@@ -140,9 +141,10 @@ def _drafts_for_base(
             )
         )
 
-    for kind, details_model, extra_fields in (
+    for kind, source_kind, details_model, extra_fields in (
         (
             KnowledgeKind.PRODUCT,
+            StructuredSourceKind.PRODUCT,
             ProductDetails,
             lambda details: [
                 f"SKU: {details.sku or 'não informado'}",
@@ -151,6 +153,7 @@ def _drafts_for_base(
         ),
         (
             KnowledgeKind.SERVICE,
+            StructuredSourceKind.SERVICE,
             ServiceDetails,
             lambda details: [
                 (
@@ -195,7 +198,7 @@ def _drafts_for_base(
                 StructuredKnowledgeDraft(
                     knowledge_id=knowledge.id,
                     knowledge_base_id=base.id,
-                    kind=kind,
+                    kind=source_kind,
                     title=knowledge.name
                     or ("produto" if kind == KnowledgeKind.PRODUCT else "serviço"),
                     content="\n".join(content_fields),
@@ -227,7 +230,7 @@ def index_structured_knowledge_base(
     """Recria os embeddings de uma Base estruturada.
 
     A recriação completa é intencional no MVP: deixa o comando idempotente,
-    simples de auditar e evita inconsistência quando regras/FAQ/catálogo mudam.
+    simples de auditar e evita inconsistência quando políticas/FAQ/catálogo mudam.
     """
 
     base, drafts = _drafts_for_base(db, company, knowledge_base_id)

@@ -105,10 +105,10 @@ def test_playground_prefers_structured_knowledge_and_returns_sources(
     token = signup["access_token"]
     base, agent = _base_agent(client, token)
     client.post(
-        f"/api/v1/knowledge/bases/{base['id']}/rules",
+        f"/api/v1/knowledge/bases/{base['id']}/policies",
         json={
             "title": "Não inventar",
-            "instruction": "Use apenas informações cadastradas.",
+            "content": "Use apenas informações cadastradas.",
             "priority": 10,
         },
         headers=_auth(token),
@@ -148,7 +148,7 @@ def test_playground_prefers_structured_knowledge_and_returns_sources(
     assert "usage_record_id" not in body
     assert "input_tokens" not in body
     assert [source["kind"] for source in body["sources"]] == [
-        "company_rule",
+        "policy",
         "product",
     ]
     assert "49.90" in provider.prompts[0]

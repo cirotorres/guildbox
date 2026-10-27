@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.knowledge.models import (
     CatalogItem,
-    CompanyRule,
+    CustomerPolicy,
     FrequentlyAskedQuestion,
     Knowledge,
     KnowledgeBase,
@@ -133,42 +133,42 @@ def count_agent_associations(db: Session, knowledge_base_id: uuid.UUID) -> int:
     return db.scalar(stmt) or 0
 
 
-def list_company_rules(
+def list_policies(
     db: Session,
     company_id: uuid.UUID,
     knowledge_base_id: uuid.UUID,
     *,
     include_archived: bool = False,
-) -> list[tuple[Knowledge, CompanyRule]]:
+) -> list[tuple[Knowledge, CustomerPolicy]]:
     stmt = (
-        select(Knowledge, CompanyRule)
-        .join(CompanyRule, CompanyRule.knowledge_id == Knowledge.id)
+        select(Knowledge, CustomerPolicy)
+        .join(CustomerPolicy, CustomerPolicy.knowledge_id == Knowledge.id)
         .where(
             Knowledge.company_id == company_id,
             Knowledge.knowledge_base_id == knowledge_base_id,
-            Knowledge.kind == KnowledgeKind.COMPANY_RULE,
+            Knowledge.kind == KnowledgeKind.POLICY,
         )
-        .order_by(CompanyRule.priority, CompanyRule.title)
+        .order_by(CustomerPolicy.priority, CustomerPolicy.title)
     )
     if not include_archived:
         stmt = stmt.where(Knowledge.status == KnowledgeStatus.ACTIVE)
     return list(db.execute(stmt).tuples())
 
 
-def get_company_rule(
+def get_policy(
     db: Session,
     company_id: uuid.UUID,
     knowledge_id: uuid.UUID,
     *,
     for_update: bool = False,
-) -> tuple[Knowledge, CompanyRule] | None:
+) -> tuple[Knowledge, CustomerPolicy] | None:
     stmt = (
-        select(Knowledge, CompanyRule)
-        .join(CompanyRule, CompanyRule.knowledge_id == Knowledge.id)
+        select(Knowledge, CustomerPolicy)
+        .join(CustomerPolicy, CustomerPolicy.knowledge_id == Knowledge.id)
         .where(
             Knowledge.id == knowledge_id,
             Knowledge.company_id == company_id,
-            Knowledge.kind == KnowledgeKind.COMPANY_RULE,
+            Knowledge.kind == KnowledgeKind.POLICY,
         )
     )
     if for_update:

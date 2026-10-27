@@ -295,6 +295,28 @@ A migration A foi ensaiada num banco descartável
 (`upgrade → downgrade → upgrade → alembic check`) antes de ser aplicada aos
 bancos da worktree; depois de aplicada, não foi mais editada.
 
+### T2 — limite por item nas listas do Perfil
+
+A SPEC limita a quantidade de itens das listas do Perfil, mas não o tamanho
+de cada item. `CompanyProfileUpdate` aceita até 300 caracteres por item, o
+mesmo limite que a SPEC fixa para as listas do Agent (`handoff_rules`).
+Strings são aparadas; string vazia vira nulo e itens vazios saem da lista.
+
+### T3 — transições até T7/T8/T10/T11
+
+- `publish_onboarding_run`: enquanto o preview v1 ainda produz `rules`
+  (até T7/T8), elas são publicadas como **políticas** `category=other`,
+  rastreadas com `target_kind=policy`. Nenhuma regra é criada após a T3.
+- `retrieval`: o bloco `rules` passa a vir das políticas ativas (título +
+  conteúdo, por `priority, title`); embeddings `policy` não entram em
+  `evidence`; tipos legados do índice (`company_rule`, que só a migration
+  B apaga) são ignorados. O comportamento final (Perfil, filtro por Agent)
+  é da T10.
+- `structured_indexing`: indexa políticas (`kind=policy`) no lugar de regras.
+- `scripts/seed_barbershop_knowledge_demo.py`: `RULES` virou `POLICIES`
+  (troca mínima para importar sem `CompanyRule`); Perfil e comportamento do
+  Agent entram na T11.
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |

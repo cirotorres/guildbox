@@ -27,7 +27,7 @@ from app.documents.models import (
 )
 from app.knowledge.models import (
     CatalogItem,
-    CompanyRule,
+    CustomerPolicy,
     FrequentlyAskedQuestion,
     Knowledge,
     KnowledgeBase,
@@ -37,6 +37,7 @@ from app.knowledge.models import (
     ProductDetails,
     ServiceDetails,
     StructuredKnowledgeEmbedding,
+    StructuredSourceKind,
     agent_knowledge_bases,
 )
 
@@ -224,15 +225,21 @@ def _price(mode: str, amount: Decimal | None, currency: str) -> str:
     return f"{prefix}{currency} {amount:.2f}"
 
 
-def _structured_source_kind(kind: KnowledgeKind | str) -> PlaygroundSourceKind:
-    typed_kind = KnowledgeKind(kind)
-    if typed_kind == KnowledgeKind.FAQ:
-        return PlaygroundSourceKind.FAQ
-    if typed_kind == KnowledgeKind.PRODUCT:
-        return PlaygroundSourceKind.PRODUCT
-    if typed_kind == KnowledgeKind.SERVICE:
-        return PlaygroundSourceKind.SERVICE
-    return PlaygroundSourceKind.COMPANY_RULE
+_STRUCTURED_SOURCE_KINDS: dict[StructuredSourceKind, PlaygroundSourceKind] = {
+    StructuredSourceKind.FAQ: PlaygroundSourceKind.FAQ,
+    StructuredSourceKind.POLICY: PlaygroundSourceKind.POLICY,
+    StructuredSourceKind.PRODUCT: PlaygroundSourceKind.PRODUCT,
+    StructuredSourceKind.SERVICE: PlaygroundSourceKind.SERVICE,
+    StructuredSourceKind.COMPANY_PROFILE: PlaygroundSourceKind.COMPANY_PROFILE,
+}
+
+
+def _structured_source_kind(kind: StructuredSourceKind | str) -> PlaygroundSourceKind | None:
+    """Mapeia o tipo do índice; tipos legados (ex.: `company_rule`) viram None."""
+    try:
+        return _STRUCTURED_SOURCE_KINDS[StructuredSourceKind(kind)]
+    except ValueError:
+        return None
 
 
 def _search_structured_embeddings(
@@ -279,14 +286,14 @@ def _search_structured_embeddings(
         score = max(-1.0, min(1.0, 1.0 - float(row_distance)))
         if score < settings.ai_retrieval_min_score:
             continue
-        # Regras continuam sendo carregadas na seção própria de instruções.
-        # Evitar retorná-las como "evidência" reduz o risco de copiar política
-        # interna como se fosse resposta pronta ao cliente.
-        if KnowledgeKind(item.kind) == KnowledgeKind.COMPANY_RULE:
+        source_kind = _structured_source_kind(item.kind)
+        # Até a 0005, políticas chegam ao prompt pelo bloco `rules`; repeti-las
+        # como evidência duplicaria o conteúdo.
+        if source_kind is None or source_kind == PlaygroundSourceKind.POLICY:
             continue
         sources.append(
             PlaygroundSource(
-                kind=_structured_source_kind(item.kind),
+                kind=source_kind,
                 source_id=item.knowledge_id,
                 knowledge_base_id=item.knowledge_base_id,
                 knowledge_base_name=base.name,
@@ -318,7 +325,7 @@ def search_structured_knowledge(
     *,
     limit: int,
 ) -> StructuredKnowledge:
-    """Carrega regras sempre e ranqueia FAQ/catálogo por semântica + lexical."""
+    """Carrega políticas sempre e ranqueia FAQ/catálogo por semântica + lexical."""
     agent = agent_repository.get_for_company(db, company.id, agent_id)
     if agent is None:
         raise NotFoundError("Funcionário Virtual não encontrado.")
@@ -335,24 +342,26 @@ def search_structured_knowledge(
         agent_knowledge_bases.c.agent_id == agent.id,
     )
 
-    rule_rows = db.execute(
-        select(KnowledgeBase, Knowledge, CompanyRule)
+    # Transição até a 0005: políticas ativas preenchem o bloco `rules`
+    # ("REGRAS CONFIÁVEIS DA EMPRESA") e não entram em `evidence`.
+    policy_rows = db.execute(
+        select(KnowledgeBase, Knowledge, CustomerPolicy)
         .join(agent_knowledge_bases, base_join)
         .join(Knowledge, Knowledge.knowledge_base_id == KnowledgeBase.id)
-        .join(CompanyRule, CompanyRule.knowledge_id == Knowledge.id)
-        .where(*common, Knowledge.kind == KnowledgeKind.COMPANY_RULE)
-        .order_by(CompanyRule.priority, CompanyRule.title)
+        .join(CustomerPolicy, CustomerPolicy.knowledge_id == Knowledge.id)
+        .where(*common, Knowledge.kind == KnowledgeKind.POLICY)
+        .order_by(CustomerPolicy.priority, CustomerPolicy.title)
     ).all()
     rules = [
         PlaygroundSource(
-            kind=PlaygroundSourceKind.COMPANY_RULE,
+            kind=PlaygroundSourceKind.POLICY,
             source_id=knowledge.id,
             knowledge_base_id=base.id,
             knowledge_base_name=base.name,
-            title=rule.title,
-            excerpt=rule.instruction,
+            title=policy.title,
+            excerpt=policy.content,
         )
-        for base, knowledge, rule in rule_rows
+        for base, knowledge, policy in policy_rows
     ]
 
     semantic_candidates = _search_structured_embeddings(

@@ -12,6 +12,7 @@ from app.knowledge.models import (
     KnowledgeBaseStatus,
     KnowledgeOnboardingRunStatus,
     KnowledgeStatus,
+    PolicyCategory,
     PriceMode,
     StructuredKnowledgeIndexStatus,
 )
@@ -96,35 +97,37 @@ def _required_text(value: str) -> str:
     return value
 
 
-class CompanyRuleCreate(BaseModel):
+class PolicyCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
-    instruction: str = Field(min_length=1, max_length=5000)
+    content: str = Field(min_length=1, max_length=5000)
+    category: PolicyCategory = PolicyCategory.OTHER
     priority: int = Field(default=100, ge=0, le=1000)
 
-    @field_validator("title", "instruction")
+    @field_validator("title", "content")
     @classmethod
     def clean_text(cls, value: str) -> str:
         return _required_text(value)
 
 
-class CompanyRuleUpdate(BaseModel):
+class PolicyUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=255)
-    instruction: str | None = Field(default=None, min_length=1, max_length=5000)
+    content: str | None = Field(default=None, min_length=1, max_length=5000)
+    category: PolicyCategory | None = None
     priority: int | None = Field(default=None, ge=0, le=1000)
     status: KnowledgeStatus | None = None
 
-    @field_validator("title", "instruction")
+    @field_validator("title", "content")
     @classmethod
     def clean_text(cls, value: str | None) -> str | None:
         if value is None:
             raise ValueError("O texto não pode ser nulo.")
         return _required_text(value)
 
-    @field_validator("priority", "status")
+    @field_validator("category", "priority", "status")
     @classmethod
     def reject_null(
-        cls, value: int | KnowledgeStatus | None
-    ) -> int | KnowledgeStatus:
+        cls, value: int | PolicyCategory | KnowledgeStatus | None
+    ) -> int | PolicyCategory | KnowledgeStatus:
         if value is None:
             raise ValueError("O valor não pode ser nulo.")
         return value
@@ -136,12 +139,13 @@ class CompanyRuleUpdate(BaseModel):
         return self
 
 
-class CompanyRuleOut(BaseModel):
+class PolicyOut(BaseModel):
     id: uuid.UUID
     company_id: uuid.UUID
     knowledge_base_id: uuid.UUID
     title: str
-    instruction: str
+    content: str
+    category: PolicyCategory
     priority: int
     status: KnowledgeStatus
     created_at: datetime
