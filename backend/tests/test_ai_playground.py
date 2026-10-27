@@ -809,3 +809,55 @@ def test_catalog_lookup_endpoint_validates_and_isolates(client) -> None:
     assert client.post(
         url, json={"text": "barba", "limit": 5}, headers=_auth(other["access_token"])
     ).status_code == 404
+
+
+def test_engine_uses_planner_queries_when_provided(client, db_session, monkeypatch) -> None:
+    from app.agents.models import Agent
+    from app.companies.models import Company
+    from app.knowledge import catalog_lookup
+    from app.knowledge.catalog_lookup import CatalogLookupQuery
+
+    token = _signup(client)["access_token"]
+    base, agent_data = _base_agent(client, token)
+    for name, amount in (("Barba completa", "35.00"), ("Combo corte e barba", "70.00")):
+        client.post(
+            f"/api/v1/knowledge/bases/{base['id']}/services",
+            json={"name": name, "price_mode": "fixed", "price_amount": amount,
+                  "currency": "BRL", "availability": "available", "duration_minutes": 30},
+            headers=_auth(token),
+        )
+    agent = db_session.get(Agent, agent_data["id"])
+    company = db_session.get(Company, agent.company_id)
+    provider = FakeChatProvider("A barba completa é a mais em conta.")
+    monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+    searched: list[str] = []
+    original_search = retrieval.search_knowledge
+    monkeypatch.setattr(
+        retrieval,
+        "search_knowledge",
+        lambda db, company, agent, query, *, limit: searched.append(query)
+        or original_search(db, company, agent, query, limit=limit),
+    )
+    monkeypatch.setattr(
+        catalog_lookup,
+        "query_from_message",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("não deve interpretar")),
+    )
+
+    result = engine.run_for_agent(
+        db_session,
+        company,
+        agent,
+        "oi, e o mais barato?",
+        history=[],
+        retrieval_query="qual o serviço de barba mais barato",
+        catalog_query=CatalogLookupQuery(text="barba", sort="price_asc"),
+        planner_routed=True,
+    )
+
+    assert searched == ["qual o serviço de barba mais barato"]
+    assert len(provider.calls) == 1
+    catalog_part = provider.calls[0][-1].content.split("CATÁLOGO CONSULTADO")[1]
+    assert catalog_part.index("Barba completa") < catalog_part.index("Combo corte e barba")
+    assert provider.calls[0][-1].content.endswith("MENSAGEM DO CLIENTE:\noi, e o mais barato?")
+    assert result.answer == "A barba completa é a mais em conta."

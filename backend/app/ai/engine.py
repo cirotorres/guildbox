@@ -69,12 +69,22 @@ def run_for_agent(
     usage_origin: AIUsageOrigin = AIUsageOrigin.CONVERSATION,
     conversation_id: uuid.UUID | None = None,
     inbound_message_id: uuid.UUID | None = None,
+    retrieval_query: str | None = None,
+    catalog_query: catalog_lookup.CatalogLookupQuery | None = None,
+    planner_routed: bool = False,
 ) -> AIEngineResult:
-    """Pipeline compartilhado; persistência e entrega pertencem ao chamador."""
+    """Pipeline compartilhado; persistência e entrega pertencem ao chamador.
+
+    Com `planner_routed=True` (spec 0008) o planner já decidiu a rota: não há
+    resposta instantânea nem guardrail regex de agenda, a busca usa
+    `retrieval_query` e o catálogo só é consultado com `catalog_query`.
+    """
     if agent.company_id != company.id:
         raise NotFoundError("Funcionário Virtual não encontrado.")
 
-    instant_answer = instant_responses.answer_if_instant(agent, message)
+    instant_answer = (
+        None if planner_routed else instant_responses.answer_if_instant(agent, message)
+    )
     if instant_answer is not None:
         return AIEngineResult(
             answer=instant_answer,
@@ -84,7 +94,8 @@ def run_for_agent(
         )
 
     if (
-        agent.appointments_enabled
+        not planner_routed
+        and agent.appointments_enabled
         and scheduling_policy.looks_like_scheduling_request(message)
     ):
         return AIEngineResult(
@@ -98,7 +109,11 @@ def run_for_agent(
     profile = db.get(CompanyProfile, company.id)
     try:
         found = retrieval.search_knowledge(
-            db, company, agent, message, limit=settings.ai_structured_max_items
+            db,
+            company,
+            agent,
+            retrieval_query or message,
+            limit=settings.ai_structured_max_items,
         )
     except retrieval.RetrievalUnavailableError:
         return AIEngineResult(
@@ -111,9 +126,10 @@ def run_for_agent(
     warnings = list(found.warnings)
 
     # Spec 0006 §4: preço, duração e disponibilidade saem da tabela.
-    catalog_query = catalog_lookup.query_from_message(
-        message, catalog_terms=catalog_lookup.catalog_terms(db, company, agent)
-    )
+    if catalog_query is None and not planner_routed:
+        catalog_query = catalog_lookup.query_from_message(
+            message, catalog_terms=catalog_lookup.catalog_terms(db, company, agent)
+        )
     catalog_items = (
         catalog_lookup.lookup(db, company, agent, catalog_query) if catalog_query else []
     )
