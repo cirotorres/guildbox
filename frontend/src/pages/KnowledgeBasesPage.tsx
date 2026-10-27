@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 import { ApiError } from "../api/client";
+import { companiesApi } from "../api/companies";
 import { knowledgeApi } from "../api/knowledge";
 import type { KnowledgeBase } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -30,6 +31,14 @@ export function KnowledgeBasesPage() {
     (location.state as { success?: string } | null)?.success ?? "",
   );
   const isOwner = user?.role === "owner";
+  const [profileCompletion, setProfileCompletion] = useState<number | null>(null);
+
+  useEffect(() => {
+    companiesApi
+      .getProfile()
+      .then((profile) => setProfileCompletion(profile.completion))
+      .catch(() => setProfileCompletion(null));
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -102,24 +111,36 @@ export function KnowledgeBasesPage() {
         title="Bases de Conhecimento"
         description="Organize políticas, perguntas, catálogo e documentos que fundamentam seus Funcionários Virtuais."
         actions={
-          <>
-            <Link className="button button--primary" to="/app/conhecimento/onboarding">
-              <ClipboardList size={18} /> Contar sobre a empresa
-            </Link>
-            {isOwner && (
-              <button
-                className="button button--secondary"
-                type="button"
-                onClick={() => setShowCreate((current) => !current)}
-              >
-                <Plus size={18} /> Nova Base
-              </button>
-            )}
-          </>
+          isOwner ? (
+            <button
+              className="button button--secondary"
+              type="button"
+              onClick={() => setShowCreate((current) => !current)}
+            >
+              <Plus size={18} /> Nova Base
+            </button>
+          ) : undefined
         }
       />
       {error && <Alert>{error}</Alert>}
       {success && <Alert tone="success">{success}</Alert>}
+
+      <section className="panel company-onboarding-card">
+        <span>
+          <ClipboardList />
+        </span>
+        <div>
+          <h2>Contar sobre a empresa</h2>
+          <p>
+            {profileCompletion === null
+              ? "Responda o onboarding guiado para preencher o Perfil da Empresa."
+              : `Perfil ${profileCompletion}% preenchido`}
+          </p>
+        </div>
+        <Link className="button button--primary" to="/app/conhecimento/onboarding">
+          Contar sobre a empresa
+        </Link>
+      </section>
 
       {showCreate && (
         <section className="panel create-base-panel">
@@ -211,9 +232,12 @@ export function KnowledgeBasesPage() {
                 <span>
                   <BookOpen />
                 </span>
-                <StatusBadge tone={base.status === "active" ? "success" : "neutral"}>
-                  {base.status === "active" ? "Ativa" : "Arquivada"}
-                </StatusBadge>
+                <div>
+                  {base.is_primary && <StatusBadge tone="success">Principal</StatusBadge>}
+                  <StatusBadge tone={base.status === "active" ? "success" : "neutral"}>
+                    {base.status === "active" ? "Ativa" : "Arquivada"}
+                  </StatusBadge>
+                </div>
               </header>
               <h2>{base.name}</h2>
               <p>{base.description || "Sem descrição."}</p>

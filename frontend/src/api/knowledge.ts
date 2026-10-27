@@ -113,7 +113,8 @@ export const knowledgeApi = {
   },
 
   indexStructuredKnowledge(baseId: string) {
-    return apiRequest<KnowledgeStructuredIndexResult>(
+    // 202 {"status": "queued"} com reindexação automática; 200 com o resultado sem ela.
+    return apiRequest<KnowledgeStructuredIndexResult | { status: "queued" }>(
       `/knowledge/bases/${baseId}/structured-index`,
       { method: "POST" },
     );

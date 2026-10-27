@@ -45,12 +45,12 @@ import { policyCategoryLabels } from "../features/knowledge/policyCategories";
 type Tab = "onboarding" | "policies" | "faqs" | "products" | "services" | "documents";
 
 const tabs: Array<{ key: Tab; label: string; icon: typeof ScrollText }> = [
-  { key: "onboarding", label: "Onboarding", icon: ClipboardList },
   { key: "policies", label: "Políticas", icon: ScrollText },
   { key: "faqs", label: "FAQ", icon: FileQuestion },
-  { key: "products", label: "Produtos", icon: Box },
   { key: "services", label: "Serviços", icon: Wrench },
+  { key: "products", label: "Produtos", icon: Box },
   { key: "documents", label: "Documentos", icon: FileSpreadsheet },
+  { key: "onboarding", label: "Onboarding", icon: ClipboardList },
 ];
 
 const availabilityLabel = {
@@ -205,7 +205,9 @@ export function KnowledgeBasePage() {
       const result = await knowledgeApi.indexStructuredKnowledge(base.id);
       setBase(await knowledgeApi.getBase(base.id));
       setSuccess(
-        `Índice semântico atualizado: ${result.indexed} itens indexados.`,
+        "status" in result
+          ? "Atualização do conhecimento enfileirada."
+          : `Índice semântico atualizado: ${result.indexed} itens indexados.`,
       );
     } catch (caught) {
       setBase(await knowledgeApi.getBase(base.id));
@@ -392,13 +394,20 @@ export function KnowledgeBasePage() {
               processamento e uso por Agents ficam bloqueados até a restauração.
             </Alert>
           )}
-          {baseActive && base.structured_index_status !== "ready" && (
-            <Alert tone={base.structured_index_status === "failed" ? "error" : "warning"}>
+          {baseActive &&
+            (base.structured_index_status === "queued" ||
+              base.structured_index_status === "indexing") && (
+              <p className="knowledge-index-status" role="status">
+                <RotateCcw size={14} /> Atualizando conhecimento…
+              </p>
+            )}
+          {baseActive && base.structured_index_status === "failed" && (
+            <Alert tone="error">
               <div className="knowledge-index-alert">
                 <span>
-                  {base.structured_index_status === "failed"
-                    ? "A última indexação semântica falhou. As respostas continuam usando o fallback lexical até reindexar."
-                    : "Esta Base mudou e precisa reindexar políticas, FAQ, produtos e serviços para melhorar a busca semântica."}
+                  Não foi possível atualizar o conhecimento:{" "}
+                  {base.structured_index_error ?? "erro desconhecido"}. As respostas usam a
+                  busca por palavras até a próxima atualização.
                 </span>
                 {isOwner && (
                   <button
@@ -407,21 +416,21 @@ export function KnowledgeBasePage() {
                     type="button"
                     onClick={() => void indexStructuredKnowledge()}
                   >
-                    <RotateCcw size={16} /> Reindexar agora
+                    <RotateCcw size={16} /> Tentar novamente
                   </button>
                 )}
               </div>
             </Alert>
           )}
           {baseActive &&
-            base.structured_index_status === "ready" &&
-            base.structured_index_version !== base.content_version && (
+            (base.structured_index_status === "pending" ||
+              (base.structured_index_status === "ready" &&
+                base.structured_index_version !== base.content_version)) && (
               <Alert tone="warning">
                 <div className="knowledge-index-alert">
                   <span>
-                    O índice semântico está na versão {base.structured_index_version},
-                    mas o conteúdo está na versão {base.content_version}. Reindexe
-                    para usar as informações mais recentes.
+                    Esta Base mudou e precisa reindexar para a busca semântica usar as
+                    informações mais recentes.
                   </span>
                   {isOwner && (
                     <button
@@ -436,6 +445,20 @@ export function KnowledgeBasePage() {
                 </div>
               </Alert>
             )}
+          {baseActive && isOwner && (
+            <details className="base-advanced">
+              <summary>Configurações avançadas</summary>
+              <p>Recria o índice semântico desta Base mesmo que ele pareça atualizado.</p>
+              <button
+                className="button button--secondary button--fit"
+                disabled={saving}
+                type="button"
+                onClick={() => void indexStructuredKnowledge()}
+              >
+                <RotateCcw size={16} /> Reindexar agora
+              </button>
+            </details>
+          )}
 
           <nav className="knowledge-tabs" aria-label="Conteúdo da Base">
             {tabs

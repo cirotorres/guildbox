@@ -6181,3 +6181,33 @@ p {
   align-items: center;
   color: #166534;
 }
+
+.knowledge-index-status {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  color: #5b6475;
+  font-size: 0.875rem;
+}
+
+.base-advanced {
+  margin: 0.5rem 0 1rem;
+  color: #5b6475;
+}
+
+.base-advanced summary {
+  cursor: pointer;
+}
+
+.company-onboarding-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.company-onboarding-card h2,
+.company-onboarding-card p {
+  margin: 0;
+}

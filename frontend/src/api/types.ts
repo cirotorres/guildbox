@@ -455,9 +455,10 @@ export interface KnowledgeBase {
   name: string;
   description: string | null;
   content_version: number;
-  structured_index_status: "pending" | "ready" | "failed";
+  structured_index_status: "pending" | "queued" | "indexing" | "ready" | "failed";
   structured_index_version: number | null;
   structured_indexed_at: string | null;
+  structured_index_error?: string | null;
   status: "active" | "archived";
   is_primary: boolean;
   created_at: string;
