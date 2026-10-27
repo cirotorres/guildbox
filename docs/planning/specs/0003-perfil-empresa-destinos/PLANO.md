@@ -317,6 +317,29 @@ Strings são aparadas; string vazia vira nulo e itens vazios saem da lista.
   (troca mínima para importar sem `CompanyRule`); Perfil e comportamento do
   Agent entram na T11.
 
+### T6/T7 — decisões do executor no template e no preview
+
+- O template v2 foi gerado a partir do v1, mantendo labels, ajudas e
+  placeholders. Muda só o destino; em `business.not_served` muda também a
+  pergunta, que agora pede fatos dizíveis ao cliente ("O que a empresa não
+  atende?"), já que deixou de ser instrução interna. `agent.emoji_usage`
+  passou a usar os valores `none|few|moderate`.
+- Validação extra no loader: um `target` `agent` só é aceito em seção
+  `scope=agent`, e vice-versa. Isso evita publicar comportamento como
+  conteúdo da Company.
+- `build_onboarding_preview(answers, template)` roteia **por código de
+  pergunta**. Para runs v1 (template sem `target`), o roteamento usa os
+  `target`s do template atual com o mesmo `code`, assim rascunhos antigos
+  continuam com preview legível. A publicação de v1 é bloqueada na T8.
+- Respostas que estouram os limites da API (`CompanyProfileUpdate`,
+  `AgentUpdate`) são descartadas do preview com motivo em `skipped`, em vez
+  de falhar na publicação.
+- `emoji_usage` aceita os rótulos livres do v1 ("usar poucos emojis…") e os
+  normaliza; valor desconhecido vai para `skipped`.
+- `KnowledgeOnboardingTemplateDefinitionOut` passou a expor `scope` por seção
+  e `target` por pergunta, que o frontend usa para renderizar só as seções
+  `company` (T12).
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |

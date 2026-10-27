@@ -378,11 +378,11 @@ class KnowledgeOnboardingRunUpdate(BaseModel):
         return self
 
 
-class KnowledgeOnboardingPreviewRule(BaseModel):
+class KnowledgeOnboardingPreviewPolicy(BaseModel):
     source_code: str
     title: str
-    instruction: str
-    priority: int = 100
+    content: str
+    category: PolicyCategory
 
 
 class KnowledgeOnboardingPreviewFAQ(BaseModel):
@@ -412,10 +412,12 @@ class KnowledgeOnboardingPreviewOut(BaseModel):
     template_code: str
     template_version: int
     completion_score: int
-    rules: list[KnowledgeOnboardingPreviewRule]
+    company_profile: dict[str, Any] = Field(default_factory=dict)
+    policies: list[KnowledgeOnboardingPreviewPolicy] = Field(default_factory=list)
     faqs: list[KnowledgeOnboardingPreviewFAQ]
     products: list[KnowledgeOnboardingPreviewCatalogItem]
     services: list[KnowledgeOnboardingPreviewCatalogItem]
+    agent_behavior: dict[str, Any] = Field(default_factory=dict)
     skipped: list[str] = Field(default_factory=list)
 
 
@@ -455,6 +457,13 @@ class KnowledgeOnboardingQuestionOptionOut(BaseModel):
     label: str
 
 
+class KnowledgeOnboardingTargetOut(BaseModel):
+    type: str
+    field: str | None = None
+    kind: str | None = None
+    category: str | None = None
+
+
 class KnowledgeOnboardingQuestionDefinitionOut(BaseModel):
     code: str
     label: str
@@ -466,12 +475,14 @@ class KnowledgeOnboardingQuestionDefinitionOut(BaseModel):
     placeholder: str | None
     options: list[KnowledgeOnboardingQuestionOptionOut]
     destinations: list[str]
+    target: KnowledgeOnboardingTargetOut | None = None
 
 
 class KnowledgeOnboardingSectionDefinitionOut(BaseModel):
     code: str
     title: str
     description: str | None
+    scope: str = "company"
     questions: list[KnowledgeOnboardingQuestionDefinitionOut]
 
 

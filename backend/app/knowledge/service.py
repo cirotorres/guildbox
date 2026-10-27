@@ -28,7 +28,6 @@ from app.knowledge.models import (
     KnowledgeOnboardingRun,
     KnowledgeOnboardingRunStatus,
     KnowledgeStatus,
-    PolicyCategory,
     PriceMode,
     ProductDetails,
     ServiceDetails,
@@ -36,6 +35,7 @@ from app.knowledge.models import (
 )
 from app.knowledge.onboarding import build_onboarding_preview
 from app.knowledge.onboarding_templates import (
+    OnboardingTemplateDefinition,
     OnboardingTemplateNotFoundError,
     get_onboarding_template,
     list_onboarding_templates,
@@ -846,14 +846,10 @@ def create_onboarding_run(
 ) -> KnowledgeOnboardingRunOut:
     knowledge_base = _get_owned(db, company, knowledge_base_id)
     _require_active_base(knowledge_base)
-    template = get_template(data.template_code)
+    template = _onboarding_template(data.template_code)
     if template.version != data.template_version:
         raise NotFoundError("Versão do template de onboarding não encontrada.")
-    preview = build_onboarding_preview(
-        data.answers,
-        template_code=data.template_code,
-        template_version=data.template_version,
-    )
+    preview = build_onboarding_preview(data.answers, template)
     run = KnowledgeOnboardingRun(
         company_id=company.id,
         knowledge_base_id=knowledge_base.id,
@@ -879,15 +875,18 @@ def list_templates() -> list[KnowledgeOnboardingTemplateDefinitionOut]:
     ]
 
 
-def get_template(code: str) -> KnowledgeOnboardingTemplateDefinitionOut:
+def _onboarding_template(code: str) -> OnboardingTemplateDefinition:
     try:
-        template = get_onboarding_template(code)
+        return get_onboarding_template(code)
     except OnboardingTemplateNotFoundError as exc:
         raise KnowledgeOnboardingTemplateNotFoundError(
             "Template de onboarding não encontrado."
         ) from exc
+
+
+def get_template(code: str) -> KnowledgeOnboardingTemplateDefinitionOut:
     return KnowledgeOnboardingTemplateDefinitionOut.model_validate(
-        template.model_dump()
+        _onboarding_template(code).model_dump()
     )
 
 
@@ -960,11 +959,7 @@ def update_onboarding_run(
         raise KnowledgeOnboardingConflictError(
             "Crie uma nova execução para alterar um onboarding já publicado."
         )
-    preview = build_onboarding_preview(
-        data.answers,
-        template_code=run.template_code,
-        template_version=run.template_version,
-    )
+    preview = build_onboarding_preview(data.answers, _onboarding_template(run.template_code))
     run.answers = data.answers
     run.generated_preview = preview.model_dump(mode="json")
     run.completion_score = preview.completion_score
@@ -989,11 +984,7 @@ def preview_onboarding_run(
         run_id,
         for_update=True,
     )
-    preview = build_onboarding_preview(
-        run.answers,
-        template_code=run.template_code,
-        template_version=run.template_version,
-    )
+    preview = build_onboarding_preview(run.answers, _onboarding_template(run.template_code))
     run.generated_preview = preview.model_dump(mode="json")
     run.completion_score = preview.completion_score
     if run.status != KnowledgeOnboardingRunStatus.PUBLISHED:
@@ -1125,11 +1116,7 @@ def publish_onboarding_run(
     if run.status == KnowledgeOnboardingRunStatus.PUBLISHED:
         raise KnowledgeOnboardingConflictError("Este onboarding já foi publicado.")
 
-    preview = build_onboarding_preview(
-        run.answers,
-        template_code=run.template_code,
-        template_version=run.template_version,
-    )
+    preview = build_onboarding_preview(run.answers, _onboarding_template(run.template_code))
     run.generated_preview = preview.model_dump(mode="json")
     run.completion_score = preview.completion_score
     db.add(run)
@@ -1141,14 +1128,12 @@ def publish_onboarding_run(
     skipped = 0
     target_ids: list[uuid.UUID] = []
 
-    # Transição até o template v2 (0003/T7-T8): as "regras" do preview v1
-    # viram políticas genéricas, já que regras deixaram de existir.
-    for rule in preview.rules:
+    for policy in preview.policies:
         publication = _latest_publication_for_source(
             db,
             company,
             knowledge_base_id,
-            rule.source_code,
+            policy.source_code,
             KnowledgeOnboardingPublicationTargetKind.POLICY,
         )
         if publication and publication.target_id:
@@ -1157,9 +1142,9 @@ def publish_onboarding_run(
                 company,
                 publication.target_id,
                 PolicyUpdate(
-                    title=rule.title,
-                    content=rule.instruction,
-                    priority=rule.priority,
+                    title=policy.title,
+                    content=policy.content,
+                    category=policy.category,
                     status=KnowledgeStatus.ACTIVE,
                 ),
             )
@@ -1171,10 +1156,9 @@ def publish_onboarding_run(
                 company,
                 knowledge_base_id,
                 PolicyCreate(
-                    title=rule.title,
-                    content=rule.instruction,
-                    category=PolicyCategory.OTHER,
-                    priority=rule.priority,
+                    title=policy.title,
+                    content=policy.content,
+                    category=policy.category,
                 ),
             )
             action = KnowledgeOnboardingPublicationAction.CREATED
@@ -1184,7 +1168,7 @@ def publish_onboarding_run(
             db,
             company,
             run,
-            source_code=rule.source_code,
+            source_code=policy.source_code,
             target_kind=KnowledgeOnboardingPublicationTargetKind.POLICY,
             target_id=output.id,
             action=action,

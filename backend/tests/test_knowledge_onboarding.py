@@ -33,75 +33,154 @@ def test_default_onboarding_template_is_valid_and_has_stable_codes() -> None:
     assert len(question_codes) == len(set(question_codes))
 
 
-@pytest.mark.no_db
-def test_build_onboarding_preview_generates_core_faqs_rules_and_catalog() -> None:
-    preview = build_onboarding_preview(
+FULL_V2_ANSWERS = {
+    "business.public_name": "Barbearia Vintage",
+    "business.segment": "barbearia",
+    "business.short_description": "Atendimento masculino com hora marcada.",
+    "business.main_offers": ["cortes", "barba", "tratamentos capilares"],
+    "business.differentiators": ["profissionais experientes"],
+    "business.not_served": ["atendimento domiciliar"],
+    "business.address": "Rua das Acácias, 128",
+    "business.reference_point": "em frente à Praça do Relógio",
+    "business.service_hours": "Segunda a sexta, das 08h às 19h.",
+    "business.holidays": "Fechado em feriados nacionais.",
+    "business.payment_methods": ["PIX", "cartão de crédito"],
+    "business.parking_or_access": "Temos duas vagas rotativas.",
+    "business.official_contacts": "WhatsApp (85) 99999-0000\ncontato@vintage.com",
+    "policy.cancellation": "Cancelamentos com 24h de antecedência não têm custo.",
+    "policy.delay": "Atrasos acima de 15 minutos exigem reagendamento.",
+    "policy.warranty": "   ",
+    "agent.tone": "cordial, simples e objetivo",
+    "agent.emoji_usage": "few",
+    "agent.disclosure": "Sou a assistente virtual da Barbearia Vintage.",
+    "agent.handoff_rules": ["cliente irritado", "pedido fora do escopo"],
+    "agent.never_promise": ["resultado garantido"],
+    "services": [
         {
-            "business.public_name": "Barbearia Vintage",
-            "business.segment": "barbearia",
-            "business.short_description": "Atendimento masculino com hora marcada.",
-            "business.main_offers": ["cortes", "barba", "tratamentos capilares"],
-            "business.address": "Rua das Acácias, 128",
-            "business.reference_point": "em frente à Praça do Relógio",
-            "business.service_hours": "Segunda a sexta, das 08h às 19h.",
-            "business.payment_methods": ["PIX", "cartão de crédito"],
-            "business.parking_or_access": "Temos duas vagas rotativas.",
-            "agent.tone": "cordial, simples e objetivo",
-            "agent.handoff_rules": ["cliente irritado", "pedido fora do escopo"],
-            "services": [
-                {
-                    "name": "Corte clássico",
-                    "description": "Corte masculino tradicional.",
-                    "category": "Corte",
-                    "preco": "45,00",
-                    "duracao_minutos": 45,
-                    "exige_agendamento": True,
-                }
-            ],
-            "products": [
-                {
-                    "name": "Pomada modeladora",
-                    "description": "Finalizador para cabelo.",
-                    "preco": 39.9,
-                    "unidade": "unidade",
-                }
-            ],
-            "faqs": [
-                {
-                    "pergunta": "Atende criança?",
-                    "resposta": "Atendemos crianças a partir de 4 anos.",
-                }
-            ],
+            "name": "Corte clássico",
+            "description": "Corte masculino tradicional.",
+            "category": "Corte",
+            "preco": "45,00",
+            "duracao_minutos": 45,
+            "exige_agendamento": True,
         }
-    )
+    ],
+    "products": [
+        {
+            "name": "Pomada modeladora",
+            "description": "Finalizador para cabelo.",
+            "preco": 39.9,
+            "unidade": "unidade",
+        }
+    ],
+    "faqs": [
+        {
+            "pergunta": "Atende criança?",
+            "resposta": "Atendemos crianças a partir de 4 anos.",
+        }
+    ],
+}
 
-    assert preview.completion_score == 100
-    assert {faq.source_code for faq in preview.faqs} >= {
-        "business.identity",
-        "business.address",
-        "business.service_hours",
-        "business.payment_methods",
-        "business.parking_or_access",
-        "faqs.1",
-    }
-    assert {rule.source_code for rule in preview.rules} == {
-        "agent.tone",
-        "agent.boundaries",
-    }
+
+def _v2_template():
+    return get_onboarding_template("default_business_v2")
+
+
+@pytest.mark.no_db
+def test_preview_routes_answers_by_target() -> None:
+    preview = build_onboarding_preview(FULL_V2_ANSWERS, _v2_template())
+
+    assert preview.template_code == "default_business_v2"
+    assert preview.template_version == 2
+    assert preview.company_profile["public_name"] == "Barbearia Vintage"
+    assert preview.company_profile["main_offers"] == ["cortes", "barba", "tratamentos capilares"]
+    assert preview.company_profile["not_served"] == ["atendimento domiciliar"]
+    assert preview.company_profile["official_contacts"] == [
+        "WhatsApp (85) 99999-0000",
+        "contato@vintage.com",
+    ]
+    assert preview.company_profile["service_hours"] == "Segunda a sexta, das 08h às 19h."
+    assert [
+        (policy.source_code, policy.title, policy.category) for policy in preview.policies
+    ] == [
+        ("policy.cancellation", "Cancelamento", "cancellation"),
+        ("policy.delay", "Atrasos", "delay"),
+    ]
+    assert preview.policies[0].content.startswith("Cancelamentos com 24h")
+    assert [faq.source_code for faq in preview.faqs] == ["faqs.1"]
     assert preview.services[0].name == "Corte clássico"
     assert preview.services[0].price_mode == PriceMode.FIXED
     assert preview.services[0].price_amount == Decimal("45.00")
     assert preview.services[0].requires_scheduling is True
     assert preview.products[0].name == "Pomada modeladora"
+    assert preview.agent_behavior == {
+        "communication_tone": "cordial, simples e objetivo",
+        "emoji_usage": "few",
+        "disclosure": "Sou a assistente virtual da Barbearia Vintage.",
+        "handoff_rules": ["cliente irritado", "pedido fora do escopo"],
+        "never_promise": ["resultado garantido"],
+    }
+    assert not hasattr(preview, "rules")
 
 
 @pytest.mark.no_db
-def test_build_onboarding_preview_keeps_sparse_answers_reviewable() -> None:
-    preview = build_onboarding_preview({"business.public_name": "Empresa Teste"})
+def test_preview_has_no_synthetic_identity_faq() -> None:
+    preview = build_onboarding_preview(FULL_V2_ANSWERS, _v2_template())
 
-    assert preview.completion_score < 100
-    assert preview.faqs[0].source_code == "business.identity"
-    assert "Nenhuma regra foi gerada a partir das respostas." in preview.skipped
+    assert not any(faq.source_code.startswith("business.") for faq in preview.faqs)
+    assert all(faq.source_code.startswith("faqs.") for faq in preview.faqs)
+
+
+@pytest.mark.no_db
+def test_preview_completion_score_formula() -> None:
+    complete = build_onboarding_preview(FULL_V2_ANSWERS, _v2_template())
+    partial = build_onboarding_preview(
+        {
+            "business.public_name": "Loja",
+            "business.service_hours": "9h às 18h",
+            "policy.other": "Menores acompanhados.",
+            "services": [{"name": "Consulta"}],
+        },
+        _v2_template(),
+    )
+    empty = build_onboarding_preview({}, _v2_template())
+
+    assert complete.completion_score == 100
+    # (15 + 15) x 0,7 = 21; política 10; catálogo 10; sem FAQ.
+    assert partial.completion_score == 41
+    assert empty.completion_score == 0
+    assert "Nenhuma FAQ foi gerada a partir das respostas." in empty.skipped
+    assert "Nenhuma política foi gerada a partir das respostas." in empty.skipped
+
+
+@pytest.mark.no_db
+def test_preview_normalizes_legacy_emoji_answer_and_drops_values_above_limits() -> None:
+    preview = build_onboarding_preview(
+        {
+            "business.public_name": "x" * 121,
+            "business.segment": "barbearia",
+            "agent.emoji_usage": "usar poucos emojis quando fizer sentido",
+        },
+        _v2_template(),
+    )
+
+    assert "public_name" not in preview.company_profile
+    assert preview.company_profile == {"segment": "barbearia"}
+    assert any("Nome" in message for message in preview.skipped)
+    assert preview.agent_behavior == {"emoji_usage": "few"}
+
+
+@pytest.mark.no_db
+def test_v1_answers_are_routed_by_question_code() -> None:
+    preview = build_onboarding_preview(
+        {"business.public_name": "Empresa Teste", "agent.tone": "acolhedor e consultivo"},
+        get_onboarding_template("default_business_v1"),
+    )
+
+    assert preview.template_code == "default_business_v1"
+    assert preview.company_profile == {"public_name": "Empresa Teste"}
+    assert preview.agent_behavior == {"communication_tone": "acolhedor e consultivo"}
+    assert preview.faqs == []
 
 
 # --- Template v2 com destinos executáveis (spec 0003 §5) -----------------

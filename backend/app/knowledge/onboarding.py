@@ -1,24 +1,63 @@
 """Geração de preview para o onboarding interno de conhecimento.
 
 Este módulo não grava nada no banco. Ele transforma respostas guiadas do
-onboarding em itens estruturados que podem ser revisados antes da publicação.
+onboarding em conteúdo revisável, roteado pelo `target` de cada pergunta do
+template: Perfil da Empresa, políticas, FAQs, catálogo e comportamento do
+Agent (spec 0003 §6).
 """
 
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from types import SimpleNamespace
 from typing import Any
 
-from app.knowledge.models import AvailabilityStatus, PriceMode
+from pydantic import ValidationError
+
+from app.agents.models import EmojiUsage
+from app.agents.schemas import AgentUpdate
+from app.companies.profile import (
+    PROFILE_FIELD_LABELS,
+    PROFILE_FIELDS,
+    PROFILE_LIST_FIELDS,
+    profile_completion,
+)
+from app.companies.schemas import CompanyProfileUpdate
+from app.knowledge.models import AvailabilityStatus, PolicyCategory, PriceMode
+from app.knowledge.onboarding_templates import (
+    OnboardingQuestionDefinition,
+    OnboardingTarget,
+    OnboardingTemplateDefinition,
+    get_onboarding_template,
+)
 from app.knowledge.schemas import (
     KnowledgeOnboardingPreviewCatalogItem,
     KnowledgeOnboardingPreviewFAQ,
     KnowledgeOnboardingPreviewOut,
-    KnowledgeOnboardingPreviewRule,
+    KnowledgeOnboardingPreviewPolicy,
 )
 
-DEFAULT_TEMPLATE_CODE = "default_business_v1"
-DEFAULT_TEMPLATE_VERSION = 1
+DEFAULT_TEMPLATE_CODE = "default_business_v2"
+DEFAULT_TEMPLATE_VERSION = 2
+
+POLICY_CATEGORY_TITLES: dict[PolicyCategory, str] = {
+    PolicyCategory.CANCELLATION: "Cancelamento",
+    PolicyCategory.RESCHEDULING: "Reagendamento",
+    PolicyCategory.EXCHANGE_RETURN: "Trocas e devoluções",
+    PolicyCategory.WARRANTY: "Garantia",
+    PolicyCategory.DELAY: "Atrasos",
+    PolicyCategory.PAYMENT: "Pagamento",
+    PolicyCategory.OTHER: "Outras políticas",
+}
+_AGENT_LIST_FIELDS = frozenset({"handoff_rules", "forbidden_topics", "never_promise"})
+_AGENT_FIELD_LABELS = {
+    "communication_tone": "Tom de comunicação",
+    "emoji_usage": "Uso de emojis",
+    "disclosure": "Identificação",
+    "handoff_rules": "Quando chamar humano",
+    "forbidden_topics": "Assuntos proibidos",
+    "never_promise": "Nunca prometer",
+}
 
 
 def _clean(value: Any) -> str | None:
@@ -26,6 +65,7 @@ def _clean(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
 
 
 def _answer(answers: dict[str, Any], *keys: str) -> str | None:
@@ -141,198 +181,9 @@ def _service_or_product_items(
     return items
 
 
-def build_onboarding_preview(
-    answers: dict[str, Any],
-    *,
-    template_code: str = DEFAULT_TEMPLATE_CODE,
-    template_version: int = DEFAULT_TEMPLATE_VERSION,
-) -> KnowledgeOnboardingPreviewOut:
-    """Converte respostas do onboarding em conteúdo publicável."""
-
-    rules: list[KnowledgeOnboardingPreviewRule] = []
+def _faq_items(answers: dict[str, Any], code: str) -> list[KnowledgeOnboardingPreviewFAQ]:
     faqs: list[KnowledgeOnboardingPreviewFAQ] = []
-    skipped: list[str] = []
-
-    public_name = _answer(answers, "business.public_name", "public_name", "nome_publico")
-    segment = _answer(answers, "business.segment", "segment", "segmento")
-    description = _answer(
-        answers,
-        "business.short_description",
-        "short_description",
-        "descricao_curta",
-    )
-    offers = _answer_list(answers, "business.main_offers", "main_offers", "ofertas")
-    differentials = _answer_list(
-        answers,
-        "business.differentiators",
-        "differentiators",
-        "diferenciais",
-    )
-    not_served = _answer_list(
-        answers,
-        "business.not_served",
-        "not_served",
-        "nao_atende",
-    )
-
-    if public_name or segment or description or offers:
-        answer_parts = []
-        if public_name:
-            answer_parts.append(f"Somos {public_name}.")
-        if segment:
-            answer_parts.append(f"Atuamos no segmento de {segment}.")
-        if description:
-            answer_parts.append(description)
-        if offers:
-            answer_parts.append("Principais ofertas: " + ", ".join(offers) + ".")
-        if differentials:
-            answer_parts.append("Diferenciais: " + ", ".join(differentials) + ".")
-        faqs.append(
-            KnowledgeOnboardingPreviewFAQ(
-                source_code="business.identity",
-                question="Quem é a empresa e o que ela oferece?",
-                answer=" ".join(answer_parts),
-            )
-        )
-
-    address = _answer(answers, "business.address", "address", "endereco")
-    reference = _answer(
-        answers,
-        "business.reference_point",
-        "reference_point",
-        "ponto_referencia",
-    )
-    if address:
-        answer = address
-        if reference:
-            answer = f"{answer}. Ponto de referência: {reference}."
-        faqs.append(
-            KnowledgeOnboardingPreviewFAQ(
-                source_code="business.address",
-                question="Qual é o endereço da empresa?",
-                answer=answer,
-            )
-        )
-
-    service_hours = _answer(
-        answers,
-        "business.service_hours",
-        "service_hours",
-        "horario_atendimento",
-    )
-    holidays = _answer(
-        answers,
-        "business.holidays",
-        "holidays",
-        "feriados",
-    )
-    if service_hours:
-        answer = service_hours
-        if holidays:
-            answer = f"{answer}. Em feriados: {holidays}."
-        faqs.append(
-            KnowledgeOnboardingPreviewFAQ(
-                source_code="business.service_hours",
-                question="Qual é o horário de atendimento?",
-                answer=answer,
-            )
-        )
-
-    payments = _answer_list(
-        answers,
-        "business.payment_methods",
-        "payment_methods",
-        "formas_pagamento",
-    )
-    if payments:
-        faqs.append(
-            KnowledgeOnboardingPreviewFAQ(
-                source_code="business.payment_methods",
-                question="Quais formas de pagamento são aceitas?",
-                answer="Aceitamos " + ", ".join(payments) + ".",
-            )
-        )
-
-    parking = _answer(
-        answers,
-        "business.parking_or_access",
-        "parking_or_access",
-        "estacionamento_acesso",
-    )
-    if parking:
-        faqs.append(
-            KnowledgeOnboardingPreviewFAQ(
-                source_code="business.parking_or_access",
-                question="Existe estacionamento ou alguma orientação de acesso?",
-                answer=parking,
-            )
-        )
-
-    tone = _answer(answers, "agent.tone", "tone", "tom")
-    emoji_usage = _answer(answers, "agent.emoji_usage", "emoji_usage", "uso_emojis")
-    disclosure = _answer(
-        answers,
-        "agent.disclosure",
-        "disclosure",
-        "identificacao_assistente",
-    )
-    if tone or emoji_usage or disclosure:
-        instruction_parts = []
-        if tone:
-            instruction_parts.append(f"Tom: {tone}.")
-        if emoji_usage:
-            instruction_parts.append(f"Uso de emojis: {emoji_usage}.")
-        if disclosure:
-            instruction_parts.append(f"Identificação: {disclosure}.")
-        rules.append(
-            KnowledgeOnboardingPreviewRule(
-                source_code="agent.tone",
-                title="Tom de atendimento",
-                instruction=" ".join(instruction_parts),
-                priority=10,
-            )
-        )
-
-    handoff = _answer_list(
-        answers,
-        "agent.handoff_rules",
-        "handoff_rules",
-        "quando_chamar_humano",
-    )
-    forbidden = _answer_list(
-        answers,
-        "agent.forbidden_topics",
-        "forbidden_topics",
-        "assuntos_proibidos",
-    )
-    never_promise = _answer_list(
-        answers,
-        "agent.never_promise",
-        "never_promise",
-        "nunca_prometer",
-    )
-    if handoff or forbidden or never_promise or not_served:
-        instruction_parts = []
-        if handoff:
-            instruction_parts.append("Chame humano quando: " + "; ".join(handoff) + ".")
-        if not_served:
-            instruction_parts.append("Não ofereça: " + "; ".join(not_served) + ".")
-        if forbidden:
-            instruction_parts.append(
-                "Não responda sobre: " + "; ".join(forbidden) + "."
-            )
-        if never_promise:
-            instruction_parts.append("Nunca prometa: " + "; ".join(never_promise) + ".")
-        rules.append(
-            KnowledgeOnboardingPreviewRule(
-                source_code="agent.boundaries",
-                title="Limites e transferência humana",
-                instruction=" ".join(instruction_parts),
-                priority=20,
-            )
-        )
-
-    for index, raw in enumerate(answers.get("faqs") or [], start=1):
+    for index, raw in enumerate(answers.get(code) or [], start=1):
         if not isinstance(raw, dict):
             continue
         question = _clean(raw.get("question") or raw.get("pergunta"))
@@ -340,37 +191,154 @@ def build_onboarding_preview(
         if question and answer:
             faqs.append(
                 KnowledgeOnboardingPreviewFAQ(
-                    source_code=f"faqs.{index}",
-                    question=question,
-                    answer=answer,
+                    source_code=f"{code}.{index}", question=question, answer=answer
                 )
             )
+    return faqs
 
-    services = _service_or_product_items(answers, key="services", kind="service")
-    products = _service_or_product_items(answers, key="products", kind="product")
 
-    essential_groups = [
-        bool(public_name or segment or description),
-        bool(address),
-        bool(service_hours),
-        bool(offers or services or products),
-        bool(rules),
-        bool(faqs),
-    ]
-    completion_score = round(sum(essential_groups) / len(essential_groups) * 100)
+def _emoji_usage(value: str | None) -> str | None:
+    """Aceita `none|few|moderate` e os rótulos livres usados pelo template v1."""
+    if value is None:
+        return None
+    lowered = value.casefold()
+    if lowered in set(EmojiUsage):
+        return lowered
+    if "não usar" in lowered or "nao usar" in lowered:
+        return EmojiUsage.NONE.value
+    if "pouc" in lowered:
+        return EmojiUsage.FEW.value
+    if "moderad" in lowered:
+        return EmojiUsage.MODERATE.value
+    return None
+
+
+def _routed_questions(
+    template: OnboardingTemplateDefinition,
+) -> list[tuple[OnboardingQuestionDefinition, OnboardingTarget]]:
+    """Perguntas com destino; templates sem `target` (v1) usam o atual por `code`."""
+    questions = [question for section in template.sections for question in section.questions]
+    if all(question.target is None for question in questions):
+        current = get_onboarding_template(DEFAULT_TEMPLATE_CODE)
+        targets = {
+            question.code: question.target
+            for section in current.sections
+            for question in section.questions
+        }
+        return [
+            (question, targets[question.code])
+            for question in questions
+            if question.code in targets
+        ]
+    return [(question, question.target) for question in questions if question.target is not None]
+
+
+def _validated(
+    values: dict[str, Any], model: type, labels: dict[str, str], skipped: list[str]
+) -> dict[str, Any]:
+    """Descarta campos que não passam nos limites da API e registra o motivo."""
+    remaining = dict(values)
+    while remaining:
+        try:
+            model.model_validate(remaining)
+            return remaining
+        except ValidationError as exc:
+            invalid = {error["loc"][0] for error in exc.errors() if error["loc"]}
+            if not invalid & set(remaining):
+                return {}
+            for field in sorted(invalid & set(remaining)):
+                remaining.pop(field)
+                skipped.append(
+                    f"{labels.get(field, field)}: resposta fora dos limites, não aplicada."
+                )
+    return remaining
+
+
+def build_onboarding_preview(
+    answers: dict[str, Any], template: OnboardingTemplateDefinition
+) -> KnowledgeOnboardingPreviewOut:
+    """Converte respostas do onboarding em conteúdo publicável, por destino."""
+    company_profile: dict[str, Any] = {}
+    agent_behavior: dict[str, Any] = {}
+    policies: list[KnowledgeOnboardingPreviewPolicy] = []
+    faqs: list[KnowledgeOnboardingPreviewFAQ] = []
+    services: list[KnowledgeOnboardingPreviewCatalogItem] = []
+    products: list[KnowledgeOnboardingPreviewCatalogItem] = []
+    skipped: list[str] = []
+
+    for question, target in _routed_questions(template):
+        code = question.code
+        if target.type == "company_profile":
+            field = target.field or ""
+            if field in PROFILE_LIST_FIELDS:
+                value = _answer_list(answers, code)
+            else:
+                value = _answer(answers, code)
+            if value:
+                company_profile[field] = value
+        elif target.type == "agent":
+            field = target.field or ""
+            if field in _AGENT_LIST_FIELDS:
+                value = _answer_list(answers, code)
+            elif field == "emoji_usage":
+                raw = _answer(answers, code)
+                value = _emoji_usage(raw)
+                if raw and value is None:
+                    skipped.append(
+                        f"{_AGENT_FIELD_LABELS[field]}: opção desconhecida, não aplicada."
+                    )
+            else:
+                value = _answer(answers, code)
+            if value:
+                agent_behavior[field] = value
+        elif target.type == "knowledge" and target.kind == "policy":
+            if content := _answer(answers, code):
+                category = PolicyCategory(target.category)
+                policies.append(
+                    KnowledgeOnboardingPreviewPolicy(
+                        source_code=code,
+                        title=POLICY_CATEGORY_TITLES[category],
+                        content=content,
+                        category=category,
+                    )
+                )
+        elif target.type == "knowledge":
+            faqs.extend(_faq_items(answers, code))
+        elif target.kind == "service":
+            services.extend(_service_or_product_items(answers, key=code, kind="service"))
+        else:
+            products.extend(_service_or_product_items(answers, key=code, kind="product"))
+
+    company_profile = _validated(
+        company_profile, CompanyProfileUpdate, PROFILE_FIELD_LABELS, skipped
+    )
+    agent_behavior = _validated(agent_behavior, AgentUpdate, _AGENT_FIELD_LABELS, skipped)
+
+    predicted = SimpleNamespace(
+        **{
+            field: company_profile.get(field, [] if field in PROFILE_LIST_FIELDS else None)
+            for field in PROFILE_FIELDS
+        }
+    )
+    completion_score = round(profile_completion(predicted) * 0.7)
+    completion_score += 10 if policies else 0
+    completion_score += 10 if faqs else 0
+    completion_score += 10 if services or products else 0
 
     if not faqs:
         skipped.append("Nenhuma FAQ foi gerada a partir das respostas.")
-    if not rules:
-        skipped.append("Nenhuma regra foi gerada a partir das respostas.")
+    if not policies:
+        skipped.append("Nenhuma política foi gerada a partir das respostas.")
 
     return KnowledgeOnboardingPreviewOut(
-        template_code=template_code,
-        template_version=template_version,
+        template_code=template.code,
+        template_version=template.version,
         completion_score=completion_score,
-        rules=rules,
+        company_profile=company_profile,
+        policies=policies,
         faqs=faqs,
         products=products,
         services=services,
+        agent_behavior=agent_behavior,
         skipped=skipped,
     )
