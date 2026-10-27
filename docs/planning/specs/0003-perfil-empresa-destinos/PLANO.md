@@ -317,6 +317,18 @@ Strings são aparadas; string vazia vira nulo e itens vazios saem da lista.
   (troca mínima para importar sem `CompanyRule`); Perfil e comportamento do
   Agent entram na T11.
 
+### Testes substituídos (comportamento removido pela SPEC)
+
+Sem `skip`/`xfail`. Três testes da base deixaram de existir porque verificavam
+comportamento que a SPEC remove; cada um tem substituto equivalente no fluxo
+novo:
+
+| Teste removido | Motivo | Substituto |
+|---|---|---|
+| `test_knowledge_onboarding.py::test_build_onboarding_preview_generates_core_faqs_rules_and_catalog` | §6: sem FAQ sintética e sem `rules` | `test_preview_routes_answers_by_target`, `test_preview_has_no_synthetic_identity_faq` |
+| `test_knowledge_onboarding.py::test_build_onboarding_preview_keeps_sparse_answers_reviewable` | idem (esperava FAQ `business.identity` e aviso de regra) | `test_preview_completion_score_formula` (respostas esparsas, `skipped`) |
+| `test_structured_knowledge.py::test_owner_creates_lists_and_updates_ordered_company_rules` | §2: regras removidas | `test_owner_creates_lists_and_updates_ordered_policies` (mesmo objetivo) |
+
 ### T6/T7 — decisões do executor no template e no preview
 
 - O template v2 foi gerado a partir do v1, mantendo labels, ajudas e
