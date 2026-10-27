@@ -121,6 +121,15 @@ def profile_completion(profile: Any) -> int:
     )
 
 
+def missing_completion_fields(profile: Any) -> list[str]:
+    """Campos que pontuam na completude e ainda estão vazios, na ordem dos pesos."""
+    return [
+        field
+        for field in PROFILE_COMPLETION_WEIGHTS
+        if not _is_filled(getattr(profile, field, None))
+    ]
+
+
 def render_profile_text(profile: Any, fields: tuple[str, ...] = PROFILE_FIELDS) -> str:
     """Uma linha `Rótulo: valor` por campo preenchido, em pt-BR."""
     lines = []

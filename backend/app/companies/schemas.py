@@ -150,3 +150,24 @@ class CompanyProfileOut(BaseModel):
     content_version: int
     completion: int
     updated_at: datetime
+
+
+class ReadinessStepOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    status: str
+    title: str
+    detail: str
+    href: str | None
+
+
+class ReadinessOut(BaseModel):
+    """Checklist de prontidão: orienta o Owner, não bloqueia ativação."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    score: int
+    level: str
+    steps: list[ReadinessStepOut]
+    next_step_code: str | None

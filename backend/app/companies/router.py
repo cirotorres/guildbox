@@ -26,6 +26,7 @@ from app.api.deps import (
 from app.companies import profile as company_profile
 from app.companies import service
 from app.companies.models import CompanyProfile
+from app.companies.readiness import compute_readiness
 from app.companies.schemas import (
     CompanyOut,
     CompanyProfileOut,
@@ -33,6 +34,7 @@ from app.companies.schemas import (
     CompanyUpdate,
     InvitationCreate,
     InvitationOut,
+    ReadinessOut,
     UserOut,
 )
 
@@ -55,6 +57,14 @@ def update_my_company(
     """Edita a empresa (Owner). No MVP, apenas o nome."""
     updated = service.update_company(db, company, data)
     return CompanyOut.model_validate(updated)
+
+
+@router.get("/me/readiness", response_model=ReadinessOut)
+def get_my_company_readiness(
+    db: DbSession, company: CurrentCompany, _user: CurrentUser
+) -> ReadinessOut:
+    """Checklist de prontidão da operação (qualquer usuário da Company)."""
+    return ReadinessOut.model_validate(compute_readiness(db, company))
 
 
 @router.get("/me/profile", response_model=CompanyProfileOut)
