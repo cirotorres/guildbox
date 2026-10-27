@@ -719,3 +719,31 @@ def test_context_builder_filters_excluded_profile_fields() -> None:
     assert "Estacionamento" not in prompt
     assert [source.excerpt for source in built.sources] == ["Ponto de referência: Praça"]
 
+
+def test_model_answer_leaking_never_promise_offers_human(client, monkeypatch) -> None:
+    token = _signup(client)["access_token"]
+    base, agent = _base_agent(client, token)
+    assert client.patch(
+        f"/api/v1/agents/{agent['id']}",
+        json={"never_promise": ["entrega no mesmo dia"]},
+        headers=_auth(token),
+    ).status_code == 200
+    client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/faqs",
+        json={"question": "Qual o prazo de entrega?", "answer": "Até 5 dias úteis."},
+        headers=_auth(token),
+    )
+    provider = FakeChatProvider("Fique tranquilo: garantimos entrega no mesmo dia!")
+    monkeypatch.setattr(engine, "get_ai_provider", lambda: provider)
+
+    response = client.post(
+        f"/api/v1/ai/agents/{agent['id']}/playground",
+        json={"message": "Qual o prazo de entrega?"},
+        headers=_auth(token),
+    )
+
+    body = response.json()
+    assert len(provider.calls) == 1
+    assert body["warnings"] == ["instruction_leak"]
+    assert "quer que eu chame um atendente humano" in body["answer"].casefold()
+    assert "mesmo dia" not in body["answer"]

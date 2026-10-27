@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 from unicodedata import normalize
 
 SAFE_FALLBACK = (
@@ -15,6 +16,9 @@ HUMAN_OFFER_FALLBACK = (
 )
 HANDOFF_MARKER = "[NEEDS_HUMAN]"
 HUMAN_OFFER_WARNING = "human_offer_pending"
+INSTRUCTION_LEAK_WARNING = "instruction_leak"
+# Itens curtos ("brinde", "política") aparecem em respostas legítimas.
+_LEAK_MIN_CHARACTERS = 12
 _INSUFFICIENT_INFORMATION_SIGNALS = (
     "nao encontrei informacao",
     "nao encontrei uma informacao",
@@ -38,6 +42,7 @@ def validate_answer(
     *,
     has_evidence: bool,
     max_characters: int,
+    agent: Any | None = None,
 ) -> ValidatedAnswer:
     """Falha de forma conservadora quando não há evidência ou saída válida."""
     if not has_evidence:
@@ -51,7 +56,23 @@ def validate_answer(
         cleaned = cleaned.removeprefix(HANDOFF_MARKER).strip()
     if marked_for_handoff or _admits_insufficient_information(cleaned):
         return ValidatedAnswer(HUMAN_OFFER_FALLBACK, False, HUMAN_OFFER_WARNING)
+    if agent is not None and leak_check(cleaned, agent):
+        return ValidatedAnswer(HUMAN_OFFER_FALLBACK, False, INSTRUCTION_LEAK_WARNING)
     return ValidatedAnswer(cleaned, False)
+
+
+def leak_check(answer: str, agent: Any) -> bool:
+    """A resposta repete literalmente um "nunca prometa" ou assunto proibido?"""
+    folded_answer = _collapse(_fold(answer))
+    for item in [*(agent.never_promise or []), *(agent.forbidden_topics or [])]:
+        folded_item = _collapse(_fold(item))
+        if len(folded_item) >= _LEAK_MIN_CHARACTERS and folded_item in folded_answer:
+            return True
+    return False
+
+
+def _collapse(value: str) -> str:
+    return " ".join("".join(c if c.isalnum() else " " for c in value).split())
 
 
 def _admits_insufficient_information(answer: str) -> bool:

@@ -162,6 +162,7 @@ def run_for_agent(
         completion.content,
         has_evidence=True,
         max_characters=settings.ai_answer_max_characters,
+        agent=agent,
     )
     return AIEngineResult(
         answer=result.answer,
