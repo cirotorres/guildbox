@@ -37,7 +37,7 @@ Este arquivo registra marcos, não instruções. Estado vigente:
   `scheduling_signal`; engine aceita `retrieval_query`/`catalog_query`;
   pipeline delega a oferta de humano ao planner; Playground pelo planner;
 - `replies.py` centraliza as respostas fixas; telemetria `origin=router`;
-- `router_cases.json` (50 convertidas + 37 com estado), `evaluate_router.py`
+- `router_cases.json` (50 convertidas + 37 escritas à mão, 36 com estado), `evaluate_router.py`
   e `make local-eval-router`;
 - avaliação real revelou que o default `qwen3.5:4b` não existe no Ollama Cloud
   de dev e que o prompt não explicitava o aninhamento do JSON; corrigido sem

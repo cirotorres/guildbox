@@ -70,7 +70,7 @@ caem no modo `llm` no mesmo turno (`router_fallback:<código>`).
 ### Avaliação do roteador
 
 - Casos: `backend/evaluations/router_cases.json` (87: 50 frases convertidas do
-  roteador antigo e 37 com histórico/estado).
+  roteador antigo e 37 escritos à mão, dos quais 36 com histórico/estado).
 - `tests/test_router_cases.py` valida o arquivo e leva cada caso pelo executor
   com planner fake (sem modelo).
 - Avaliação real: `make local-eval-router` (no container) ou

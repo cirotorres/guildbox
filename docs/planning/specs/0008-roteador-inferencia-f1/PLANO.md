@@ -265,7 +265,7 @@ Regra do ciclo: todos os testes existentes continuam rodando com
 | CA-9 | `test_answer_route_uses_retrieval_query` | verde |
 | CA-10 | suíte inteira verde no default | verde: suíte inteira (689) com o default `deterministic` |
 | CA-11 | `test_router_call_is_recorded_with_origin_router` | verde |
-| CA-12 | `test_router_cases.py` | verde (87 casos, 37 com estado) |
+| CA-12 | `test_router_cases.py` | verde (87 casos: 50 convertidos + 37 escritos à mão, 36 com histórico/estado) |
 | CA-13 | `test_evaluate_router_script.py` + execução manual | verde + 3 execuções reais (relatórios em `avaliacao/`) |
 | CA-14 | passo manual T12 | executado com gpt-oss:120b: `route=catalog`, `confidence=0.96`, `catalog_query.sort=price_asc` |
 | CA-15 | revisão manual | `CONVERSATION_FLOW.md`, `ARCHITECTURE.md`, `.env.example`, `TECNICO.md`, `MAPA.md`, `STATE.md` |
