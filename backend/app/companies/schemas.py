@@ -7,6 +7,7 @@ Separação importante:
 
 import uuid
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -104,3 +105,48 @@ class AcceptInvitationRequest(BaseModel):
     token: str = Field(min_length=1)
     name: str = Field(min_length=1, max_length=255)
     password: str = Field(min_length=8, max_length=128)
+
+
+_ProfileListItem = Annotated[str, Field(max_length=300)]
+
+
+class CompanyProfileUpdate(BaseModel):
+    """Substituição completa do Perfil (PUT): campo omitido fica vazio."""
+
+    public_name: str | None = Field(default=None, max_length=120)
+    segment: str | None = Field(default=None, max_length=120)
+    short_description: str | None = Field(default=None, max_length=800)
+    main_offers: list[_ProfileListItem] = Field(default_factory=list, max_length=20)
+    differentiators: list[_ProfileListItem] = Field(default_factory=list, max_length=20)
+    not_served: list[_ProfileListItem] = Field(default_factory=list, max_length=30)
+    address: str | None = Field(default=None, max_length=600)
+    reference_point: str | None = Field(default=None, max_length=200)
+    service_hours: str | None = Field(default=None, max_length=600)
+    holidays: str | None = Field(default=None, max_length=600)
+    payment_methods: list[_ProfileListItem] = Field(default_factory=list, max_length=20)
+    parking_or_access: str | None = Field(default=None, max_length=800)
+    official_contacts: list[_ProfileListItem] = Field(default_factory=list, max_length=20)
+
+
+class CompanyProfileOut(BaseModel):
+    """Perfil da Empresa com a completude calculada (0 a 100)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    company_id: uuid.UUID
+    public_name: str | None
+    segment: str | None
+    short_description: str | None
+    main_offers: list[str]
+    differentiators: list[str]
+    not_served: list[str]
+    address: str | None
+    reference_point: str | None
+    service_hours: str | None
+    holidays: str | None
+    payment_methods: list[str]
+    parking_or_access: str | None
+    official_contacts: list[str]
+    content_version: int
+    completion: int
+    updated_at: datetime

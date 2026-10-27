@@ -23,9 +23,13 @@ from app.api.deps import (
     DbSession,
     EmailSenderDep,
 )
+from app.companies import profile as company_profile
 from app.companies import service
+from app.companies.models import CompanyProfile
 from app.companies.schemas import (
     CompanyOut,
+    CompanyProfileOut,
+    CompanyProfileUpdate,
     CompanyUpdate,
     InvitationCreate,
     InvitationOut,
@@ -51,6 +55,35 @@ def update_my_company(
     """Edita a empresa (Owner). No MVP, apenas o nome."""
     updated = service.update_company(db, company, data)
     return CompanyOut.model_validate(updated)
+
+
+@router.get("/me/profile", response_model=CompanyProfileOut)
+def get_my_company_profile(
+    db: DbSession, company: CurrentCompany, _user: CurrentUser
+) -> CompanyProfileOut:
+    """Perfil da Empresa (cria vazio na primeira leitura) com completude."""
+    return _profile_out(company_profile.get_or_create_profile(db, company))
+
+
+@router.put("/me/profile", response_model=CompanyProfileOut)
+def replace_my_company_profile(
+    data: CompanyProfileUpdate,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> CompanyProfileOut:
+    """Substitui o Perfil da Empresa (Owner); repetir o mesmo conteúdo é no-op."""
+    return _profile_out(company_profile.update_profile(db, company, data))
+
+
+def _profile_out(profile: CompanyProfile) -> CompanyProfileOut:
+    values = {
+        field: getattr(profile, field)
+        for field in CompanyProfileOut.model_fields
+        if field != "completion"
+    }
+    values["completion"] = company_profile.profile_completion(profile)
+    return CompanyProfileOut.model_validate(values)
 
 
 @router.get("/users", response_model=list[UserOut])
