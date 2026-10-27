@@ -27,8 +27,9 @@ describe("API operacional do outbox", () => {
 
     await outboxApi.listDeliveries("dead_letter");
 
+    // Paginação padrão do cliente desde 3e42d5d: 20 itens a partir do início.
     expect(fetchMock.mock.calls[0][0]).toMatch(
-      /\/conversations\/outbox\/deliveries\?limit=200&job_status=dead_letter$/,
+      /\/conversations\/outbox\/deliveries\?limit=20&offset=0&job_status=dead_letter$/,
     );
   });
 
