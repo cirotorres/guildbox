@@ -136,7 +136,7 @@ def build_agent_messages(
     ]
     catalog_block = ""
     if catalog_items:
-        payload = [_catalog_item_payload(item) for item in catalog_items]
+        payload = [catalog_item_payload(item) for item in catalog_items]
         catalog_block = f"{_CATALOG_HEADER}{json.dumps(payload, ensure_ascii=False)}"
     user = (
         f"{_EVIDENCE_HEADER}{json.dumps(data, ensure_ascii=False)}"
@@ -149,7 +149,7 @@ def build_agent_messages(
     )
 
 
-def _catalog_item_payload(item: Any) -> dict[str, Any]:
+def catalog_item_payload(item: Any) -> dict[str, Any]:
     """Campos de `CatalogLookupItem` sem ids internos; preço como decimal em texto."""
     return {
         "kind": item.kind,
