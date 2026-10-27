@@ -8,7 +8,7 @@ from unicodedata import normalize
 
 from sqlalchemy.orm import Session
 
-from app.agent_runtime import AgentTurnKind, run_agent_turn
+from app.agent_runtime import AgentTurnKind, replies, run_agent_turn
 from app.agents import repository as agent_repository
 from app.agents.availability import is_available
 from app.agents.models import Agent, AgentStatus, OutsideHoursBehavior
@@ -303,7 +303,7 @@ def _process_claimed_message(
                 direction=MessageDirection.OUTBOUND,
                 sender_type=MessageSenderType.AGENT,
                 in_reply_to_message_id=inbound_message.id,
-                content="Certo, vou chamar um atendente humano para continuar com você.",
+                content=replies.HUMAN_HANDOFF_MESSAGE,
                 delivery_status=MessageDeliveryStatus.PENDING,
                 needs_human=True,
                 warning_codes=["human_offer_accepted"],
@@ -324,10 +324,7 @@ def _process_claimed_message(
                 direction=MessageDirection.OUTBOUND,
                 sender_type=MessageSenderType.AGENT,
                 in_reply_to_message_id=inbound_message.id,
-                content=(
-                    "Tudo bem, não vou chamar um atendente humano agora. "
-                    "Se precisar de algo, continuo por aqui."
-                ),
+                content=replies.HUMAN_OFFER_DECLINED_MESSAGE,
                 delivery_status=MessageDeliveryStatus.PENDING,
                 needs_human=False,
                 warning_codes=["human_offer_declined"],

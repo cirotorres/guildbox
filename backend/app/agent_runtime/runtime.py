@@ -2,6 +2,7 @@
 
 from sqlalchemy.orm import Session
 
+from app.agent_runtime import replies
 from app.agent_runtime.capabilities import (
     AgentCapabilityKind,
     AgentTurnContext,
@@ -50,7 +51,7 @@ def run_agent_turn(
     if context.intent == AgentIntent.HUMAN_REQUEST:
         return AgentTurnResult(
             kind=AgentTurnKind.WAITING_HUMAN,
-            answer="Certo, vou chamar um atendente humano para continuar com você.",
+            answer=replies.HUMAN_HANDOFF_MESSAGE,
             needs_human=True,
             capability=AgentCapabilityKind.AI,
             warnings=["human_requested"],
@@ -62,10 +63,7 @@ def run_agent_turn(
     if context.intent == AgentIntent.CLARIFICATION_REQUIRED:
         return AgentTurnResult(
             kind=AgentTurnKind.AI_RESPONSE,
-            answer=(
-                "Só para eu não entender errado: você quer fazer uma ação, "
-                "como agendar ou falar com um atendente, ou quer tirar uma dúvida?"
-            ),
+            answer=replies.CLARIFICATION_MESSAGE,
             needs_human=False,
             capability=AgentCapabilityKind.AI,
             warnings=["intent_clarification_required"],
