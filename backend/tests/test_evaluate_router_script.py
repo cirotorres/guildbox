@@ -64,3 +64,50 @@ def test_script_counts_fallback_and_errors_and_filters(capsys) -> None:
     single = json.loads(capsys.readouterr().out)
     assert single["total"] == 1
     assert module.main(["--provider", "fake", "--json", "--check"]) == 0
+
+
+def test_tools_mode_scores_tool_choice_with_fake_provider(capsys) -> None:
+    module = _module()
+
+    assert module.main(["--provider", "fake", "--mode", "tools", "--json", "--check"]) == 0
+    report = json.loads(capsys.readouterr().out)
+
+    assert report["mode"] == "tools"
+    assert report["total"] == 87
+    assert report["accuracy"] == 1.0
+    assert report["fallback_rate"] == 0.0
+
+
+def test_tools_mode_mapping_and_unsupported_counts_as_fallback() -> None:
+    from app.ai.provider import AIProviderToolsUnsupportedError, ToolCall
+
+    module = _module()
+    cases = {case["id"]: case for case in module.load_cases()}
+
+    assert module.tools_decision([ToolCall("lookup_catalog", {"sort": "price_asc"})]) == {
+        "route": "catalog", "catalog_query": {"sort": "price_asc"}
+    }
+    assert module.tools_decision([ToolCall("open_scheduling", {"operation": "cancel"})]) == {
+        "route": "scheduling", "scheduling_signal": {"operation": "cancel"}
+    }
+    assert module.tools_decision([ToolCall("reply_human_offer", {"reply": "accept"})]) == {
+        "route": "human_offer_reply", "human_offer_reply": "accept"
+    }
+    assert module.tools_decision([]) == {"route": "direct"}
+    assert module.tools_matches(cases["social_001"]["expected"], {"route": "direct"})
+    assert module.tools_matches(cases["ambiguous_001"]["expected"], {"route": "direct"})
+    assert module.tools_matches(cases["business_001"]["expected"], {"route": "answer"})
+    assert module.tools_matches(
+        cases["appointment_info_001"]["expected"], {"route": "answer"}
+    )
+    assert not module.tools_matches(cases["human_001"]["expected"], {"route": "direct"})
+
+    class NoTools:
+        def chat(self, messages, *, response_format=None, tools=None):
+            raise AIProviderToolsUnsupportedError("sem tools")
+
+    report = module.evaluate_tools(
+        [cases["human_001"]], provider=NoTools(), provider_name="fake", model="x"
+    )
+    assert report["fallback_rate"] == 1.0
+    assert report["failures"][0]["error_code"] == "tools_unsupported"
