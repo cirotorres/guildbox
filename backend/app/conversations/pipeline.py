@@ -4,11 +4,10 @@ import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
-from unicodedata import normalize
 
 from sqlalchemy.orm import Session
 
-from app.agent_runtime import AgentTurnKind, replies, run_agent_turn
+from app.agent_runtime import AgentTurnKind, human_offer, replies, run_agent_turn
 from app.agents import repository as agent_repository
 from app.agents.availability import is_available
 from app.agents.models import Agent, AgentStatus, OutsideHoursBehavior
@@ -294,7 +293,10 @@ def _process_claimed_message(
             conversation=conversation,
             inbound_message=inbound_message,
         )
-    if service.has_pending_human_offer(db, company, conversation):
+    # Com AGENT_ROUTER=llm o planner decide a resposta à oferta (spec 0008).
+    if get_settings().agent_router == "deterministic" and service.has_pending_human_offer(
+        db, company, conversation
+    ):
         if _confirms_human_offer(inbound_message.content):
             outbound = service.append_message(
                 db,
@@ -394,44 +396,11 @@ def _processing_action_from_agent_turn(kind: AgentTurnKind) -> ProcessingAction:
 
 
 def _confirms_human_offer(message: str) -> bool:
-    return _clean_short_reply(message) in {
-        "sim",
-        "pode",
-        "pode sim",
-        "por favor",
-        "chame",
-        "chama",
-        "chamar",
-        "pode chamar",
-        "pode chamar sim",
-        "quero",
-        "quero sim",
-        "quero atendimento humano",
-        "quero falar com atendente",
-    }
+    return human_offer.confirms_human_offer(message)
 
 
 def _declines_human_offer(message: str) -> bool:
-    return _clean_short_reply(message) in {
-        "nao",
-        "nao precisa",
-        "nao precisa nao",
-        "nao quero",
-        "nao chame",
-        "nao chamar",
-        "sem necessidade",
-        "deixa",
-        "deixa pra la",
-        "obrigado nao",
-        "obrigada nao",
-    }
-
-
-def _clean_short_reply(message: str) -> str:
-    folded = normalize("NFKD", message.casefold()).encode("ascii", "ignore").decode()
-    return " ".join(
-        "".join(character if character.isalnum() else " " for character in folded).split()
-    )
+    return human_offer.declines_human_offer(message)
 
 
 def _outside_hours_result(

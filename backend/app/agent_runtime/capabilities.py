@@ -7,7 +7,7 @@ persistir outbound; retornam apenas um resultado lógico para o runtime.
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,9 @@ from app.agent_runtime.intents import AgentIntent
 from app.agents.models import Agent
 from app.companies.models import Company
 from app.conversations.models import Conversation, Customer, Message
+
+if TYPE_CHECKING:
+    from app.agent_runtime.planner import PlannerDecision
 
 
 class AgentCapabilityKind(StrEnum):
@@ -45,6 +48,8 @@ class AgentTurnContext:
     agent: Agent
     history: list[dict[str, str]]
     intent: AgentIntent
+    # Decisão do planner quando AGENT_ROUTER=llm (spec 0008); None no determinístico.
+    planner: "PlannerDecision | None" = None
 
 
 @dataclass(frozen=True)
