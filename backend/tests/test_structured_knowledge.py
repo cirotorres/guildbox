@@ -460,7 +460,7 @@ def test_index_skips_empty_profile_sections(client: TestClient, monkeypatch) -> 
     assert _index(client, token, primary["id"])["indexed"] == 1
 
 
-def test_structured_search_returns_policies_in_rules_not_evidence(
+def test_structured_search_returns_policies_as_evidence(
     client: TestClient, db_session, monkeypatch
 ) -> None:
     from app.ai import retrieval
@@ -478,8 +478,10 @@ def test_structured_search_returns_policies_in_rules_not_evidence(
         db_session, _company(db_session), agent["id"], "Posso cancelar?", limit=5
     )
 
-    assert [(rule.kind.value, rule.title) for rule in result.rules] == [("policy", "Cancelamento")]
-    assert all(source.kind.value != "policy" for source in result.evidence)
+    # Spec 0005 §3: políticas são dados do turno, não um bloco de regras.
+    policies = [source for source in result.evidence if source.kind.value == "policy"]
+    assert [source.title for source in policies] == ["Cancelamento"]
+    assert not hasattr(result, "rules")
 
 
 def test_profile_sources_reach_agent_not_linked_to_primary_base(
@@ -519,13 +521,12 @@ def test_profile_sources_are_found_lexically_before_reindex(
     lexical = retrieval.search_structured_knowledge(
         db_session, _company(db_session), agent["id"], "Qual o endereço?", limit=5
     )
-    institutional = retrieval.search_structured_knowledge(
-        db_session, _company(db_session), agent["id"], "Me fale sobre a empresa", limit=5
-    )
 
     assert lexical.evidence[0].kind.value == "company_profile"
     assert "Endereço: Rua das Acácias, 128" in lexical.evidence[0].excerpt
-    assert institutional.evidence[0].title == "Perfil da empresa: identidade"
+    # "Me fale sobre a empresa" deixou de depender do reforço institucional:
+    # a Ficha vai no system (spec 0005 §4.5), coberto em test_ai_playground.py
+    # por test_no_evidence_with_profile_calls_model_with_ficha.
 
 
 def test_structured_search_hides_excluded_profile_fields(

@@ -342,3 +342,97 @@ def test_structured_knowledge_semantic_index_expands_faq_retrieval(
 
     assert result.evidence
     assert result.evidence[0].title == "Como funciona o acesso ao local?"
+
+
+# --- Busca unificada (spec 0005 §3) -----------------------------------------
+
+
+class _FailingEmbeddingProvider:
+    def embed(self, _inputs):
+        raise RuntimeError("embedding fora do ar")
+
+
+def _agent_and_company(db_session, agent_id: str):
+    from app.agents.models import Agent
+
+    agent = db_session.get(Agent, uuid.UUID(agent_id))
+    user = db_session.scalar(select(User).where(User.company_id == agent.company_id))
+    return agent, user.company
+
+
+def test_search_knowledge_merges_documents_even_with_weak_faq(
+    client: TestClient, db_session
+) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base, agent_data = _base_and_agent(client, token)
+    document = _ready_document(client, token, base["id"])
+    _index_document(client, token, document["id"])
+    assert client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/faqs",
+        json={"question": "Qual o prazo da caneca?", "answer": "Cinco dias úteis."},
+        headers=_auth(token),
+    ).status_code == 201
+    agent, company = _agent_and_company(db_session, agent_data["id"])
+
+    result = retrieval.search_knowledge(
+        db_session, company, agent, "quero uma caneca personalizada", limit=10
+    )
+
+    kinds = [source.kind.value for source in result.sources]
+    assert "faq" in kinds
+    assert "document" in kinds
+    assert result.warnings == []
+
+
+def test_policy_wins_tie_against_faq(client: TestClient, db_session) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base, agent_data = _base_and_agent(client, token)
+    assert client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/faqs",
+        json={"question": "Troca", "answer": "Troca em 7 dias."},
+        headers=_auth(token),
+    ).status_code == 201
+    assert client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/policies",
+        json={"title": "Troca", "content": "Troca em 7 dias.", "priority": 10},
+        headers=_auth(token),
+    ).status_code == 201
+    agent, company = _agent_and_company(db_session, agent_data["id"])
+
+    result = retrieval.search_knowledge(db_session, company, agent, "troca", limit=10)
+
+    assert [source.kind.value for source in result.sources[:2]] == ["policy", "faq"]
+    assert result.sources[0].score == result.sources[1].score
+
+
+def test_embedding_failure_degrades_to_lexical_with_warning(
+    client: TestClient, db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base, agent_data = _base_and_agent(client, token)
+    assert client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/faqs",
+        json={"question": "Tem estacionamento?", "answer": "Sim, na rua."},
+        headers=_auth(token),
+    ).status_code == 201
+    agent, company = _agent_and_company(db_session, agent_data["id"])
+    monkeypatch.setattr(retrieval, "get_embedding_provider", _FailingEmbeddingProvider)
+
+    result = retrieval.search_knowledge(
+        db_session, company, agent, "Vocês têm estacionamento?", limit=10
+    )
+
+    assert result.warnings == ["retrieval_degraded"]
+    assert [source.title for source in result.sources] == ["Tem estacionamento?"]
+
+
+def test_embedding_failure_without_lexical_raises(
+    client: TestClient, db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    _base, agent_data = _base_and_agent(client, token)
+    agent, company = _agent_and_company(db_session, agent_data["id"])
+    monkeypatch.setattr(retrieval, "get_embedding_provider", _FailingEmbeddingProvider)
+
+    with pytest.raises(retrieval.RetrievalUnavailableError):
+        retrieval.search_knowledge(db_session, company, agent, "Aceitam cripto?", limit=10)

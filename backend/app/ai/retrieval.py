@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents import repository as agent_repository
+from app.agents.models import Agent
 from app.ai.provider import EmbeddingProvider, build_embedding_provider
 from app.ai.schemas import (
     KnowledgeSearchResult,
@@ -53,8 +54,30 @@ class RetrievalUnavailableError(DomainError):
 
 @dataclass(frozen=True)
 class StructuredKnowledge:
-    rules: list[PlaygroundSource]
     evidence: list[PlaygroundSource]
+
+
+@dataclass(frozen=True)
+class KnowledgeEvidence:
+    """Fontes do turno já mescladas e os avisos da busca (ex.: `retrieval_degraded`)."""
+
+    sources: list[PlaygroundSource]
+    warnings: list[str]
+
+
+class _EmbeddingUnavailable(Exception):
+    pass
+
+
+# Desempate em score igual (spec 0005 §3): política > FAQ > catálogo > Perfil > documento.
+_KIND_PRIORITY = {
+    PlaygroundSourceKind.POLICY: 0,
+    PlaygroundSourceKind.FAQ: 1,
+    PlaygroundSourceKind.SERVICE: 2,
+    PlaygroundSourceKind.PRODUCT: 2,
+    PlaygroundSourceKind.COMPANY_PROFILE: 3,
+    PlaygroundSourceKind.DOCUMENT: 4,
+}
 
 
 _STOP_WORDS = {
@@ -65,27 +88,6 @@ _STOP_WORDS = {
     "tem", "um", "uma", "vcs", "voce", "voces", "vou",
 }
 
-_INSTITUTIONAL_QUERY_TERMS = {
-    "empresa",
-    "negocio",
-    "barbearia",
-    "loja",
-    "sobre",
-    "somos",
-    "voces",
-}
-_INSTITUTIONAL_QUESTION_TERMS = {
-    "quem",
-    "oferece",
-    "oferecem",
-    "faz",
-    "fazem",
-    "trabalha",
-    "trabalham",
-    "servicos",
-    "sobre",
-    "empresa",
-}
 _PRICE_QUERY_TERMS = {
     "custa",
     "custam",
@@ -146,27 +148,6 @@ def _relevance(query_tokens: set[str], *fields: str | None) -> float:
     return min(1.0, len(overlap) / len(query_tokens) + 0.25)
 
 
-def _looks_institutional_query(query: str, query_tokens: set[str]) -> bool:
-    folded = normalize("NFKD", query.casefold()).encode("ascii", "ignore").decode()
-    if any(
-        phrase in folded
-        for phrase in (
-            "quem sao voces",
-            "quem e a empresa",
-            "quem e essa empresa",
-            "fale sobre",
-            "me fale sobre",
-            "sobre a empresa",
-            "a respeito da empresa",
-            "o que voces fazem",
-            "com o que voces trabalham",
-            "trabalham com o que",
-        )
-    ):
-        return True
-    return bool(query_tokens & _INSTITUTIONAL_QUERY_TERMS)
-
-
 def looks_like_price_query(query: str) -> bool:
     """Indica pergunta comercial sobre preço sem decidir a resposta final."""
     return bool(_tokens(query) & _PRICE_QUERY_TERMS)
@@ -175,15 +156,6 @@ def looks_like_price_query(query: str) -> bool:
 def looks_like_scheduling_info_query(query: str) -> bool:
     """Indica pergunta informativa sobre agenda/ordem de chegada."""
     return bool(_tokens(query) & _SCHEDULING_INFO_QUERY_TERMS)
-
-
-def _institutional_boost(query: str, query_tokens: set[str], question: str) -> float:
-    if not _looks_institutional_query(query, query_tokens):
-        return 0.0
-    question_tokens = _tokens(question)
-    if question_tokens & _INSTITUTIONAL_QUESTION_TERMS:
-        return 0.45
-    return 0.0
 
 
 def _scheduling_faq_boost(query_tokens: set[str], question: str) -> float:
@@ -195,15 +167,6 @@ def _scheduling_faq_boost(query_tokens: set[str], question: str) -> float:
     return 0.0
 
 
-def _institutional_scheduling_penalty(query_tokens: set[str], question: str) -> float:
-    if not query_tokens & _SCHEDULING_INFO_QUERY_TERMS:
-        return 0.0
-    question_tokens = _tokens(question)
-    if question_tokens & _INSTITUTIONAL_QUESTION_TERMS:
-        return 0.22
-    return 0.0
-
-
 def _price_catalog_boost(query_tokens: set[str], item: CatalogItem) -> float:
     if not query_tokens & _PRICE_QUERY_TERMS:
         return 0.0
@@ -211,15 +174,6 @@ def _price_catalog_boost(query_tokens: set[str], item: CatalogItem) -> float:
         return 0.12
     if str(item.price_mode) == "on_request":
         return 0.04
-    return 0.0
-
-
-def _institutional_price_penalty(query_tokens: set[str], question: str) -> float:
-    if not query_tokens & _PRICE_QUERY_TERMS:
-        return 0.0
-    question_tokens = _tokens(question)
-    if question_tokens & _INSTITUTIONAL_QUESTION_TERMS:
-        return 0.18
     return 0.0
 
 
@@ -247,22 +201,26 @@ def _structured_source_kind(kind: StructuredSourceKind | str) -> PlaygroundSourc
         return None
 
 
+def _query_embedding(query: str) -> list[float]:
+    """Vetor da consulta; qualquer falha do provedor vira `_EmbeddingUnavailable`."""
+    try:
+        vector = get_embedding_provider().embed(query)[0]
+    except Exception as exc:
+        raise _EmbeddingUnavailable from exc
+    if len(vector) != get_settings().embedding_dimensions:
+        raise _EmbeddingUnavailable
+    return vector
+
+
 def _search_structured_embeddings(
     db: Session,
     company: Company,
     agent_id: uuid.UUID,
-    query: str,
+    query_embedding: list[float],
     *,
     limit: int,
 ) -> list[PlaygroundSource]:
     settings = get_settings()
-    try:
-        query_embedding = get_embedding_provider().embed(query)[0]
-    except Exception:
-        return []
-    if len(query_embedding) != settings.embedding_dimensions:
-        return []
-
     distance = StructuredKnowledgeEmbedding.embedding.cosine_distance(
         query_embedding
     ).label("distance")
@@ -307,9 +265,7 @@ def _search_structured_embeddings(
         if score < settings.ai_retrieval_min_score:
             continue
         source_kind = _structured_source_kind(item.kind)
-        # Até a 0005, políticas chegam ao prompt pelo bloco `rules`; repeti-las
-        # como evidência duplicaria o conteúdo.
-        if source_kind is None or source_kind == PlaygroundSourceKind.POLICY:
+        if source_kind is None:
             continue
         source_id = item.knowledge_id
         if source_kind == PlaygroundSourceKind.COMPANY_PROFILE:
@@ -343,6 +299,51 @@ def _merge_structured_sources(
     return list(by_key.values())
 
 
+def search_knowledge(
+    db: Session,
+    company: Company,
+    agent: Agent,
+    query: str,
+    *,
+    limit: int,
+) -> KnowledgeEvidence:
+    """Busca única do turno: estruturado (semântico + lexical) e documentos.
+
+    Falha do embedding degrada para a busca lexical com `retrieval_degraded`;
+    sem nenhum resultado lexical nessa situação, a busca é indisponível.
+    """
+    if agent.company_id != company.id:
+        raise NotFoundError("Funcionário Virtual não encontrado.")
+    settings = get_settings()
+    warnings: list[str] = []
+    try:
+        query_embedding: list[float] | None = _query_embedding(query)
+    except _EmbeddingUnavailable:
+        query_embedding = None
+        warnings.append("retrieval_degraded")
+
+    sources = _structured_candidates(db, company, agent, query, query_embedding)
+    if query_embedding is not None:
+        sources.extend(
+            _document_sources(
+                db,
+                company,
+                agent,
+                query_embedding,
+                limit=settings.ai_retrieval_top_k,
+                min_score=settings.ai_retrieval_min_score,
+            )
+        )
+    elif not sources:
+        raise RetrievalUnavailableError("Não foi possível gerar o embedding da consulta.")
+    sources.sort(key=_ranking_key)
+    return KnowledgeEvidence(sources=sources[:limit], warnings=warnings)
+
+
+def _ranking_key(item: PlaygroundSource) -> tuple[float, int, str]:
+    return (-(item.score or 0), _KIND_PRIORITY[item.kind], item.title.casefold())
+
+
 def search_structured_knowledge(
     db: Session,
     company: Company,
@@ -351,11 +352,27 @@ def search_structured_knowledge(
     *,
     limit: int,
 ) -> StructuredKnowledge:
-    """Carrega políticas sempre e ranqueia FAQ/catálogo por semântica + lexical."""
+    """Só a parte estruturada, para diagnóstico; o turno usa `search_knowledge`."""
     agent = agent_repository.get_for_company(db, company.id, agent_id)
     if agent is None:
         raise NotFoundError("Funcionário Virtual não encontrado.")
+    try:
+        query_embedding: list[float] | None = _query_embedding(query)
+    except _EmbeddingUnavailable:
+        query_embedding = None
+    candidates = _structured_candidates(db, company, agent, query, query_embedding)
+    candidates.sort(key=_ranking_key)
+    return StructuredKnowledge(evidence=candidates[:limit])
 
+
+def _structured_candidates(
+    db: Session,
+    company: Company,
+    agent: Agent,
+    query: str,
+    query_embedding: list[float] | None,
+) -> list[PlaygroundSource]:
+    """Políticas, FAQ, catálogo e Perfil com score > 0, sem corte."""
     base_join = (
         (agent_knowledge_bases.c.knowledge_base_id == KnowledgeBase.id)
         & (agent_knowledge_bases.c.company_id == company.id)
@@ -367,38 +384,38 @@ def search_structured_knowledge(
         KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
         agent_knowledge_bases.c.agent_id == agent.id,
     )
-
-    # Transição até a 0005: políticas ativas preenchem o bloco `rules`
-    # ("REGRAS CONFIÁVEIS DA EMPRESA") e não entram em `evidence`.
+    semantic_candidates = (
+        _search_structured_embeddings(
+            db,
+            company,
+            agent.id,
+            query_embedding,
+            limit=get_settings().ai_structured_max_items,
+        )
+        if query_embedding is not None
+        else []
+    )
+    candidates: list[PlaygroundSource] = []
+    query_tokens = _tokens(query)
     policy_rows = db.execute(
         select(KnowledgeBase, Knowledge, CustomerPolicy)
         .join(agent_knowledge_bases, base_join)
         .join(Knowledge, Knowledge.knowledge_base_id == KnowledgeBase.id)
         .join(CustomerPolicy, CustomerPolicy.knowledge_id == Knowledge.id)
         .where(*common, Knowledge.kind == KnowledgeKind.POLICY)
-        .order_by(CustomerPolicy.priority, CustomerPolicy.title)
     ).all()
-    rules = [
-        PlaygroundSource(
-            kind=PlaygroundSourceKind.POLICY,
-            source_id=knowledge.id,
-            knowledge_base_id=base.id,
-            knowledge_base_name=base.name,
-            title=policy.title,
-            excerpt=policy.content,
-        )
-        for base, knowledge, policy in policy_rows
-    ]
-
-    semantic_candidates = _search_structured_embeddings(
-        db,
-        company,
-        agent.id,
-        query,
-        limit=max(limit, get_settings().ai_structured_max_items),
-    )
-    candidates: list[PlaygroundSource] = []
-    query_tokens = _tokens(query)
+    for base, knowledge, policy in policy_rows:
+        score = _relevance(query_tokens, policy.title, policy.content)
+        if score:
+            candidates.append(PlaygroundSource(
+                kind=PlaygroundSourceKind.POLICY,
+                source_id=knowledge.id,
+                knowledge_base_id=base.id,
+                knowledge_base_name=base.name,
+                title=policy.title,
+                excerpt=policy.content,
+                score=score,
+            ))
     faq_rows = db.execute(
         select(KnowledgeBase, Knowledge, FrequentlyAskedQuestion)
         .join(agent_knowledge_bases, base_join)
@@ -408,16 +425,7 @@ def search_structured_knowledge(
     ).all()
     for base, knowledge, faq in faq_rows:
         score = _relevance(query_tokens, faq.question, faq.answer)
-        score = min(
-            1.0,
-            score + _institutional_boost(query, query_tokens, faq.question),
-        )
-        score = max(0.0, score - _institutional_price_penalty(query_tokens, faq.question))
         score = min(1.0, score + _scheduling_faq_boost(query_tokens, faq.question))
-        score = max(
-            0.0,
-            score - _institutional_scheduling_penalty(query_tokens, faq.question),
-        )
         if score:
             candidates.append(PlaygroundSource(
                 kind=PlaygroundSourceKind.FAQ,
@@ -466,30 +474,18 @@ def search_structured_knowledge(
                     score=score,
                 ))
 
-    live_profile = _live_profile_sources(db, company, agent, query, query_tokens)
+    live_profile = _live_profile_sources(db, company, agent, query_tokens)
     semantic_candidates = [
         _with_live_profile_text(source, live_profile)
         for source in semantic_candidates
         if source.kind != PlaygroundSourceKind.COMPANY_PROFILE or source.source_id in live_profile
     ]
     candidates.extend(source for source in live_profile.values() if source.score)
-    candidates = _merge_structured_sources(semantic_candidates, candidates)
-    candidates.sort(
-        key=lambda item: (
-            -(item.score or 0),
-            item.kind not in {PlaygroundSourceKind.SERVICE, PlaygroundSourceKind.PRODUCT},
-            item.title.casefold(),
-        )
-    )
-    return StructuredKnowledge(rules=rules, evidence=candidates[:limit])
-
-
-# Mesma pergunta da antiga FAQ sintética de identidade, para o mesmo reforço.
-_PROFILE_IDENTITY_TOPIC = "Quem é a empresa e o que ela oferece?"
+    return _merge_structured_sources(semantic_candidates, candidates)
 
 
 def _live_profile_sources(
-    db: Session, company: Company, agent, query: str, query_tokens: set[str]
+    db: Session, company: Company, agent: Agent, query_tokens: set[str]
 ) -> dict[uuid.UUID, PlaygroundSource]:
     """Seções atuais do Perfil, já sem os campos excluídos pelo Agent.
 
@@ -510,9 +506,6 @@ def _live_profile_sources(
     excluded = list(agent.profile_excluded_fields or [])
     for key, title, text in render_profile_sections(profile, excluded):
         score = _relevance(query_tokens, title, text)
-        if key == "identidade":
-            boost = _institutional_boost(query, query_tokens, _PROFILE_IDENTITY_TOPIC)
-            score = min(1.0, score + boost)
         source_id = profile_source_id(company.id, key)
         sources[source_id] = PlaygroundSource(
             kind=PlaygroundSourceKind.COMPANY_PROFILE,
@@ -551,28 +544,73 @@ def search_documents(
     agent = agent_repository.get_for_company(db, company.id, agent_id)
     if agent is None:
         raise NotFoundError("Funcionário Virtual não encontrado.")
-
-    associated_base = db.scalar(
-        select(agent_knowledge_bases.c.knowledge_base_id)
-        .where(
-            agent_knowledge_bases.c.company_id == company.id,
-            agent_knowledge_bases.c.agent_id == agent.id,
-        )
-        .limit(1)
-    )
-    if associated_base is None:
+    if not _has_associated_base(db, company, agent):
         return []
-
-    settings = get_settings()
     try:
-        query_embedding = get_embedding_provider().embed(query)[0]
-    except Exception as exc:
+        query_embedding = _query_embedding(query)
+    except _EmbeddingUnavailable as exc:
         raise RetrievalUnavailableError(
             "Não foi possível gerar o embedding da consulta."
         ) from exc
-    if len(query_embedding) != settings.embedding_dimensions:
-        raise RetrievalUnavailableError("O embedding da consulta possui dimensão inválida.")
+    return _search_document_chunks(
+        db, company, agent, query_embedding, limit=limit, min_score=min_score
+    )
 
+
+def _has_associated_base(db: Session, company: Company, agent: Agent) -> bool:
+    return (
+        db.scalar(
+            select(agent_knowledge_bases.c.knowledge_base_id)
+            .where(
+                agent_knowledge_bases.c.company_id == company.id,
+                agent_knowledge_bases.c.agent_id == agent.id,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def _document_sources(
+    db: Session,
+    company: Company,
+    agent: Agent,
+    query_embedding: list[float],
+    *,
+    limit: int,
+    min_score: float,
+) -> list[PlaygroundSource]:
+    results = _search_document_chunks(
+        db, company, agent, query_embedding, limit=limit, min_score=min_score
+    )
+    if not results:
+        return []
+    base_names = {
+        base.id: base.name
+        for base in db.scalars(
+            select(KnowledgeBase).where(
+                KnowledgeBase.company_id == company.id,
+                KnowledgeBase.id.in_({result.knowledge_base_id for result in results}),
+            )
+        )
+    }
+    return [
+        document_result_to_source(
+            result, base_names.get(result.knowledge_base_id, "Base associada")
+        )
+        for result in results
+    ]
+
+
+def _search_document_chunks(
+    db: Session,
+    company: Company,
+    agent: Agent,
+    query_embedding: list[float],
+    *,
+    limit: int,
+    min_score: float | None,
+) -> list[KnowledgeSearchResult]:
     distance = DocumentChunk.embedding.cosine_distance(query_embedding).label(
         "distance"
     )

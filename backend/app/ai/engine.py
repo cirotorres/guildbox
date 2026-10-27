@@ -16,10 +16,9 @@ from app.ai.schemas import (
     PlaygroundSource,
     PlaygroundSourceKind,
 )
-from app.companies.models import Company
+from app.companies.models import Company, CompanyProfile
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
-from app.knowledge import repository as knowledge_repository
 from app.scheduling import policy as scheduling_policy
 
 
@@ -90,72 +89,44 @@ def run_for_agent(
         )
 
     settings = get_settings()
-    structured = retrieval.search_structured_knowledge(
-        db,
-        company,
-        agent.id,
-        message,
-        limit=settings.ai_structured_max_items,
-    )
-    evidence = structured.evidence
+    profile = db.get(CompanyProfile, company.id)
+    try:
+        found = retrieval.search_knowledge(
+            db, company, agent, message, limit=settings.ai_structured_max_items
+        )
+    except retrieval.RetrievalUnavailableError:
+        return AIEngineResult(
+            answer=validator.SAFE_FALLBACK,
+            needs_human=True,
+            sources=[],
+            warnings=["retrieval_unavailable"],
+        )
+    evidence = found.sources
+    warnings = list(found.warnings)
 
-    if not evidence:
-        try:
-            document_results = retrieval.search_documents(
-                db,
-                company,
-                agent.id,
-                message,
-                limit=settings.ai_retrieval_top_k,
-                min_score=settings.ai_retrieval_min_score,
-            )
-        except retrieval.RetrievalUnavailableError:
-            return AIEngineResult(
-                answer=validator.SAFE_FALLBACK,
-                needs_human=True,
-                sources=structured.rules,
-                warnings=["retrieval_unavailable"],
-            )
-        base_names = {
-            base.id: base.name
-            for base in knowledge_repository.list_for_agent(db, company.id, agent.id)
-        }
-        evidence = [
-            retrieval.document_result_to_source(
-                result, base_names.get(result.knowledge_base_id, "Base associada")
-            )
-            for result in document_results
-        ]
-
-    if not evidence:
+    # Spec 0005 §4.4-5: o Perfil publicado conta como evidência institucional.
+    has_ficha = bool(context_builder.render_ficha(agent, profile))
+    if not evidence and not has_ficha:
         result = validator.validate_answer(
             "", has_evidence=False, max_characters=settings.ai_answer_max_characters
         )
         return AIEngineResult(
             answer=result.answer,
             needs_human=result.needs_human,
-            sources=structured.rules,
-            warnings=[result.warning] if result.warning else [],
+            sources=[],
+            warnings=[*warnings, result.warning] if result.warning else warnings,
         )
 
-    direct_faq_answer = _direct_faq_answer(message, evidence)
-    if direct_faq_answer is not None:
-        answer, source = direct_faq_answer
-        return AIEngineResult(
-            answer=answer,
-            needs_human=False,
-            sources=[source],
-            warnings=[],
-        )
-
-    built = context_builder.build_agent_context(
+    built = context_builder.build_agent_messages(
         agent,
+        profile,
         message,
-        structured.rules,
         evidence,
-        max_characters=settings.ai_context_max_characters,
-        history=history,
+        history,
+        budgets=context_builder.ContextBudgets.from_total(settings.ai_context_max_characters),
+        company_name=company.name,
     )
+    warnings.extend(built.warnings)
     usage_record = usage.start(
         db,
         company_id=company.id,
@@ -168,7 +139,7 @@ def run_for_agent(
     )
     started_ns = monotonic_ns()
     try:
-        completion = get_ai_provider().complete(built.prompt)
+        completion = get_ai_provider().chat(built.messages)
     except (AIProviderError, ValueError):
         usage.fail(
             db,
@@ -176,22 +147,8 @@ def run_for_agent(
             failure_code="provider_unavailable",
             measured_duration_ms=_elapsed_ms(started_ns),
         )
-        price_fallback = _catalog_price_fallback(message, evidence)
-        if price_fallback is not None:
-            answer, fallback_sources = price_fallback
-            return AIEngineResult(
-                answer=answer,
-                needs_human=False,
-                sources=[*structured.rules, *fallback_sources],
-                warnings=["provider_unavailable", "catalog_price_fallback"],
-                usage_record_id=usage_record.id,
-            )
-        return AIEngineResult(
-            answer=validator.SAFE_FALLBACK,
-            needs_human=True,
-            sources=built.sources,
-            warnings=["provider_unavailable"],
-            usage_record_id=usage_record.id,
+        return _provider_unavailable_result(
+            message, evidence, built.sources, warnings, usage_record.id
         )
 
     usage.succeed(
@@ -206,24 +163,49 @@ def run_for_agent(
         has_evidence=True,
         max_characters=settings.ai_answer_max_characters,
     )
-    if (
-        result.needs_human
-        or result.warning == validator.HUMAN_OFFER_WARNING
-    ) and direct_faq_answer is not None:
-        answer, source = direct_faq_answer
-        return AIEngineResult(
-            answer=answer,
-            needs_human=False,
-            sources=[source],
-            warnings=[],
-            usage_record_id=usage_record.id,
-        )
     return AIEngineResult(
         answer=result.answer,
         needs_human=result.needs_human,
         sources=built.sources,
-        warnings=[result.warning] if result.warning else [],
+        warnings=[*warnings, result.warning] if result.warning else warnings,
         usage_record_id=usage_record.id,
+    )
+
+
+def _provider_unavailable_result(
+    message: str,
+    evidence: list[PlaygroundSource],
+    sources: list[PlaygroundSource],
+    warnings: list[str],
+    usage_record_id: uuid.UUID,
+) -> AIEngineResult:
+    """Sem modelo: FAQ forte literal, depois preço do catálogo, depois humano."""
+    faq_fallback = _faq_literal_fallback(evidence)
+    if faq_fallback is not None:
+        answer, source = faq_fallback
+        return AIEngineResult(
+            answer=answer,
+            needs_human=False,
+            sources=[source],
+            warnings=[*warnings, "provider_unavailable", "faq_direct_fallback"],
+            usage_record_id=usage_record_id,
+        )
+    price_fallback = _catalog_price_fallback(message, evidence)
+    if price_fallback is not None:
+        answer, fallback_sources = price_fallback
+        return AIEngineResult(
+            answer=answer,
+            needs_human=False,
+            sources=fallback_sources,
+            warnings=[*warnings, "provider_unavailable", "catalog_price_fallback"],
+            usage_record_id=usage_record_id,
+        )
+    return AIEngineResult(
+        answer=validator.SAFE_FALLBACK,
+        needs_human=True,
+        sources=sources,
+        warnings=[*warnings, "provider_unavailable"],
+        usage_record_id=usage_record_id,
     )
 
 
@@ -231,23 +213,14 @@ def _elapsed_ms(started_ns: int) -> int:
     return max(0, (monotonic_ns() - started_ns) // 1_000_000)
 
 
-def _direct_faq_answer(
-    message: str,
+def _faq_literal_fallback(
     evidence: list[PlaygroundSource],
 ) -> tuple[str, PlaygroundSource] | None:
-    if retrieval.looks_like_price_query(message):
+    """Usado só após falha do provedor: a melhor fonte é uma FAQ forte."""
+    if not evidence:
         return None
-    source = next(
-        (
-            item
-            for index, item in enumerate(evidence)
-            if index == 0
-            and item.kind is PlaygroundSourceKind.FAQ
-            and (item.score or 0) >= 0.70
-        ),
-        None,
-    )
-    if source is None:
+    source = evidence[0]
+    if source.kind is not PlaygroundSourceKind.FAQ or (source.score or 0) < 0.70:
         return None
     marker = "Resposta:"
     if marker not in source.excerpt:

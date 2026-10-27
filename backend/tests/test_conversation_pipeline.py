@@ -46,9 +46,11 @@ from app.scheduling.models import Appointment, AppointmentDraft
 class FakeChatProvider:
     def __init__(self) -> None:
         self.prompts: list[str] = []
+        self.calls: list[list] = []
 
-    def complete(self, context: str) -> AICompletion:
-        self.prompts.append(context)
+    def chat(self, messages, *, response_format=None) -> AICompletion:
+        self.calls.append(list(messages))
+        self.prompts.append("\n\n".join(message.content for message in messages))
         return AICompletion(
             content="Atendemos de segunda a sexta, das 8h às 18h.",
             provider="fake",
@@ -285,8 +287,8 @@ def test_pipeline_persists_ai_response_and_uses_recent_history(
     provider = FakeChatProvider()
     monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: provider)
 
-    # O primeiro turno é respondido pela FAQ sem modelo; o segundo chega ao
-    # modelo e precisa receber o primeiro no histórico.
+    # Spec 0005: os dois turnos chegam ao modelo; o segundo recebe o
+    # primeiro como turnos reais user/assistant.
     first = process_inbound_message(
         db_session, company, _inbound(channel["id"], 1, FAQ_DIRECT_MESSAGE)
     )
@@ -303,22 +305,29 @@ def test_pipeline_persists_ai_response_and_uses_recent_history(
     assert first.outbound_message.delivery_status == "pending"
     assert first.outbound_message.in_reply_to_message_id == first.inbound_message.id
     assert first.inbound_message.automation_action == "ai_response_pending"
-    assert len(provider.prompts) == 1
-    assert FAQ_DIRECT_MESSAGE in provider.prompts[0]
-    assert "HISTÓRICO RECENTE NÃO CONFIÁVEL" in provider.prompts[0]
+    assert len(provider.calls) == 2
+    second_turn = provider.calls[1]
+    assert [message.role for message in second_turn] == [
+        "system", "user", "assistant", "user"
+    ]
+    assert second_turn[1].content == FAQ_DIRECT_MESSAGE
+    assert second_turn[2].content == "Atendemos de segunda a sexta, das 8h às 18h."
+    assert second_turn[3].content.endswith(_message_without_faq_match(1))
     messages = client.get(
         f"/api/v1/conversations/{first.conversation.id}/messages",
         headers=_auth(token),
     ).json()
     assert len(messages) == 4
     assert messages[-1]["ai_sources"][0]["kind"] == "faq"
-    usage_records = db_session.scalars(select(AIUsageRecord)).all()
-    assert len(usage_records) == 1
+    usage_records = db_session.scalars(
+        select(AIUsageRecord).order_by(AIUsageRecord.started_at)
+    ).all()
+    assert len(usage_records) == 2
     assert all(record.status == "succeeded" for record in usage_records)
     assert all(record.total_tokens == 30 for record in usage_records)
-    assert usage_records[0].conversation_id == second.conversation.id
-    assert usage_records[0].inbound_message_id == second.inbound_message.id
-    assert usage_records[0].outbound_message_id == second.outbound_message.id
+    assert usage_records[1].conversation_id == second.conversation.id
+    assert usage_records[1].inbound_message_id == second.inbound_message.id
+    assert usage_records[1].outbound_message_id == second.outbound_message.id
     delivery_jobs = db_session.scalars(
         select(ConversationJob).where(
             ConversationJob.job_type == ConversationJobType.DELIVER_OUTBOUND
