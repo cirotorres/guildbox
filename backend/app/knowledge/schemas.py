@@ -459,6 +459,10 @@ class KnowledgeStructuredIndexOut(BaseModel):
     skipped: int = 0
 
 
+class KnowledgeStructuredIndexQueuedOut(BaseModel):
+    status: Literal["queued"] = "queued"
+
+
 class KnowledgeOnboardingQuestionOptionOut(BaseModel):
     value: str
     label: str

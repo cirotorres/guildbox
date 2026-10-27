@@ -572,3 +572,55 @@ def test_profile_sources_are_isolated_by_company(client: TestClient, db_session)
     )
 
     assert all(source.kind.value != "company_profile" for source in result.evidence)
+
+
+# --- Endpoint de reindexação (spec 0007 §2, CA-8) ---------------------------
+
+
+def test_structured_index_endpoint_returns_202_when_auto_enabled(
+    client: TestClient, monkeypatch
+) -> None:
+    from app.core.config import get_settings
+    from app.workers import tasks
+
+    sent: list[str] = []
+    monkeypatch.setattr(get_settings(), "structured_index_auto_enabled", True)
+    monkeypatch.setattr(tasks.index_structured_knowledge_base, "send", sent.append)
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base = _create_base(client, token)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE knowledge_bases SET structured_index_status = 'ready', "
+                "structured_index_version = content_version WHERE id = :id"
+            ),
+            {"id": base["id"]},
+        )
+
+    response = client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/structured-index", headers=_auth(token)
+    )
+
+    assert response.status_code == 202
+    assert response.json() == {"status": "queued"}
+    assert sent == [base["id"]]
+    fetched = _base(client, token, base["id"])
+    assert fetched["structured_index_status"] == "queued"
+    # Pedido manual força a reconstrução mesmo com a versão em dia.
+    assert fetched["structured_index_version"] is None
+
+
+def test_structured_index_endpoint_runs_sync_when_auto_disabled(
+    client: TestClient,
+) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    base = _create_base(client, token)
+    _create_faq(client, token, base["id"])
+
+    response = client.post(
+        f"/api/v1/knowledge/bases/{base['id']}/structured-index", headers=_auth(token)
+    )
+
+    assert response.status_code == 200
+    assert response.json()["indexed"] == 1
+    assert _base(client, token, base["id"])["structured_index_status"] == "ready"

@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 
 from app.api.deps import CurrentCompany, CurrentOwner, CurrentUser, DbSession
 from app.knowledge import service
@@ -20,6 +20,7 @@ from app.knowledge.schemas import (
     KnowledgeOnboardingRunUpdate,
     KnowledgeOnboardingTemplateDefinitionOut,
     KnowledgeStructuredIndexOut,
+    KnowledgeStructuredIndexQueuedOut,
     PolicyCreate,
     PolicyOut,
     PolicyUpdate,
@@ -199,15 +200,20 @@ def publish_knowledge_onboarding_run(
 
 @router.post(
     "/bases/{knowledge_base_id}/structured-index",
-    response_model=KnowledgeStructuredIndexOut,
+    response_model=KnowledgeStructuredIndexOut | KnowledgeStructuredIndexQueuedOut,
 )
 def index_structured_knowledge_base(
     knowledge_base_id: uuid.UUID,
+    response: Response,
     db: DbSession,
     company: CurrentCompany,
     _owner: CurrentOwner,
-) -> KnowledgeStructuredIndexOut:
-    return service.index_structured_knowledge(db, company, knowledge_base_id)
+) -> KnowledgeStructuredIndexOut | KnowledgeStructuredIndexQueuedOut:
+    """202 com a reindexação automática (enfileira); 200 síncrono sem ela."""
+    result = service.index_structured_knowledge(db, company, knowledge_base_id)
+    if isinstance(result, KnowledgeStructuredIndexQueuedOut):
+        response.status_code = status.HTTP_202_ACCEPTED
+    return result
 
 
 @router.post(

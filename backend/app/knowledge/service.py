@@ -60,6 +60,7 @@ from app.knowledge.schemas import (
     KnowledgeOnboardingRunUpdate,
     KnowledgeOnboardingTemplateDefinitionOut,
     KnowledgeStructuredIndexOut,
+    KnowledgeStructuredIndexQueuedOut,
     PolicyCreate,
     PolicyOut,
     PolicyUpdate,
@@ -1360,9 +1361,22 @@ def publish_onboarding_run(
 
 def index_structured_knowledge(
     db: Session, company: Company, knowledge_base_id: uuid.UUID
-) -> KnowledgeStructuredIndexOut:
-    from app.knowledge.structured_indexing import index_structured_knowledge_base
+) -> KnowledgeStructuredIndexOut | KnowledgeStructuredIndexQueuedOut:
+    """Pedido manual: enfileira com a reindexação automática, senão roda agora."""
+    from app.core.config import get_settings
+    from app.knowledge.structured_indexing import (
+        index_structured_knowledge_base,
+        request_reindex,
+    )
 
+    if get_settings().structured_index_auto_enabled:
+        knowledge_base = _get_owned(db, company, knowledge_base_id, for_update=True)
+        _require_active_base(knowledge_base)
+        # Força a reconstrução: o job descarta versões já indexadas.
+        knowledge_base.structured_index_version = None
+        request_reindex(db, knowledge_base)
+        db.commit()
+        return KnowledgeStructuredIndexQueuedOut()
     result = index_structured_knowledge_base(db, company, knowledge_base_id)
     return KnowledgeStructuredIndexOut(
         indexed=result.indexed,
