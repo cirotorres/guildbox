@@ -16,7 +16,8 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -132,3 +133,45 @@ class Invitation(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
         String(20), nullable=False, default=InvitationStatus.PENDING
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CompanyProfile(Base, TimestampMixin):
+    """Fatos institucionais da Company, compartilhados por todos os Agents (0003).
+
+    Fica fora das Bases de Conhecimento: o Perfil é da Company. Ajustes de um
+    Agent específico vivem no próprio Agent, nunca aqui.
+    """
+
+    __tablename__ = "company_profiles"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    public_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    segment: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    short_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    main_offers: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    differentiators: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    not_served: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reference_point: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    service_hours: Mapped[str | None] = mapped_column(Text, nullable=True)
+    holidays: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payment_methods: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    parking_or_access: Mapped[str | None] = mapped_column(Text, nullable=True)
+    official_contacts: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    content_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )

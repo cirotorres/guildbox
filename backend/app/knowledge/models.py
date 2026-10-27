@@ -35,9 +35,30 @@ class KnowledgeBaseStatus(StrEnum):
 
 class KnowledgeKind(StrEnum):
     COMPANY_RULE = "company_rule"
+    POLICY = "policy"
     FAQ = "faq"
     PRODUCT = "product"
     SERVICE = "service"
+
+
+class PolicyCategory(StrEnum):
+    CANCELLATION = "cancellation"
+    RESCHEDULING = "rescheduling"
+    EXCHANGE_RETURN = "exchange_return"
+    WARRANTY = "warranty"
+    DELAY = "delay"
+    PAYMENT = "payment"
+    OTHER = "other"
+
+
+class StructuredSourceKind(StrEnum):
+    """Tipo de fonte do índice estruturado; o Perfil não é linha de `knowledge`."""
+
+    FAQ = "faq"
+    POLICY = "policy"
+    PRODUCT = "product"
+    SERVICE = "service"
+    COMPANY_PROFILE = "company_profile"
 
 
 class KnowledgeStatus(StrEnum):
@@ -72,6 +93,8 @@ class KnowledgeOnboardingRunStatus(StrEnum):
 
 class KnowledgeOnboardingPublicationTargetKind(StrEnum):
     COMPANY_RULE = "company_rule"
+    POLICY = "policy"
+    AGENT_BEHAVIOR = "agent_behavior"
     FAQ = "faq"
     PRODUCT = "product"
     SERVICE = "service"
@@ -81,6 +104,7 @@ class KnowledgeOnboardingPublicationAction(StrEnum):
     CREATED = "created"
     UPDATED = "updated"
     SKIPPED = "skipped"
+    ARCHIVED = "archived"
 
 
 class StructuredKnowledgeIndexStatus(StrEnum):
@@ -111,12 +135,21 @@ class KnowledgeBase(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     status: Mapped[KnowledgeBaseStatus] = mapped_column(
         String(20), nullable=False, default=KnowledgeBaseStatus.ACTIVE
     )
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     __table_args__ = (
         Index(
             "uq_knowledge_bases_company_name_ci",
             "company_id",
             func.lower(name),
             unique=True,
+        ),
+        Index(
+            "uq_knowledge_bases_primary_per_company",
+            "company_id",
+            unique=True,
+            postgresql_where=text("is_primary"),
         ),
     )
 
@@ -172,6 +205,24 @@ class CompanyRule(Base):
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     instruction: Mapped[str] = mapped_column(Text, nullable=False)
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+
+
+class CustomerPolicy(Base):
+    """Política dizível ao cliente (cancelamento, troca, atraso...), fonte de resposta."""
+
+    __tablename__ = "customer_policies"
+
+    knowledge_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("knowledge.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    category: Mapped[PolicyCategory] = mapped_column(String(32), nullable=False)
+    priority: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=100, server_default=text("100")
+    )
 
 
 class FrequentlyAskedQuestion(Base):
@@ -252,7 +303,8 @@ class StructuredKnowledgeEmbedding(Base, TenantMixin, TimestampMixin):
     """Embedding semântico de uma fonte estruturada de Knowledge.
 
     Diferente de `DocumentChunk`, este índice representa itens já normalizados
-    em tabelas próprias: Regras, FAQ, Produtos e Serviços.
+    em tabelas próprias (Políticas, FAQ, Produtos e Serviços) e o Perfil da
+    Empresa, que não é linha de `knowledge` e por isso tem `knowledge_id` nulo.
     """
 
     __tablename__ = "structured_knowledge_embeddings"
@@ -270,10 +322,17 @@ class StructuredKnowledgeEmbedding(Base, TenantMixin, TimestampMixin):
         ),
     )
 
-    knowledge_id: Mapped[uuid.UUID] = mapped_column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    knowledge_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("knowledge.id", ondelete="CASCADE"),
-        primary_key=True,
+        nullable=True,
+        index=True,
     )
     knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
         PG_UUID(as_uuid=True),
@@ -281,7 +340,7 @@ class StructuredKnowledgeEmbedding(Base, TenantMixin, TimestampMixin):
         nullable=False,
         index=True,
     )
-    kind: Mapped[KnowledgeKind] = mapped_column(String(32), nullable=False)
+    kind: Mapped[StructuredSourceKind] = mapped_column(String(32), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)

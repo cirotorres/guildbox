@@ -30,6 +30,12 @@ class OutsideHoursBehavior(StrEnum):
     AUTOMATIC_REPLY = "automatic_reply"
 
 
+class EmojiUsage(StrEnum):
+    NONE = "none"
+    FEW = "few"
+    MODERATE = "moderate"
+
+
 class AgentChangeRequestStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -75,6 +81,25 @@ class Agent(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
     outside_hours_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     appointments_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # Comportamento do Agent (0003): antes era digitado como regra da Base.
+    emoji_usage: Mapped[EmojiUsage] = mapped_column(
+        String(20), nullable=False, default=EmojiUsage.FEW, server_default=text("'few'")
+    )
+    disclosure: Mapped[str | None] = mapped_column(Text, nullable=True)
+    handoff_rules: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    forbidden_topics: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    never_promise: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    # Refinamento por Agent (D3): complementa ou filtra o Perfil sem alterá-lo.
+    profile_extra_context: Mapped[str | None] = mapped_column(Text, nullable=True)
+    profile_excluded_fields: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )
     config_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default=text("1")

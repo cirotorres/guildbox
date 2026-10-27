@@ -3,19 +3,19 @@
 | Campo | Valor |
 |---|---|
 | Spec | [SPEC.md](SPEC.md) |
-| Branch | `feat/0003-perfil-empresa-destinos` |
-| Iniciado em | |
+| Branch | `feat/0003-perfil-empresa-destinos` (executada em `feat/refactor-0002-0009`, ver guia mestre) |
+| Iniciado em | 2026-10-27 |
 | Concluído em | |
 
 ## Baseline
 
-Executada em `main` antes de abrir a branch. Precisa estar verde (0002).
+Executada no HEAD verde da 0002 (`f456180`) na branch de refatoração.
 
 | Verificação | Comando | Resultado | Data |
 |---|---|---|---|
-| Lint | `ruff check .` | | |
-| Testes | `pytest -q` | | |
-| Schema | `alembic check` | | |
+| Lint | `ruff check .` | All checks passed! | 2026-10-27 |
+| Testes | `pytest -q` | 380 passed (`.env` do exemplo e de desenvolvimento) | 2026-10-27 |
+| Schema | `alembic check` | sem diferenças; head `b6a4f8d2c913` | 2026-10-27 |
 
 Comandos sempre a partir de `backend/` com `./.venv/bin/...`; frontend a
 partir de `frontend/`.
@@ -268,6 +268,32 @@ T2–T5 são independentes entre si após T1. T9 depende de T2–T5 e T8.
 - [ ] **Commit**: `docs: perfil da empresa, políticas e destinos do onboarding`
 
 ## Desvios do plano
+
+### E2 (guia mestre) — duas migrations lineares em vez de uma
+
+O PLANO previa uma migration criada em T1 e completada em T9. Pela emenda
+E2 ela foi dividida:
+
+- **migration A `b141b129d766`** (T1): schema compatível com o código
+  anterior. `company_profiles`, `customer_policies`, 7 colunas do Agent,
+  `knowledge_bases.is_primary` com índice único parcial e, em
+  `structured_knowledge_embeddings`, `id` próprio como PK
+  (`gen_random_uuid()`), `knowledge_id` nullable e índice em
+  `knowledge_id`. Nada é removido. A troca de PK entrou em A, e não em B,
+  porque é compatível (inserções antigas recebem `id` pelo default) e o
+  model precisa dela já na T1 para o `alembic check` ficar limpo.
+- **migration B `68a3dc740060`** (T9): migração de dados e
+  `DROP TABLE company_rules`. Teste `upgrade anterior → A → B → head`.
+
+Consequência: o model `CompanyRule` continua em `knowledge/models.py`,
+marcado como legado e sem uso pela aplicação, até a T9. Removê-lo antes
+deixaria o `alembic check` sujo (tabela ainda existente) entre T3 e T9.
+`KnowledgeKind.COMPANY_RULE`, as rotas e os serviços de regra saem na T3,
+como previsto.
+
+A migration A foi ensaiada num banco descartável
+(`upgrade → downgrade → upgrade → alembic check`) antes de ser aplicada aos
+bancos da worktree; depois de aplicada, não foi mais editada.
 
 ## Verificação final
 
