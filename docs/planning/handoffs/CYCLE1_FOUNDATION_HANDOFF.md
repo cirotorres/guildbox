@@ -302,4 +302,112 @@ cd ../frontend && npm run lint && npm test -- --run && npm run build
 
 ## Parecer formal
 
-`CYCLE1_GREEN_READY_FOR_CYCLE2`
+`CYCLE1_GREEN_READY_FOR_CYCLE2` (substituído pelo parecer da R1, abaixo)
+
+
+---
+
+## R1 — Correções pós-revisão independente
+
+| Campo | Valor |
+|---|---|
+| Data | 2026-10-27 |
+| Branch | `hfi/c1c0e80e-b0b6-4f1f-965c-767ddb70f975/oak` |
+| Worktree | `/home/ciro/.cache/claude-hfi/-home-ciro-dev-prog-guildbox-refactor-0002-0009/oak` |
+| Base | `05e1705` (HEAD do handoff do Ciclo 1, igual a `feat/refactor-0002-0009`) |
+| HEAD final | commit "docs: handoff R1" (anterior: `6c2a984`; ver `git log`) |
+
+**Worktree.** O pedido indicava `/home/ciro/dev/prog/guildbox-refactor-0002-0009`.
+Como no Ciclo 1, o ambiente de execução proíbe sair da worktree isolada. Esta
+partiu do mesmo commit `05e1705`, com a árvore limpa. `feat/refactor-0002-0009`
+não foi tocada; para levar a R1 até ela, basta um fast-forward
+(`git merge --ff-only hfi/c1c0e80e-b0b6-4f1f-965c-767ddb70f975/oak`).
+
+**Pré-checagem.** As 4 migrations do ciclo, o código de 0002/0003/0004/0007 e
+este handoff estavam presentes. Não houve safety stop.
+
+### Findings corrigidos
+
+| Finding | Causa raiz | Correção | Commit |
+|---|---|---|---|
+| R1-F1 publicação atômica | `publish_onboarding_run` travava o run com `FOR UPDATE`, mas comitava logo depois de gravar o preview. Os helpers (`create_*`/`update_*`, `merge_profile`, `get_or_create_profile`, `_record_publication`, `ensure_primary_base`) também comitavam. Cada commit soltava o lock: outra requisição via o run ainda `draft` e publicava de novo, e uma falha no meio deixava publicação parcial. | `atomic(db)` e `commit_or_flush(db)` em `app/core/database.py`. Dentro da fronteira, os helpers fazem `flush()`, e o único commit fica no fim, com o run já `published`. Exceção faz rollback de tudo. `ensure_primary_base` passa a tratar o conflito de criação num savepoint (`begin_nested`), sem desfazer a transação de quem chamou. Fora da fronteira, todos os helpers continuam comitando como antes. | `74aecd0` |
+| R1-F2 `content_version` sem lost update | `bump_index_version` fazia `content_version += 1` sobre o objeto em memória. O Perfil lia a principal sem lock. Além disso, `with_for_update()` sem `populate_existing` não atualiza um objeto que já está no mapa de identidade da sessão. Duas mudanças partiam de N e gravavam N+1, e o job podia marcar `ready` sem a segunda mudança. | Incremento feito no banco: `UPDATE knowledge_bases SET content_version = content_version + 1 ... RETURNING`, com o valor devolvido gravado no objeto (`set_committed_value`). O UPDATE trava a linha até o commit. Não há mecanismo novo: o debounce e o requeue da 0007 seguem iguais. | `67d1490` |
+| R1-F3 principal nunca arquivada | `update()` checava o arquivamento com o `is_primary` **atual**. `{is_primary: true, status: archived}` numa Base ativa e não principal passava e terminava principal + arquivada. | O estado final pretendido é validado: arquivar com `is_primary=true` no mesmo PATCH dá 409 ("A Base principal não pode ser arquivada."). A regra e a mensagem de arquivar a principal atual não mudaram. | `09d83d0` |
+| R1-H1 migrations históricas | `b091276` ("ruff limpo") removeu uma linha em branco de três revisions anteriores ao ciclo. | As três foram restauradas byte a byte a partir de `7c7212b` (`git diff 7c7212b -- <arquivos>` vazio). Para manter o ruff limpo sem tocá-las, o `I001` é ignorado **só nesses três arquivos** (`[tool.ruff.lint.per-file-ignores]` no `pyproject.toml`). | `0825ca6` |
+| R1-H2 EOF | linha em branco extra no fim de `agentForm.ts` | removida | `6c2a984` |
+
+### Testes RED → GREEN
+
+| Teste | RED observado | GREEN |
+|---|---|---|
+| `test_knowledge_onboarding_api.py::test_concurrent_publish_of_same_run_publishes_once` (2 threads/sessões; a 1ª pausa no meio da publicação; Company B publicada antes como controle) | "a segunda publicação não esperou o lock do run" | a 2ª espera o lock e recebe `KnowledgeOnboardingConflictError`; 1 política, 1 FAQ, 1 serviço, 3 publicações, 1 Base; run `published`; Company B intacta |
+| `…::test_publish_failure_midway_rolls_back_everything` (falha simulada no catálogo) | política e FAQ ficavam gravadas | nada fica gravado: sem conteúdo, rastreio ou Base, Perfil igual, run `draft` sem `published_base_id`; nova tentativa publica 3 itens |
+| `test_structured_index_job.py::test_concurrent_profile_and_faq_changes_both_advance_version` | `assert 2 == 1 + 2` | versão final N+2; Base de outra Company intacta |
+| `…::test_job_does_not_end_ready_when_concurrent_change_lands_during_embedding` | `assert 2 == 2 + 1` (job terminava `ready`) | versão avança, `structured_index_version` = versão lida no início, status `queued`, novo job enviado |
+| `test_knowledge_bases.py::test_patch_primary_and_archived_together_is_rejected` | `assert 200 == 409` | 409 para ativa não principal e para a principal; 404 para Base de outra Company; estados intactos nas duas Companies |
+| `…::test_moving_primary_to_another_active_base_keeps_tenants_apart` | passou já no RED (comportamento existente, entra como guarda) | mover a principal para outra ativa: 200; principal da outra Company intacta |
+
+Nenhum `skip`/`xfail`, nenhuma asserção removida ou relaxada.
+
+### Autocorreções
+
+| Problema | Causa | Correção |
+|---|---|---|
+| Os testes de F2 passaram de primeira | 1) `get_or_create_profile` comitava antes do bump e expirava o objeto velho; 2) o mapa de identidade guarda referências fracas e o objeto lido era coletado | o teste cria o Perfil antes e mantém uma referência forte ao objeto lido (como uma requisição real). Depois disso, RED confirmado |
+| Durante a R1, um `str.replace` meu inseriu uma linha no teste existente `test_profile_update_requests_primary_reindex_only_on_change` e ele falhou | erro de edição, não do código | linha revertida antes do commit. O teste ficou idêntico ao original e verde |
+| Restaurar as migrations trouxe de volta 3 avisos `I001` no ruff | as revisions eram o motivo do "ruff limpo" | `per-file-ignores` só nesses arquivos, em vez de mexer neles |
+
+### Desvios e observações
+
+- **Bancos do ambiente.** `guildbox_oak` e `guildbox_oak_test` (os do `.env`
+  desta worktree) estavam carimbados com `0007a1b2c3d4`, revisão de uma execução
+  irmã anterior que não existe nesta branch. Com eles, `test_migration_0003/0004`
+  falham com `Can't locate revision` (510 passed / 2 failed na primeira rodada
+  completa). Isso é estado do ambiente, não do código. Os bancos antigos **não
+  foram apagados nem alterados**. Criei `guildbox_oak_r1` e
+  `guildbox_oak_r1_test` (com `vector` e `btree_gist`), subi os dois até o head
+  e rodei os gates com `DATABASE_URL`/`DATABASE_URL_TEST` apontando para eles
+  por variável de ambiente (`.env` sem mudança).
+- **Fora do escopo, sem mudança:** `app/documents/{service,processing}.py`
+  também fazem `content_version += 1`, mas são anteriores ao ciclo e travam a
+  Base com `FOR UPDATE` antes, recém-lida na mesma requisição. Ficam como
+  ponto de atenção: se um dia passarem a reusar um objeto já carregado, devem
+  usar `bump_index_version`.
+- `atomic` é usado só na publicação do onboarding. Não houve refatoração geral
+  das transações dos services.
+
+### Arquivos alterados
+
+`backend/app/core/database.py`, `backend/app/knowledge/service.py`,
+`backend/app/knowledge/structured_indexing.py`, `backend/app/companies/profile.py`,
+`backend/pyproject.toml`, `backend/tests/test_knowledge_onboarding_api.py`,
+`backend/tests/test_structured_index_job.py`, `backend/tests/test_knowledge_bases.py`,
+as 3 migrations históricas (restauradas), `frontend/src/features/agents/agentForm.ts`,
+este handoff.
+
+### Gates
+
+| Gate | Resultado |
+|---|---|
+| Regressão focada F1 (onboarding API/serviço, Bases, políticas, Perfil, catálogo, Agents, sugestões, índice/job, prontidão) | 154 passed |
+| Regressão focada F2 (+ documentos, retrieval vetorial) | 136 passed |
+| Regressão focada F3 (`test_knowledge_bases.py`) | 18 passed |
+| `ruff check .` | All checks passed! |
+| `pytest -q` (bancos `guildbox_oak_r1*`) | **512 passed**, 0 failed, 279,8 s (inclui `test_migration_0003/0004`, `test_schema_0003/0004/0007`, isolamento multi-tenant) |
+| `pytest -q` (bancos `guildbox_oak*` antigos) | 510 passed / 2 failed: só as migrations, por revisão desconhecida no banco (ver Desvios) |
+| `alembic check` | No new upgrade operations detected; `alembic heads` = `ba8b08f2edcc (head)` |
+| `npm run lint` | saída 0; 0 erros, 2 avisos pré-existentes (react-refresh) |
+| `npm test -- --run` | 20 arquivos, **77 passed** |
+| `npm run build` | `✓ built` |
+| `git diff --check` (e `git diff --check 7c7212b`) | sem findings |
+
+### Restrições
+
+- [x] NO CICLO 2: nada de 0005/0006/0008/0009.
+- [x] NO MERGE em `main`, NO PUSH, NO DEPLOY, NO produção.
+- [x] Sem rebase. Histórico linear sobre `05e1705`.
+- [x] Nenhuma migration histórica alterada: as três restauradas são idênticas a `7c7212b`. As do ciclo não foram tocadas.
+
+### Parecer formal da R1
+
+`CYCLE1_R1_GREEN_READY_FOR_CANONICAL_INTEGRATION_AND_CYCLE2`
