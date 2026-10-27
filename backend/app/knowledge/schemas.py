@@ -426,7 +426,8 @@ class KnowledgeOnboardingRunOut(BaseModel):
 
     id: uuid.UUID
     company_id: uuid.UUID
-    knowledge_base_id: uuid.UUID
+    knowledge_base_id: uuid.UUID | None
+    published_base_id: uuid.UUID | None
     template_code: str
     template_version: int
     status: KnowledgeOnboardingRunStatus
@@ -434,6 +435,9 @@ class KnowledgeOnboardingRunOut(BaseModel):
     generated_preview: dict[str, Any] | None
     completion_score: int
     published_at: datetime | None
+    agent_behavior_applied_at: datetime | None = None
+    # Derivado: publicado com respostas de comportamento ainda não aplicadas.
+    agent_behavior_pending: bool = False
     created_at: datetime
     updated_at: datetime
 

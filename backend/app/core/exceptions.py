@@ -14,8 +14,11 @@ class DomainError(Exception):
 
     status_code = 400
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, *, detail: dict | None = None):
         self.message = message
+        # `detail` estruturado quando o cliente precisa de mais que a mensagem
+        # (ex.: o id do rascunho existente num 409).
+        self.detail = detail
         super().__init__(message)
 
 
@@ -36,4 +39,5 @@ class PlanLimitError(DomainError):
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def _handle_domain_error(_: Request, exc: DomainError) -> JSONResponse:
-        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+        detail = exc.detail if exc.detail is not None else exc.message
+        return JSONResponse(status_code=exc.status_code, content={"detail": detail})

@@ -104,94 +104,73 @@ def update_knowledge_base(
 
 
 @router.post(
-    "/bases/{knowledge_base_id}/onboarding-runs",
+    "/onboarding-runs",
     response_model=KnowledgeOnboardingRunOut,
     status_code=status.HTTP_201_CREATED,
 )
 def create_knowledge_onboarding_run(
-    knowledge_base_id: uuid.UUID,
     data: KnowledgeOnboardingRunCreate,
     db: DbSession,
     company: CurrentCompany,
     _owner: CurrentOwner,
 ) -> KnowledgeOnboardingRunOut:
-    return service.create_onboarding_run(db, company, knowledge_base_id, data)
+    return service.create_onboarding_run(db, company, data)
 
 
-@router.get(
-    "/bases/{knowledge_base_id}/onboarding-runs",
-    response_model=list[KnowledgeOnboardingRunOut],
-)
+@router.get("/onboarding-runs", response_model=list[KnowledgeOnboardingRunOut])
 def list_knowledge_onboarding_runs(
-    knowledge_base_id: uuid.UUID,
     db: DbSession,
     company: CurrentCompany,
     _user: CurrentUser,
 ) -> list[KnowledgeOnboardingRunOut]:
-    return service.list_onboarding_runs(db, company, knowledge_base_id)
+    return service.list_onboarding_runs(db, company)
 
 
-@router.get(
-    "/bases/{knowledge_base_id}/onboarding-runs/{run_id}",
-    response_model=KnowledgeOnboardingRunOut,
-)
+@router.get("/onboarding-runs/{run_id}", response_model=KnowledgeOnboardingRunOut)
 def get_knowledge_onboarding_run(
-    knowledge_base_id: uuid.UUID,
     run_id: uuid.UUID,
     db: DbSession,
     company: CurrentCompany,
     _user: CurrentUser,
 ) -> KnowledgeOnboardingRunOut:
-    return service.get_onboarding_run(db, company, knowledge_base_id, run_id)
+    return service.get_onboarding_run(db, company, run_id)
 
 
-@router.patch(
-    "/bases/{knowledge_base_id}/onboarding-runs/{run_id}",
-    response_model=KnowledgeOnboardingRunOut,
-)
+@router.patch("/onboarding-runs/{run_id}", response_model=KnowledgeOnboardingRunOut)
 def update_knowledge_onboarding_run(
-    knowledge_base_id: uuid.UUID,
     run_id: uuid.UUID,
     data: KnowledgeOnboardingRunUpdate,
     db: DbSession,
     company: CurrentCompany,
     _owner: CurrentOwner,
 ) -> KnowledgeOnboardingRunOut:
-    return service.update_onboarding_run(
-        db,
-        company,
-        knowledge_base_id,
-        run_id,
-        data,
-    )
+    return service.update_onboarding_run(db, company, run_id, data)
 
 
 @router.post(
-    "/bases/{knowledge_base_id}/onboarding-runs/{run_id}/preview",
+    "/onboarding-runs/{run_id}/preview",
     response_model=KnowledgeOnboardingPreviewOut,
 )
 def preview_knowledge_onboarding_run(
-    knowledge_base_id: uuid.UUID,
     run_id: uuid.UUID,
     db: DbSession,
     company: CurrentCompany,
     _owner: CurrentOwner,
 ) -> KnowledgeOnboardingPreviewOut:
-    return service.preview_onboarding_run(db, company, knowledge_base_id, run_id)
+    return service.preview_onboarding_run(db, company, run_id)
 
 
 @router.post(
-    "/bases/{knowledge_base_id}/onboarding-runs/{run_id}/publish",
+    "/onboarding-runs/{run_id}/publish",
     response_model=KnowledgeOnboardingPublishOut,
 )
 def publish_knowledge_onboarding_run(
-    knowledge_base_id: uuid.UUID,
     run_id: uuid.UUID,
     db: DbSession,
     company: CurrentCompany,
     _owner: CurrentOwner,
 ) -> KnowledgeOnboardingPublishOut:
-    return service.publish_onboarding_run(db, company, knowledge_base_id, run_id)
+    return service.publish_onboarding_run(db, company, run_id)
 
 
 @router.post(
