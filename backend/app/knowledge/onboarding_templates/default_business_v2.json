@@ -1,0 +1,433 @@
+{
+  "code": "default_business_v2",
+  "version": 2,
+  "title": "Onboarding padrão de empresa",
+  "description": "Perguntas iniciais que preenchem o Perfil da Empresa, as políticas, o catálogo, as FAQs e o comportamento do Funcionário Virtual.",
+  "sections": [
+    {
+      "code": "business_identity",
+      "title": "Identidade da empresa",
+      "description": "Como o negócio se apresenta. Vai para o Perfil da Empresa, compartilhado por todos os Funcionários.",
+      "scope": "company",
+      "questions": [
+        {
+          "code": "business.public_name",
+          "label": "Qual é o nome público da empresa?",
+          "help_text": "Use o nome que o cliente reconhece, não necessariamente a razão social.",
+          "type": "short_text",
+          "required": true,
+          "max_length": 120,
+          "placeholder": "Ex.: Barbearia Vintage",
+          "target": {
+            "type": "company_profile",
+            "field": "public_name"
+          }
+        },
+        {
+          "code": "business.segment",
+          "label": "Em qual segmento a empresa atua?",
+          "help_text": "Ajuda o assistente a contextualizar respostas gerais.",
+          "type": "short_text",
+          "required": true,
+          "max_length": 120,
+          "placeholder": "Ex.: barbearia, clínica estética, assistência técnica",
+          "target": {
+            "type": "company_profile",
+            "field": "segment"
+          }
+        },
+        {
+          "code": "business.short_description",
+          "label": "Descreva a empresa em poucas linhas",
+          "help_text": "Essa resposta será usada para perguntas como “me fala sobre vocês”.",
+          "type": "long_text",
+          "required": true,
+          "max_length": 800,
+          "placeholder": "Ex.: Somos uma barbearia especializada em atendimento com horário marcado...",
+          "target": {
+            "type": "company_profile",
+            "field": "short_description"
+          }
+        },
+        {
+          "code": "business.main_offers",
+          "label": "Quais são as principais ofertas da empresa?",
+          "help_text": "Liste serviços, produtos ou soluções principais. Uma por linha.",
+          "type": "list",
+          "required": true,
+          "max_items": 20,
+          "placeholder": "Ex.: Corte masculino\nBarba completa\nTratamento capilar",
+          "target": {
+            "type": "company_profile",
+            "field": "main_offers"
+          }
+        },
+        {
+          "code": "business.differentiators",
+          "label": "Quais são os diferenciais da empresa?",
+          "help_text": "Exemplos: rapidez, atendimento premium, garantia, especialistas, localização.",
+          "type": "list",
+          "required": false,
+          "max_items": 20,
+          "placeholder": "Ex.: Atendimento pontual\nProfissionais especializados",
+          "target": {
+            "type": "company_profile",
+            "field": "differentiators"
+          }
+        },
+        {
+          "code": "business.not_served",
+          "label": "O que a empresa não atende?",
+          "help_text": "Fatos que podem ser ditos ao cliente, como serviços que a empresa não oferece.",
+          "type": "list",
+          "required": false,
+          "max_items": 30,
+          "placeholder": "Ex.: Atendimento domiciliar\nServiços de coloração",
+          "target": {
+            "type": "company_profile",
+            "field": "not_served"
+          }
+        }
+      ]
+    },
+    {
+      "code": "essential_info",
+      "title": "Informações essenciais",
+      "description": "Perguntas objetivas que clientes costumam fazer. Vão para o Perfil da Empresa.",
+      "scope": "company",
+      "questions": [
+        {
+          "code": "business.address",
+          "label": "Qual é o endereço ou local de atendimento?",
+          "help_text": "Se a empresa atende online, explique como funciona.",
+          "type": "long_text",
+          "required": false,
+          "max_length": 600,
+          "placeholder": "Ex.: Rua das Acácias, 128, Aldeota, Fortaleza-CE",
+          "target": {
+            "type": "company_profile",
+            "field": "address"
+          }
+        },
+        {
+          "code": "business.reference_point",
+          "label": "Existe algum ponto de referência?",
+          "type": "short_text",
+          "required": false,
+          "max_length": 200,
+          "placeholder": "Ex.: Em frente à Praça do Relógio",
+          "target": {
+            "type": "company_profile",
+            "field": "reference_point"
+          }
+        },
+        {
+          "code": "business.service_hours",
+          "label": "Qual é o horário de atendimento?",
+          "help_text": "Escreva em linguagem natural. Ex.: segunda a sexta, 08h às 18h.",
+          "type": "long_text",
+          "required": true,
+          "max_length": 600,
+          "placeholder": "Ex.: Segunda a sexta, das 08h às 19h. Sábado, 08h às 14h.",
+          "target": {
+            "type": "company_profile",
+            "field": "service_hours"
+          }
+        },
+        {
+          "code": "business.holidays",
+          "label": "Como funciona em feriados ou datas especiais?",
+          "type": "long_text",
+          "required": false,
+          "max_length": 600,
+          "placeholder": "Ex.: Em feriados, atendemos somente com aviso prévio.",
+          "target": {
+            "type": "company_profile",
+            "field": "holidays"
+          }
+        },
+        {
+          "code": "business.payment_methods",
+          "label": "Quais formas de pagamento são aceitas?",
+          "type": "list",
+          "required": false,
+          "max_items": 20,
+          "placeholder": "Ex.: PIX\nCartão de crédito\nDinheiro",
+          "target": {
+            "type": "company_profile",
+            "field": "payment_methods"
+          }
+        },
+        {
+          "code": "business.parking_or_access",
+          "label": "Existe estacionamento, garagem ou orientação de acesso?",
+          "type": "long_text",
+          "required": false,
+          "max_length": 800,
+          "placeholder": "Ex.: Temos duas vagas rotativas e convênio com estacionamento próximo.",
+          "target": {
+            "type": "company_profile",
+            "field": "parking_or_access"
+          }
+        },
+        {
+          "code": "business.official_contacts",
+          "label": "Quais contatos oficiais podem ser informados?",
+          "type": "list",
+          "required": false,
+          "max_items": 20,
+          "placeholder": "Ex.: WhatsApp: (85) 99999-9999\nE-mail: contato@empresa.com",
+          "target": {
+            "type": "company_profile",
+            "field": "official_contacts"
+          }
+        }
+      ]
+    },
+    {
+      "code": "customer_policies",
+      "title": "Políticas para o cliente",
+      "description": "Regras que o cliente pode conhecer: cancelamento, reagendamento, trocas, garantia e atrasos.",
+      "scope": "company",
+      "questions": [
+        {
+          "code": "policy.cancellation",
+          "label": "Qual é a política de cancelamento?",
+          "help_text": "Texto que pode ser dito ao cliente. Deixe em branco se não se aplica.",
+          "type": "long_text",
+          "required": false,
+          "max_length": 1000,
+          "placeholder": "Ex.: Cancelamentos com até 24h de antecedência não têm custo.",
+          "target": {
+            "type": "knowledge",
+            "kind": "policy",
+            "category": "cancellation"
+          }
+        },
+        {
+          "code": "policy.rescheduling",
+          "label": "Qual é a política de reagendamento?",
+          "help_text": "Texto que pode ser dito ao cliente. Deixe em branco se não se aplica.",
+          "type": "long_text",
+          "required": false,
+          "max_length": 1000,
+          "placeholder": "Ex.: Reagendamentos podem ser feitos uma vez, com 12h de antecedência.",
+          "target": {
+            "type": "knowledge",
+            "kind": "policy",
+            "category": "rescheduling"
+          }
+        },
+        {
+          "code": "policy.exchange_return",
+          "label": "Qual é a política de trocas e devoluções?",
+          "help_text": "Texto que pode ser dito ao cliente. Deixe em branco se não se aplica.",
+          "type": "long_text",
+          "required": false,
+          "max_length": 1000,
+          "placeholder": "Ex.: Produtos lacrados podem ser trocados em até 7 dias.",
+          "target": {
+            "type": "knowledge",
+            "kind": "policy",
+            "category": "exchange_return"
+          }
+        },
+        {
+          "code": "policy.warranty",
+          "label": "Qual é a garantia oferecida?",
+          "help_text": "Texto que pode ser dito ao cliente. Deixe em branco se não se aplica.",
+          "type": "long_text",
+          "required": false,
+          "max_length": 1000,
+          "placeholder": "Ex.: Retoques gratuitos em até 7 dias após o serviço.",
+          "target": {
+            "type": "knowledge",
+            "kind": "policy",
+            "category": "warranty"
+          }
+        },
+        {
+          "code": "policy.delay",
+          "label": "O que acontece em caso de atraso do cliente?",
+          "help_text": "Texto que pode ser dito ao cliente. Deixe em branco se não se aplica.",
+          "type": "long_text",
+          "required": false,
+          "max_length": 1000,
+          "placeholder": "Ex.: Atrasos acima de 15 minutos podem exigir reagendamento.",
+          "target": {
+            "type": "knowledge",
+            "kind": "policy",
+            "category": "delay"
+          }
+        },
+        {
+          "code": "policy.other",
+          "label": "Existe outra política que o cliente precise conhecer?",
+          "help_text": "Texto que pode ser dito ao cliente. Deixe em branco se não se aplica.",
+          "type": "long_text",
+          "required": false,
+          "max_length": 1000,
+          "placeholder": "Ex.: Menores de 16 anos precisam estar acompanhados.",
+          "target": {
+            "type": "knowledge",
+            "kind": "policy",
+            "category": "other"
+          }
+        }
+      ]
+    },
+    {
+      "code": "catalog",
+      "title": "Catálogo inicial",
+      "description": "Produtos e serviços podem ser cadastrados manualmente depois, mas o onboarding já pode criar os primeiros itens.",
+      "scope": "company",
+      "questions": [
+        {
+          "code": "services",
+          "label": "Quais serviços principais devem entrar no catálogo?",
+          "help_text": "Use lista estruturada na UI. No JSON, informe objetos com name, description, preço e duração quando houver.",
+          "type": "catalog_list",
+          "required": false,
+          "target": {
+            "type": "catalog",
+            "kind": "service"
+          }
+        },
+        {
+          "code": "products",
+          "label": "Quais produtos principais devem entrar no catálogo?",
+          "help_text": "Use lista estruturada na UI. No JSON, informe objetos com name, description, preço, SKU e unidade quando houver.",
+          "type": "catalog_list",
+          "required": false,
+          "target": {
+            "type": "catalog",
+            "kind": "product"
+          }
+        }
+      ]
+    },
+    {
+      "code": "guided_faq",
+      "title": "Perguntas frequentes extras",
+      "description": "Inclua dúvidas comuns que não apareceram nas seções anteriores.",
+      "scope": "company",
+      "questions": [
+        {
+          "code": "faqs",
+          "label": "Quais perguntas e respostas extras devem ser adicionadas?",
+          "help_text": "Use lista estruturada na UI. No JSON, informe objetos com pergunta/question e resposta/answer.",
+          "type": "faq_list",
+          "required": false,
+          "target": {
+            "type": "knowledge",
+            "kind": "faq"
+          }
+        }
+      ]
+    },
+    {
+      "code": "agent_behavior",
+      "title": "Comportamento do Funcionário Virtual",
+      "description": "Tom, limites e quando transferir para humano. Aplicado ao criar ou editar um Funcionário.",
+      "scope": "agent",
+      "questions": [
+        {
+          "code": "agent.tone",
+          "label": "Qual tom o assistente deve usar?",
+          "type": "single_select",
+          "required": true,
+          "options": [
+            {
+              "value": "cordial, simples e objetivo",
+              "label": "Cordial e objetivo"
+            },
+            {
+              "value": "acolhedor e consultivo",
+              "label": "Acolhedor e consultivo"
+            },
+            {
+              "value": "descontraído, claro e profissional",
+              "label": "Descontraído profissional"
+            }
+          ],
+          "target": {
+            "type": "agent",
+            "field": "communication_tone"
+          }
+        },
+        {
+          "code": "agent.emoji_usage",
+          "label": "Como o assistente deve usar emojis?",
+          "type": "single_select",
+          "required": false,
+          "options": [
+            {
+              "value": "none",
+              "label": "Não usar"
+            },
+            {
+              "value": "few",
+              "label": "Usar poucos"
+            },
+            {
+              "value": "moderate",
+              "label": "Uso moderado"
+            }
+          ],
+          "target": {
+            "type": "agent",
+            "field": "emoji_usage"
+          }
+        },
+        {
+          "code": "agent.disclosure",
+          "label": "Como o assistente deve se identificar?",
+          "type": "long_text",
+          "required": false,
+          "max_length": 600,
+          "placeholder": "Ex.: Sou um assistente virtual da empresa e posso tirar dúvidas iniciais.",
+          "target": {
+            "type": "agent",
+            "field": "disclosure"
+          }
+        },
+        {
+          "code": "agent.handoff_rules",
+          "label": "Quando o assistente deve chamar um atendente humano?",
+          "type": "list",
+          "required": false,
+          "max_items": 30,
+          "placeholder": "Ex.: Cliente irritado\nPedido de desconto fora da política\nInformação não confirmada",
+          "target": {
+            "type": "agent",
+            "field": "handoff_rules"
+          }
+        },
+        {
+          "code": "agent.forbidden_topics",
+          "label": "Quais assuntos o assistente não deve responder?",
+          "type": "list",
+          "required": false,
+          "max_items": 30,
+          "placeholder": "Ex.: Diagnóstico médico\nOrientação jurídica\nPromessas financeiras",
+          "target": {
+            "type": "agent",
+            "field": "forbidden_topics"
+          }
+        },
+        {
+          "code": "agent.never_promise",
+          "label": "Quais promessas o assistente nunca deve fazer?",
+          "type": "list",
+          "required": false,
+          "max_items": 30,
+          "placeholder": "Ex.: Não garantir prazo sem confirmação\nNão prometer resultado",
+          "target": {
+            "type": "agent",
+            "field": "never_promise"
+          }
+        }
+      ]
+    }
+  ]
+}

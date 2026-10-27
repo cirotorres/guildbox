@@ -26,6 +26,16 @@ from app.companies.profile import PROFILE_FIELDS
 RuleText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
 ]
+# Campos do Agent que o onboarding (seção `agent_behavior`) pode preencher.
+AGENT_BEHAVIOR_FIELDS: tuple[str, ...] = (
+    "communication_tone",
+    "emoji_usage",
+    "disclosure",
+    "handoff_rules",
+    "forbidden_topics",
+    "never_promise",
+)
+
 BehaviorItem = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
 ]
