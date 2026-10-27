@@ -161,11 +161,14 @@ def update(
     knowledge_base = _get_owned(db, company, knowledge_base_id, for_update=True)
     changes = data.model_dump(exclude_unset=True)
     if changes.get("status") == KnowledgeBaseStatus.ARCHIVED:
+        # Valida o estado final: a Base principal precisa continuar ativa.
         if knowledge_base.is_primary:
             raise KnowledgeBaseConflictError(
                 "A Base principal não pode ser arquivada. "
                 "Marque outra Base como principal antes."
             )
+        if changes.get("is_primary"):
+            raise KnowledgeBaseConflictError("A Base principal não pode ser arquivada.")
         if repository.count_agent_associations(db, knowledge_base.id):
             raise KnowledgeBaseConflictError(
                 "Desassocie esta Base de todos os Funcionários Virtuais antes de arquivá-la."

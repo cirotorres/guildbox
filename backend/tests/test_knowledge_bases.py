@@ -500,3 +500,82 @@ def test_post_primary_is_idempotent_and_owner_only(client: TestClient) -> None:
     assert first.json()["name"] == "Conhecimento principal"
     assert forbidden.status_code == 403
     assert len(client.get("/api/v1/knowledge/bases", headers=_auth(owner_token)).json()) == 1
+
+
+# --- R1-F3: principal nunca arquivada (estado final) -----------------------
+
+
+def _bases_by_name(client: TestClient, token: str) -> dict[str, tuple[bool, str]]:
+    bases = client.get(
+        "/api/v1/knowledge/bases?include_archived=true", headers=_auth(token)
+    ).json()
+    return {base["name"]: (base["is_primary"], base["status"]) for base in bases}
+
+
+def test_patch_primary_and_archived_together_is_rejected(client: TestClient) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    other_token = _signup(client, "b@example.com", "Loja B")["access_token"]
+    principal = _create_base(client, token, name="Principal")
+    candidate = _create_base(client, token, name="Candidata")
+    other = _create_base(client, other_token, name="Principal B")
+    for owner, base in ((token, principal), (other_token, other)):
+        client.patch(
+            f"/api/v1/knowledge/bases/{base['id']}",
+            json={"is_primary": True},
+            headers=_auth(owner),
+        )
+
+    combined = client.patch(
+        f"/api/v1/knowledge/bases/{candidate['id']}",
+        json={"is_primary": True, "status": "archived"},
+        headers=_auth(token),
+    )
+    on_primary = client.patch(
+        f"/api/v1/knowledge/bases/{principal['id']}",
+        json={"is_primary": True, "status": "archived"},
+        headers=_auth(token),
+    )
+    cross_tenant = client.patch(
+        f"/api/v1/knowledge/bases/{other['id']}",
+        json={"is_primary": True, "status": "archived"},
+        headers=_auth(token),
+    )
+
+    assert combined.status_code == 409
+    assert combined.json()["detail"] == "A Base principal não pode ser arquivada."
+    assert on_primary.status_code == 409
+    assert cross_tenant.status_code == 404
+    assert _bases_by_name(client, token) == {
+        "Principal": (True, "active"),
+        "Candidata": (False, "active"),
+    }
+    assert _bases_by_name(client, other_token) == {"Principal B": (True, "active")}
+
+
+def test_moving_primary_to_another_active_base_keeps_tenants_apart(
+    client: TestClient,
+) -> None:
+    token = _signup(client, "owner@example.com", "Loja A")["access_token"]
+    other_token = _signup(client, "b@example.com", "Loja B")["access_token"]
+    first = _create_base(client, token, name="Primeira")
+    second = _create_base(client, token, name="Segunda")
+    other = _create_base(client, other_token, name="Principal B")
+    for owner, base in ((token, first), (other_token, other)):
+        client.patch(
+            f"/api/v1/knowledge/bases/{base['id']}",
+            json={"is_primary": True},
+            headers=_auth(owner),
+        )
+
+    moved = client.patch(
+        f"/api/v1/knowledge/bases/{second['id']}",
+        json={"is_primary": True, "status": "active"},
+        headers=_auth(token),
+    )
+
+    assert moved.status_code == 200
+    assert _bases_by_name(client, token) == {
+        "Primeira": (False, "active"),
+        "Segunda": (True, "active"),
+    }
+    assert _bases_by_name(client, other_token) == {"Principal B": (True, "active")}
