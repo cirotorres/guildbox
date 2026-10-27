@@ -34,6 +34,48 @@ export const knowledgeApi = {
     );
   },
 
+  listCompanyOnboardingRuns() {
+    return apiRequest<KnowledgeOnboardingRun[]>("/knowledge/onboarding-runs");
+  },
+
+  createCompanyOnboardingRun(answers: KnowledgeOnboardingAnswers) {
+    return apiRequest<KnowledgeOnboardingRun>("/knowledge/onboarding-runs", {
+      method: "POST",
+      body: JSON.stringify({
+        template_code: CURRENT_ONBOARDING_TEMPLATE.code,
+        template_version: CURRENT_ONBOARDING_TEMPLATE.version,
+        answers,
+      }),
+    });
+  },
+
+  updateCompanyOnboardingRun(runId: string, answers: KnowledgeOnboardingAnswers) {
+    return apiRequest<KnowledgeOnboardingRun>(`/knowledge/onboarding-runs/${runId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ answers }),
+    });
+  },
+
+  previewCompanyOnboardingRun(runId: string) {
+    return apiRequest<KnowledgeOnboardingPreview>(
+      `/knowledge/onboarding-runs/${runId}/preview`,
+      { method: "POST" },
+    );
+  },
+
+  publishCompanyOnboardingRun(runId: string) {
+    return apiRequest<KnowledgeOnboardingPublishResult>(
+      `/knowledge/onboarding-runs/${runId}/publish`,
+      { method: "POST" },
+    );
+  },
+
+  createOnboardingRevision(runId: string) {
+    return apiRequest<KnowledgeOnboardingRun>(`/knowledge/onboarding-runs/${runId}/revisions`, {
+      method: "POST",
+    });
+  },
+
   listBases(includeArchived = false) {
     return apiRequest<KnowledgeBase[]>(
       `/knowledge/bases?include_archived=${includeArchived}`,

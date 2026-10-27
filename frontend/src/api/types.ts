@@ -628,7 +628,8 @@ export interface KnowledgeOnboardingPreview {
 export interface KnowledgeOnboardingRun {
   id: string;
   company_id: string;
-  knowledge_base_id: string;
+  knowledge_base_id: string | null;
+  published_base_id: string | null;
   template_code: string;
   template_version: number;
   status: KnowledgeOnboardingRunStatus;
@@ -636,6 +637,8 @@ export interface KnowledgeOnboardingRun {
   generated_preview: KnowledgeOnboardingPreview | null;
   completion_score: number;
   published_at: string | null;
+  agent_behavior_applied_at?: string | null;
+  agent_behavior_pending: boolean;
   created_at: string;
   updated_at: string;
 }
