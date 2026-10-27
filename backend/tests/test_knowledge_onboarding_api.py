@@ -388,3 +388,64 @@ def test_unknown_run_is_404(client: TestClient) -> None:
     assert client.get(
         f"/api/v1/knowledge/onboarding-runs/{uuid.uuid4()}", headers=_auth(token)
     ).status_code == 404
+
+
+# --- Revisões (0004 §1, CA-4) ----------------------------------------------
+
+
+def test_revision_copies_answers_from_published_run(client: TestClient) -> None:
+    token = _signup(client)
+    answers = {"business.public_name": "Loja", "agent.tone": "acolhedor e consultivo"}
+    published = _publish(client, token, answers).json()["run"]
+
+    revision = client.post(
+        f"/api/v1/knowledge/onboarding-runs/{published['id']}/revisions", headers=_auth(token)
+    )
+
+    assert revision.status_code == 201
+    body = revision.json()
+    assert body["id"] != published["id"]
+    assert body["status"] == "draft"
+    assert body["answers"] == answers
+    assert body["knowledge_base_id"] is None
+    assert body["template_code"] == "default_business_v2"
+    again = client.post(
+        f"/api/v1/knowledge/onboarding-runs/{published['id']}/revisions", headers=_auth(token)
+    )
+    assert again.status_code == 409
+    assert again.json()["detail"]["draft_run_id"] == body["id"]
+
+
+def test_revision_of_unpublished_run_is_409(client: TestClient) -> None:
+    token = _signup(client)
+    draft = _create_run(client, token, {"business.public_name": "Loja"}).json()
+
+    response = client.post(
+        f"/api/v1/knowledge/onboarding-runs/{draft['id']}/revisions", headers=_auth(token)
+    )
+
+    assert response.status_code == 409
+
+
+def test_revision_of_legacy_v1_run_keeps_compatible_answers(
+    client: TestClient, db_session
+) -> None:
+    token = _signup(client)
+    base = _base(client, token)
+    legacy = _legacy_run(
+        db_session,
+        base["company_id"],
+        base["id"],
+        template_code="default_business_v1",
+        template_version=1,
+        status=KnowledgeOnboardingRunStatus.PUBLISHED,
+        answers={"business.public_name": "Loja", "codigo_antigo": "x"},
+    )
+
+    revision = client.post(
+        f"/api/v1/knowledge/onboarding-runs/{legacy.id}/revisions", headers=_auth(token)
+    )
+
+    assert revision.status_code == 201
+    assert revision.json()["answers"] == {"business.public_name": "Loja"}
+    assert revision.json()["template_version"] == 2

@@ -161,6 +161,20 @@ def preview_knowledge_onboarding_run(
 
 
 @router.post(
+    "/onboarding-runs/{run_id}/revisions",
+    response_model=KnowledgeOnboardingRunOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_knowledge_onboarding_revision(
+    run_id: uuid.UUID,
+    db: DbSession,
+    company: CurrentCompany,
+    _owner: CurrentOwner,
+) -> KnowledgeOnboardingRunOut:
+    return service.create_onboarding_revision(db, company, run_id)
+
+
+@router.post(
     "/onboarding-runs/{run_id}/publish",
     response_model=KnowledgeOnboardingPublishOut,
 )

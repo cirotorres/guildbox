@@ -951,6 +951,22 @@ def get_template(code: str) -> KnowledgeOnboardingTemplateDefinitionOut:
     )
 
 
+def create_onboarding_revision(
+    db: Session, company: Company, run_id: uuid.UUID
+) -> KnowledgeOnboardingRunOut:
+    """Novo rascunho no template atual a partir de um run publicado."""
+    source = _get_onboarding_run(db, company, run_id)
+    if source.status != KnowledgeOnboardingRunStatus.PUBLISHED:
+        raise KnowledgeOnboardingConflictError(
+            "Só é possível criar revisão a partir de um onboarding publicado."
+        )
+    template = _onboarding_template(DEFAULT_TEMPLATE_CODE)
+    codes = {question.code for section in template.sections for question in section.questions}
+    # Runs v1 podem ter códigos que o template atual não conhece.
+    answers = {code: value for code, value in (source.answers or {}).items() if code in codes}
+    return _run_out(_new_draft(db, company, answers, template))
+
+
 def list_onboarding_runs(db: Session, company: Company) -> list[KnowledgeOnboardingRunOut]:
     stmt = (
         select(KnowledgeOnboardingRun)
