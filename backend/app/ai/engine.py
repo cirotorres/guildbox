@@ -95,17 +95,14 @@ def _run_playground_with_planner(
     )
     decision = outcome.decision
     if decision is None:
-        result = run_for_agent(
-            db, company, agent, message, history=[], usage_origin=AIUsageOrigin.PLAYGROUND
-        )
-        return result.model_copy(
-            update={
-                "warnings": [
-                    *result.warnings,
-                    "router_source:fallback",
-                    f"router_fallback:{outcome.error_code}",
-                ]
-            }
+        # Mesmo fallback explícito do runtime (emenda E5 da 0009).
+        return _fixed_result(
+            replies.PLANNER_FAILURE_MESSAGE,
+            [
+                "planner_unavailable",
+                "router_source:fallback",
+                f"router_fallback:{outcome.error_code}",
+            ],
         )
 
     route_warnings = [f"router:{decision.route.value}", "router_source:llm"]

@@ -283,70 +283,114 @@ def test_low_confidence_routes_to_clarification(client, db_session, monkeypatch,
     assert "router:clarify" in result.outbound_message.warning_codes
 
 
-@pytest.mark.parametrize(
-    ("planner_provider", "code"),
-    [
-        (FakePlannerProvider(error=AIProviderError("x")), "provider_error"),
-        (FakePlannerProvider(default=None), "schema_violation"),
-    ],
-)
-def test_planner_failure_falls_back_to_deterministic(
-    client, db_session, monkeypatch, llm_router, planner_provider, code
-):
-    _token, company, channel, _agent = _setup(client, db_session)
-    llm_router(planner_provider)
-    _chat(monkeypatch)
-
-    result = process_inbound_message(db_session, company, _inbound(channel["id"], 1, "Bom dia"))
-
-    assert result.outbound_message.content.startswith("Olá! Tudo bem?")
-    assert f"router_fallback:{code}" in result.outbound_message.warning_codes
-    assert "router_source:fallback" in result.outbound_message.warning_codes
-
-
-def test_deterministic_mode_unchanged(client, db_session, monkeypatch, llm_router):
-    """CA-2: com timeout do planner, a resposta é a mesma do modo deterministic."""
-    _token, company, channel, _agent = _setup(client, db_session)
-    messages = (
-        "Vocês abrem na sexta-feira?",
-        "Bom dia",
-        "Vocês entregam na Lua?",
-        "pode sim",
-    )
-    deterministic_chat = _chat(monkeypatch)
-    expected = []
-    for index, message in enumerate(messages, start=1):
-        result = process_inbound_message(
-            db_session, company, _inbound(channel["id"], index, message)
-        )
-        expected.append(
-            (result.action, result.outbound_message.content, result.outbound_message.warning_codes)
-        )
-
+def _planner_failures():
     timeout = AIProviderError("Falha ao consultar o Ollama")
     timeout.__cause__ = httpx.ReadTimeout("lento")
-    llm_router(FakePlannerProvider(error=timeout))
-    llm_chat = _chat(monkeypatch)
-    actual = []
-    for index, message in enumerate(messages, start=1):
-        result = process_inbound_message(
-            db_session,
-            company,
-            _inbound(channel["id"], 100 + index, message).__class__(
-                **{
-                    **_inbound(channel["id"], 100 + index, message).__dict__,
-                    "external_conversation_id": "conversation-llm",
-                }
-            ),
-        )
-        actual.append(
-            (result.action, result.outbound_message.content, result.outbound_message.warning_codes)
+    return [
+        ("timeout", FakePlannerProvider(error=timeout)),
+        ("provider_error", FakePlannerProvider(error=AIProviderError("HTTP 500"))),
+        ("invalid_json", _RawPlanner("isto não é json")),
+        ("schema_violation", _RawPlanner('{"route": "answer"}')),
+    ]
+
+
+class _RawPlanner(FakePlannerProvider):
+    def __init__(self, raw: str) -> None:
+        super().__init__()
+        self.raw = raw
+
+    def chat(self, messages, *, response_format=None):
+        self.calls.append(list(messages))
+        return AICompletion(
+            content=self.raw, provider="fake", model="router", usage=AICompletionUsage()
         )
 
-    assert len(deterministic_chat.calls) == len(llm_chat.calls)
-    for (exp_action, exp_answer, exp_codes), (action, answer, codes) in zip(
-        expected, actual, strict=True
-    ):
-        assert action == exp_action
-        assert answer == exp_answer
-        assert codes == [*exp_codes, "router_source:fallback", "router_fallback:timeout"]
+
+@pytest.mark.parametrize(
+    ("code", "planner_provider"), _planner_failures(), ids=[code for code, _ in _planner_failures()]
+)
+def test_planner_failure_uses_safe_explicit_fallback(
+    client, db_session, monkeypatch, llm_router, code, planner_provider
+):
+    """Emenda E5: sem roteador determinístico, a falha do planner é segura e explícita."""
+    from app.agent_runtime import replies, runtime
+
+    _token, company, channel, _agent = _setup(client, db_session)
+    llm_router(planner_provider)
+    chat = _chat(monkeypatch)
+    monkeypatch.setattr(
+        runtime.AppointmentCapabilityV2,
+        "handle",
+        lambda *_a: (_ for _ in ()).throw(AssertionError("agenda não roda")),
+    )
+
+    result = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Vocês abrem na sexta-feira?")
+    )
+
+    assert chat.calls == []
+    assert result.action == ProcessingAction.AI_RESPONSE_PENDING
+    assert result.outbound_message.content == replies.PLANNER_FAILURE_MESSAGE
+    assert result.outbound_message.needs_human is False
+    assert result.outbound_message.warning_codes == [
+        "planner_unavailable",
+        "router_source:fallback",
+        f"router_fallback:{code}",
+    ]
+    assert result.conversation.status not in ("waiting_human", "human_active")
+
+
+def test_planner_down_keeps_explicit_human_path_and_ignores_offer_regex(
+    client, db_session, monkeypatch, llm_router
+):
+    from app.agent_runtime import replies
+
+    _token, company, channel, _agent = _setup(client, db_session)
+    llm_router(
+        FakePlannerProvider(
+            decisions={"Vocês entregam na Lua?": {"route": "answer", "confidence": 0.9}}
+        )
+    )
+    _chat(monkeypatch)
+    process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "Vocês entregam na Lua?")
+    )
+    router = llm_router(FakePlannerProvider(error=AIProviderError("HTTP 503")))
+
+    # "sim" com oferta pendente não vira handoff por regex: o planner caiu.
+    offer = process_inbound_message(db_session, company, _inbound(channel["id"], 2, "sim"))
+    assert offer.outbound_message.content == replies.PLANNER_FAILURE_MESSAGE
+    assert "falar com um atendente" in replies.PLANNER_FAILURE_MESSAGE
+    # A instrução da mensagem leva ao guardrail pré-planner, que não depende dele.
+    human = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 3, "quero falar com um atendente")
+    )
+    assert human.action == ProcessingAction.WAITING_HUMAN
+    assert len(router.calls) == 1
+
+
+def test_tools_mode_then_planner_failure_ends_in_safe_fallback(
+    client, db_session, monkeypatch, llm_router
+):
+    from app.agent_runtime import replies
+    from app.ai.provider import AIProviderToolsUnsupportedError
+
+    _token, company, channel, _agent = _setup(client, db_session)
+    llm_router(FakePlannerProvider(error=AIProviderError("HTTP 500")))
+    monkeypatch.setattr(get_settings(), "agent_router", "tools")
+
+    class NoTools:
+        def chat(self, messages, *, response_format=None, tools=None):
+            raise AIProviderToolsUnsupportedError("sem tools")
+
+    monkeypatch.setattr(ai_engine, "get_ai_provider", lambda: NoTools())
+
+    result = process_inbound_message(db_session, company, _inbound(channel["id"], 1, "oi"))
+
+    assert result.outbound_message.content == replies.PLANNER_FAILURE_MESSAGE
+    assert result.outbound_message.warning_codes == [
+        "planner_unavailable",
+        "router_source:fallback",
+        "router_fallback:provider_error",
+        "router_fallback:tools_unsupported",
+    ]

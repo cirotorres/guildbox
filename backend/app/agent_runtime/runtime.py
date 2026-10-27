@@ -6,7 +6,7 @@ from time import monotonic_ns
 
 from sqlalchemy.orm import Session
 
-from app.agent_runtime import human_offer, planner, replies, tools
+from app.agent_runtime import planner, replies, tools
 from app.agent_runtime.capabilities import (
     AgentCapabilityKind,
     AgentTurnContext,
@@ -181,19 +181,7 @@ def _run_llm_router_turn(
         ),
     )
     if outcome.decision is None:
-        result = _planner_fallback(
-            db,
-            company,
-            customer=customer,
-            conversation=conversation,
-            inbound_message=inbound_message,
-            agent=agent,
-            history=history,
-            human_offer_pending=human_offer_pending,
-        )
-        return _with_warnings(
-            result, ["router_source:fallback", f"router_fallback:{outcome.error_code}"]
-        )
+        return planner_failure_result(outcome.error_code)
 
     decision = outcome.decision
     context = AgentTurnContext(
@@ -393,31 +381,19 @@ def _elapsed_ms(started_ns: int) -> int:
     return max(0, (monotonic_ns() - started_ns) // 1_000_000)
 
 
-def _planner_fallback(
-    db: Session,
-    company: Company,
-    *,
-    customer: Customer,
-    conversation: Conversation,
-    inbound_message: Message,
-    agent: Agent,
-    history: list[dict[str, str]],
-    human_offer_pending: bool,
-) -> AgentTurnResult:
-    """Mesma resposta do modo deterministic, inclusive a leitura da oferta de humano."""
-    if human_offer_pending:
-        if human_offer.confirms_human_offer(inbound_message.content):
-            return _handoff(["human_offer_accepted"])
-        if human_offer.declines_human_offer(inbound_message.content):
-            return _human_offer_declined()
-    return _run_deterministic_turn(
-        db,
-        company,
-        customer=customer,
-        conversation=conversation,
-        inbound_message=inbound_message,
-        agent=agent,
-        history=history,
+def planner_failure_result(error_code: str | None) -> AgentTurnResult:
+    """Fallback final explícito quando o planner falha (emenda E5 da 0009).
+
+    Não chama o modelo principal, não abre agenda e não lê "sim/não" por regex:
+    responde uma mensagem fixa que pede para reformular e indica o caminho para
+    um atendente que não depende do planner (guardrail `HUMAN_PATTERNS`).
+    """
+    return AgentTurnResult(
+        kind=AgentTurnKind.AI_RESPONSE,
+        answer=replies.PLANNER_FAILURE_MESSAGE,
+        needs_human=False,
+        capability=AgentCapabilityKind.AI,
+        warnings=["planner_unavailable", "router_source:fallback", f"router_fallback:{error_code}"],
     )
 
 

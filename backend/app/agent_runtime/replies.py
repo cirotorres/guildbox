@@ -15,6 +15,13 @@ CLARIFICATION_MESSAGE = (
     "Só para eu não entender errado: você quer fazer uma ação, "
     "como agendar ou falar com um atendente, ou quer tirar uma dúvida?"
 )
+# Falha do planner (emenda E5 da 0009): resposta segura, sem modelo nem ação.
+# A instrução final casa com HUMAN_PATTERNS, que roda antes do planner.
+PLANNER_FAILURE_MESSAGE = (
+    "Desculpe, tive um problema para entender sua mensagem agora. Pode escrever "
+    'de novo com outras palavras? Se preferir, é só dizer "quero falar com um '
+    'atendente".'
+)
 EMPTY_MESSAGE_REPLY = (
     "Recebi sua mensagem, mas não consegui ver nenhum texto. "
     "Pode me escrever o que você precisa?"
