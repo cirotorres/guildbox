@@ -67,7 +67,8 @@ def apply_extraction(
     if service_match is not None:
         knowledge, _, _ = service_match
         service_id = str(knowledge.id)
-        if data.get("service_id") != service_id:
+        # Escolher o serviço pela primeira vez não invalida o que já foi ofertado.
+        if data.get("service_id") not in (None, service_id):
             selection_context_changed = True
             data.pop("offered_slots", None)
         data["service_id"] = service_id
@@ -167,6 +168,8 @@ def match_service(
     ranked = _rank_services_by_natural_text(normalized, services)
     if not ranked:
         return None
+    if len(_services_covering_all_terms(normalized, services)) > 1:
+        return None
     best_score, best = ranked[0]
     second_score = ranked[1][0] if len(ranked) > 1 else 0.0
     if (
@@ -204,10 +207,12 @@ def _service_candidates(
     if not ranked or ranked[0][0] < _SERVICE_MATCH_MIN_SCORE:
         return []
     best_score = ranked[0][0]
+    covering = _services_covering_all_terms(normalized, services)
     close_matches = [
         row
         for score, row in ranked[:5]
         if best_score - score <= max(_SERVICE_MATCH_MIN_MARGIN, 0.08)
+        or (len(covering) > 1 and row in covering)
     ]
     if len(close_matches) <= 1:
         return []
@@ -218,6 +223,34 @@ def _service_candidates(
         }
         for knowledge, _, _ in close_matches
     ]
+
+
+def _services_covering_all_terms(
+    normalized: str,
+    services: list[tuple[Knowledge, CatalogItem, ServiceDetails]],
+) -> list[tuple[Knowledge, CatalogItem, ServiceDetails]]:
+    """Serviços cujos campos, somados, contêm todos os termos do cliente.
+
+    Mais de um serviço assim é ambiguidade real, mesmo que um deles tenha o
+    melhor campo isolado: a escolha fica com o cliente.
+    """
+    query_tokens = _meaningful_tokens(normalized)
+    if not query_tokens:
+        return []
+    covering = []
+    for row in services:
+        knowledge, item, _ = row
+        service_tokens: set[str] = set()
+        for value in (
+            knowledge.name,
+            getattr(item, "category", None),
+            getattr(item, "description", None),
+            getattr(item, "notes", None),
+        ):
+            service_tokens |= _meaningful_tokens(parser.normalize(value or ""))
+        if query_tokens <= service_tokens:
+            covering.append(row)
+    return covering
 
 
 def _service_from_candidate_selection(

@@ -41,7 +41,8 @@ def test_parser_extracts_core_fields_without_model_authority() -> None:
     assert extraction.looks_like_operation is True
     assert parser.is_confirmation("pode confirmar") is True
     assert parser.is_cancel("não quero mais") is True
-    assert parser.is_light_touch("Olá tudo bem") is True
+    # O contrato recebe texto normalizado, como no código de produção.
+    assert parser.is_light_touch(parser.normalize("Olá tudo bem")) is True
 
 
 def test_policy_does_not_treat_business_hours_as_scheduling_operation() -> None:

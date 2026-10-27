@@ -250,6 +250,36 @@ horários" porque o extractor mockado devolvia a data fixa `30/07/2026`, já
 no passado em 2026-10-27. O teste passou a usar uma data relativa (hoje + 3
 dias). É dependência de relógio do próprio teste, não regressão.
 
+### T6 — itens 21–23
+
+- **21 (código)**: os padrões "dia N … hora", "dd/mm … hora" e "dia da
+  semana … hora" de `policy.looks_like_scheduling_operation` passam a
+  aceitar espaço entre número e unidade (`15 horas`, `15 h`). Falha
+  secundária revelada no mesmo teste, escondida atrás da primeira asserção
+  desde `3e42d5d`: `parser.is_light_touch("Olá tudo bem")` recebia texto
+  cru, mas o contrato (`normalized: str`) e todo chamador de produção passam
+  texto normalizado → **teste** ajustado para `parser.normalize(...)`.
+- **22 (investigado → código)**: a causa não é `service_matched` (vem
+  `True`), e sim `professional_matched=False`. `apply_extraction` tratava
+  "serviço definido pela primeira vez" como troca de serviço e descartava
+  `offered_slots` antes de procurar o profissional neles. Lógica presente
+  desde `3e42d5d`, não regressão de `8032564`. Agora só uma troca para
+  *outro* serviço invalida a oferta. No fluxo V1 real não muda nada, porque
+  oferta sempre exige serviço; o contrato do resolver fica coerente.
+- **23 (código)**: a SPEC cita "regra 29 de `PRODUCT.md`", que trata de
+  outra coisa (o LLM nunca grava reserva). A regra aplicável é
+  `features/SCHEDULING.md`: "quando a descrição do cliente combina com mais
+  de um serviço, o Agent não escolhe por impulso". Causa: o score usa o
+  máximo por campo, e "Plano inicial" vencia porque a descrição dele cobre a
+  frase inteira, embora "Consulta inicial" também cubra todos os termos
+  somando nome e descrição. Novo `_services_covering_all_terms`: com mais de
+  um serviço cobrindo todos os termos, `match_service` não escolhe e
+  `_service_candidates` lista esses serviços na ordem do ranking. O teste
+  vizinho de match por descrição continua verde (só um serviço cobre).
+
+Regressão da área (`test_scheduling*`, pipeline, classificador, avaliação
+de intenções, playground): 170 aprovados, 1 falha (item 24, T7).
+
 ## Verificação final
 
 | Verificação | Comando | Resultado | Data |

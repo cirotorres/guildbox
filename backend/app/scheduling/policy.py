@@ -64,10 +64,10 @@ def looks_like_scheduling_operation(normalized: str) -> bool:
         r"\b(deixar|separar|guardar)\s+(um\s+)?horario\b",
         r"\b(d[aá]|da|tem)\s+para\s+(marcar|agendar|reservar)\b",
         r"\btem\s+como\s+(marcar|agendar|reservar)\b",
-        r"\bdia\s+\d{1,2}\b.*\b(\d{1,2})(h|hora|horas|:\d{2})\b",
-        r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b.*\b(\d{1,2})(h|hora|horas|:\d{2})\b",
+        r"\bdia\s+\d{1,2}\b.*\b(\d{1,2})\s?(h|hora|horas|:\d{2})\b",
+        r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b.*\b(\d{1,2})\s?(h|hora|horas|:\d{2})\b",
         r"\b(hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)\b"
-        r".*\b(\d{1,2})(h|hora|horas|:\d{2})\b",
+        r".*\b(\d{1,2})\s?(h|hora|horas|:\d{2})\b",
     )
     return any(re.search(pattern, normalized) for pattern in operation_patterns)
 
