@@ -126,6 +126,7 @@ def evaluate(
                 "ok": got is not None and matches(case["expected"], got),
                 "fallback": outcome.decision is None,
                 "error_code": outcome.error_code,
+                "error_detail": outcome.error_detail,
                 "latency_ms": outcome.latency_ms,
                 "message": case["message"],
                 "expected": case["expected"],
@@ -170,7 +171,10 @@ def report(results: list[dict], *, provider_name: str, model: str, mode: str) ->
             for name, items in sorted(groups.items())
         },
         "failures": [
-            {key: item[key] for key in ("id", "message", "expected", "got", "error_code")}
+            {
+                key: item[key]
+                for key in ("id", "message", "expected", "got", "error_code", "error_detail")
+            }
             for item in results
             if not item["ok"]
         ],

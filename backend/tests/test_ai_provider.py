@@ -187,3 +187,30 @@ def test_build_router_provider_uses_router_settings_with_fallback_to_ollama_defa
     assert defaults.agent_router_history_messages == 6
     with pytest.raises(ValueError):
         build_router_provider(Settings(_env_file=None, agent_router_provider="openai"))
+
+
+def test_chat_sends_think_only_when_configured() -> None:
+    from app.ai.provider import ChatMessage, build_router_provider
+    from app.core.config import Settings
+
+    payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        return httpx.Response(200, json={"message": {"content": "ok"}})
+
+    plain = make_provider(handler)
+    reasoning = OllamaProvider(
+        api_key="k", base_url="https://ollama.test", chat_model="m", embedding_model="e",
+        think="low", transport=httpx.MockTransport(handler),
+    )
+    plain.chat([ChatMessage("user", "oi")])
+    reasoning.chat([ChatMessage("user", "oi")])
+
+    assert "think" not in payloads[0]
+    assert payloads[1]["think"] == "low"
+    router = build_router_provider(
+        Settings(_env_file=None, ollama_api_key="k", agent_router_think="low")
+    )
+    assert router.think == "low"
+    assert build_router_provider(Settings(_env_file=None, ollama_api_key="k")).think is None

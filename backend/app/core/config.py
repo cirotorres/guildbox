@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     agent_router_timeout_seconds: float = Field(default=4.0, ge=0.5, le=30.0)
     agent_router_min_confidence: float = Field(default=0.55, ge=0.0, le=1.0)
     agent_router_history_messages: int = Field(default=6, ge=0, le=20)
+    # `think` do Ollama para o planner; vazio não envia (ex.: "low" no gpt-oss).
+    agent_router_think: str = ""
 
     # Armazenamento de objetos (S3-compatível)
     s3_endpoint_url: str = ""

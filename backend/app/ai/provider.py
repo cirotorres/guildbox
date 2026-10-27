@@ -96,6 +96,7 @@ class OllamaProvider:
         embedding_api_key: str | None = None,
         timeout_seconds: float = 30.0,
         transport: httpx.BaseTransport | None = None,
+        think: str | None = None,
     ) -> None:
         if not api_key.strip():
             raise ValueError("OLLAMA_API_KEY não configurada")
@@ -110,6 +111,8 @@ class OllamaProvider:
         self.embedding_model = embedding_model
         self.timeout_seconds = timeout_seconds
         self.transport = transport
+        # Esforço de raciocínio do Ollama (`think`), ex.: "low" nos modelos gpt-oss.
+        self.think = think or None
 
     def complete(self, context: str) -> AICompletion:
         """Compatibilidade dos chamadores antigos; será removido na 0009."""
@@ -138,6 +141,8 @@ class OllamaProvider:
         }
         if response_format is not None:
             payload["format"] = response_format
+        if self.think is not None:
+            payload["think"] = self.think
         data = self._post("/api/chat", payload)
         message = data.get("message")
         if not isinstance(message, dict):
@@ -305,6 +310,7 @@ def build_router_provider(settings: Settings | None = None) -> AIProvider:
         embedding_api_key=current_settings.ollama_embedding_api_key,
         embedding_model=current_settings.ollama_embedding_model,
         timeout_seconds=current_settings.agent_router_timeout_seconds,
+        think=current_settings.agent_router_think or None,
     )
 
 
