@@ -19,6 +19,8 @@ def start(
     model: str,
     conversation_id: uuid.UUID | None = None,
     inbound_message_id: uuid.UUID | None = None,
+    prompt_characters: int | None = None,
+    evidence_count: int | None = None,
 ) -> AIUsageRecord:
     record = AIUsageRecord(
         company_id=company_id,
@@ -30,6 +32,8 @@ def start(
         provider=provider[:50],
         model=model[:255],
         started_at=datetime.now(UTC),
+        prompt_characters=prompt_characters,
+        evidence_count=evidence_count,
     )
     db.add(record)
     db.commit()

@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Numeric, String
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, Numeric, String
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -81,6 +81,9 @@ class AIUsageRecord(Base, UUIDPrimaryKeyMixin, TenantMixin, TimestampMixin):
         BigInteger, nullable=True
     )
     failure_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # Tamanho total das mensagens enviadas e fontes do turno (spec 0005).
+    prompt_characters: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    evidence_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     # Permanecem nulos até existir uma política comercial versionada.
     provider_cost_amount: Mapped[Decimal | None] = mapped_column(

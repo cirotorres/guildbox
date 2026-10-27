@@ -136,6 +136,8 @@ def run_for_agent(
         model=settings.ollama_chat_model,
         conversation_id=conversation_id,
         inbound_message_id=inbound_message_id,
+        prompt_characters=sum(len(item.content) for item in built.messages),
+        evidence_count=len(built.sources),
     )
     started_ns = monotonic_ns()
     try:
