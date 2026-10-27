@@ -294,3 +294,13 @@ def test_chat_tools_unsupported_raises_specific_error() -> None:
     with pytest.raises(AIProviderError) as caught:
         make_provider(other_400).chat([ChatMessage("user", "oi")])
     assert not isinstance(caught.value, AIProviderToolsUnsupportedError)
+
+
+def test_agent_router_default_is_llm() -> None:
+    from pathlib import Path
+
+    from app.core.config import Settings
+
+    assert Settings.model_fields["agent_router"].default == "llm"
+    example = (Path(__file__).resolve().parents[1] / ".env.example").read_text()
+    assert "\nAGENT_ROUTER=llm\n" in example
