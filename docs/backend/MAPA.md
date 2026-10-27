@@ -94,6 +94,8 @@ backend/
     │   └── models.py           ai_usage_records
     ├── knowledge/              Bases (principal), políticas, FAQ, produtos, serviços, onboarding
     │   ├── structured_indexing.py  embeddings de itens estruturados e do Perfil (rebuild total)
+│   ├── catalog_lookup.py   consulta estruturada do catálogo (pg_trgm) e query_from_message
+│   ├── pricing.py          format_price: única formatação de preço (pt-BR)
     │   ├── onboarding.py       respostas → preview por destino (puro, sem DB)
     │   ├── onboarding_templates.py  carrega/valida JSON de templates (target, scope)
     │   └── onboarding_templates/default_business_v2.json  template atual (v1 só leitura)
@@ -269,6 +271,7 @@ Enumeradas do objeto FastAPI em 2026-10-08. A coluna "função" é o handler no
 |---|---|---|---|
 | POST | `/ai/agents/{agent_id}/playground` | autenticado | `run_agent_playground` |
 | POST | `/ai/agents/{agent_id}/knowledge-search` | autenticado | `search_agent_knowledge` |
+| POST | `/ai/agents/{agent_id}/catalog-lookup` | autenticado | `lookup_agent_catalog` (spec 0006) |
 
 ### conversations (`app/conversations/router.py`)
 

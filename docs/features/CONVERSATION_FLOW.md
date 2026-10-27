@@ -502,15 +502,21 @@ A ordem atual é:
      sem nenhum resultado lexical, devolve `SAFE_FALLBACK` com handoff
      (`retrieval_unavailable`).
 
-4. **Sem evidência**
+4. **Catálogo consultado** (spec 0006) — se `catalog_lookup.query_from_message`
+   reconhece uma pergunta de catálogo, `lookup` lê os itens da tabela; com
+   itens, as fontes de produto/serviço vindas da busca saem da evidência (sem
+   duplicar) e o turno ganha o bloco `CATÁLOGO CONSULTADO (JSON, dados
+   confiáveis da tabela)`. As fontes da resposta incluem os itens consultados.
 
-   - sem fontes **e** sem Perfil publicado: oferta de humano, sem chamar o
+5. **Sem evidência**
+
+   - sem fontes, sem itens de catálogo **e** sem Perfil publicado: oferta de humano, sem chamar o
      modelo (`human_offer_pending`);
    - sem fontes, mas com Perfil: o modelo é chamado mesmo assim, com a Ficha
      no `system`. O Perfil publicado conta como evidência institucional
      (`PRODUCT.md`, regra 14).
 
-5. **Modelo** — sempre escreve a resposta final quando há provedor. As
+6. **Modelo** — sempre escreve a resposta final quando há provedor. As
    mensagens são montadas por `context_builder.build_agent_messages()`:
 
    ```text
@@ -526,16 +532,17 @@ A ordem atual é:
    histórico e o restante para a evidência. Bloco cortado gera
    `context_truncated:system|history|evidence`, gravado em `warning_codes`.
 
-6. **Validação** — `validator.validate_answer()`: resposta vazia ou longa
+7. **Validação** — `validator.validate_answer()`: resposta vazia ou longa
    demais vira `SAFE_FALLBACK`; `[NEEDS_HUMAN]` ou admissão de falta de
    informação vira oferta de humano; `leak_check` troca por oferta de humano
    (`instruction_leak`) a resposta que repete literalmente um item de "nunca
    prometa" ou "não responda sobre" com 12 caracteres ou mais.
 
-7. **Provedor indisponível** — melhor fonte é FAQ com score ≥ 0,70 → texto
-   literal da FAQ (`provider_unavailable`, `faq_direct_fallback`); senão,
-   preço do catálogo (`catalog_price_fallback`); senão `SAFE_FALLBACK` com
-   handoff.
+8. **Provedor indisponível** — melhor fonte é FAQ com score ≥ 0,70 → texto
+   literal da FAQ (`provider_unavailable`, `faq_direct_fallback`); senão, os
+   itens consultados formatados por `format_price`, por exemplo
+   "Tenho sim. Corte clássico: R$ 45,00 · 30 min." (`catalog_price_fallback`);
+   senão `SAFE_FALLBACK` com handoff.
 
 Oferta de humano pendente: se o cliente confirmar com “sim”, “pode chamar” ou
 variações simples, a conversa vai para atendimento humano; se recusar, a
@@ -562,14 +569,15 @@ conhecimento estruturado que entra no prompt como evidência.
 - se uma saudação simples resolve, para ali;
 - se agenda resolve, para ali;
 - busca unificada (estruturado + documentos, sempre);
+- pergunta de catálogo: consulta a tabela e envia o bloco CATÁLOGO CONSULTADO;
 - sem fontes e sem Perfil: oferece chamar humano, sem modelo;
 - com fontes ou com Perfil: o modelo escreve a resposta (FAQ forte também
   passa pelo modelo);
 - se a resposta admitir falta de informação ou vazar instrução interna,
   oferece humano;
 - se o cliente aceita a oferta ou pede humano explicitamente, chama humano;
-- se o provedor falhar: FAQ forte literal, depois preço do catálogo, depois
-  humano.
+- se o provedor falhar: FAQ forte literal, depois os itens consultados do
+  catálogo, depois humano.
 
 ## Onde mexer quando algo der errado
 
@@ -582,4 +590,5 @@ conhecimento estruturado que entra no prompt como evidência.
 | Documento não aparece como fonte | status de processamento/indexação e `search_documents()` |
 | Resposta chamou humano com fonte existente | `ai/validator.py` (`leak_check`, sinais de falta de informação) |
 | Modelo inventou ou respondeu sem base | `ai/context_builder.py` (`build_agent_messages`) e regras do Agent |
+| Preço/duração errados ou item de catálogo não encontrado | `knowledge/catalog_lookup.py` (`query_from_message`, `lookup`) e `POST /ai/agents/{id}/catalog-lookup` |
 | Aviso `context_truncated:*` frequente | `AI_CONTEXT_MAX_CHARACTERS` e `ai_usage_records.prompt_characters` |

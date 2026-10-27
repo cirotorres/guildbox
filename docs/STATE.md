@@ -80,6 +80,10 @@ produto ainda não é um SaaS de produção autônomo.
   alteração, com recuperação de reindexação órfã;
 - status de reindexação por Base e botão manual de reindexação para Owner;
 - busca estruturada híbrida: semântica quando indexada, lexical como fallback;
+- catálogo como consulta (spec 0006): preço, duração e disponibilidade saem
+  da tabela por `catalog_lookup` (trigram `pg_trgm`), nunca de texto
+  embedado; bloco "CATÁLOGO CONSULTADO" no turno; fallback tipado em pt-BR;
+  endpoint técnico `POST /ai/agents/{id}/catalog-lookup`;
 - CSV/XLSX com processamento e preview;
 - chunks, embeddings, pgvector e retrieval;
 - storage local substituível por S3/R2.

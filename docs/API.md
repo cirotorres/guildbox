@@ -657,6 +657,7 @@ O frontend pode consultar o detalhe periodicamente enquanto houver
 |---|---|---|
 | `POST /ai/agents/{agent_id}/playground` | autenticado | simula resposta sem persistir conversa nem enviar canal |
 | `POST /ai/agents/{agent_id}/knowledge-search` | autenticado | inspeciona retrieval; tela técnica secundária |
+| `POST /ai/agents/{agent_id}/catalog-lookup` | autenticado | consulta técnica do catálogo do Agent (spec 0006); não usar na UI de operação |
 
 Playground:
 
@@ -672,6 +673,19 @@ gravados em `warning_codes` das mensagens): `context_truncated:system`,
 `context_truncated:history`, `context_truncated:evidence`,
 `retrieval_degraded`, `faq_direct_fallback`, `instruction_leak`. `sources`
 pode trazer `kind=policy` e `kind=company_profile`.
+
+Consulta técnica de catálogo:
+
+```json
+{"text":"barba","kind":"service","category":null,"max_price":"50","min_price":null,
+ "sort":"relevance","limit":5,"only_available":false}
+```
+
+`limit` é obrigatório (1..20; fora disso, 422). Resposta: lista de itens com
+`knowledge_id`, `knowledge_base_id`, `kind`, `name`, `description`,
+`category`, `price_mode`, `price_amount` (decimal em texto), `currency`,
+`availability`, `notes`, `duration_minutes`, `requires_scheduling`, `sku`,
+`unit` e `score`. Agent de outra Company: 404.
 
 Handoff por conhecimento insuficiente é regra da plataforma, não uma
 configuração que o cliente precise repetir nas instruções do Agent:

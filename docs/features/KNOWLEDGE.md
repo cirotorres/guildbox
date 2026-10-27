@@ -38,18 +38,29 @@ dos dois altera o Perfil.
   seções (identidade, localização, atendimento, pagamento), por busca
   semântica e lexical, sempre com o texto atual e sem os campos excluídos pelo
   Agent.
-- Políticas são fontes legítimas de resposta. Até a spec 0005 chegam ao prompt
-  no bloco "REGRAS CONFIÁVEIS DA EMPRESA" (e não como evidência).
-- O comportamento do Agent entra no bloco "INSTRUÇÕES DE MAIOR PRIORIDADE"
-  (uso de emojis, identificação, quando chamar humano, assuntos proibidos,
-  nunca prometer, complemento deste funcionário).
-- FAQ entra como evidência estruturada. Quando o modelo admite falta de
-  informação, mas existe uma FAQ com correspondência forte, o backend responde
-  com a resposta cadastrada da FAQ para evitar handoff indevido.
-- Produtos entram como catálogo estruturado para dúvidas sobre itens, preço,
-  indicação, disponibilidade e observações.
-- Serviços entram como catálogo estruturado e também podem alimentar o fluxo de
-  agendamento quando marcados como agendáveis.
+- Políticas são fontes legítimas de resposta e entram como evidência do turno
+  (spec 0005), com prioridade no desempate.
+- O comportamento do Agent entra no `system`, no bloco [FUNCIONÁRIO] (uso de
+  emojis, identificação, quando chamar um atendente, assuntos proibidos, nunca
+  prometer, regras livres), seguido do complemento deste funcionário e da
+  Ficha da Empresa.
+- FAQ entra como evidência estruturada e o modelo sempre escreve a resposta;
+  a FAQ literal só é usada quando o provedor de IA está indisponível.
+- **Catálogo como consulta (spec 0006):** produtos e serviços são lidos da
+  tabela por `knowledge/catalog_lookup.py::lookup` (trigram `pg_trgm` + ILIKE,
+  com embedding só como complemento; filtros por tipo, categoria, faixa de
+  preço e disponibilidade; ordenação por relevância ou preço). Quando a
+  mensagem tem sinal de catálogo (`query_from_message`: preço, "tem",
+  "vocês têm", "fazem", "vendem", "serviço", "produto" ou nomes/categorias do
+  catálogo), o modelo recebe o bloco `CATÁLOGO CONSULTADO (JSON, dados
+  confiáveis da tabela)` e a instrução de usar só esse bloco para preço,
+  duração e disponibilidade. O índice semântico e o excerpt lexical de
+  produto/serviço levam só tipo, nome, categoria, descrição e observações:
+  **preço, disponibilidade, duração, SKU e unidade nunca saem de texto
+  embedado**. A única formatação de preço é `knowledge/pricing.py::format_price`
+  (`R$ 45,00`, `a partir de R$ 45,00`, `sob consulta`).
+- Serviços agendáveis também alimentam a agenda V2, que lê o catálogo pelo
+  mesmo `lookup`.
 - Documentos entram no RAG vetorial somente depois de processar e indexar.
 
 FAQ, Produtos e Serviços não dependem de embeddings para funcionar; o índice

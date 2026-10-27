@@ -15,6 +15,8 @@ from app.ai import context_builder, instant_responses, retrieval
 from app.companies.models import CompanyProfile, User
 from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.knowledge import catalog_lookup
+from app.knowledge.pricing import format_price
 from app.scheduling import policy as scheduling_policy
 
 
@@ -42,6 +44,12 @@ def debug(email: str, message: str, agent_name: str | None) -> None:
             sources, warnings = found.sources, found.warnings
         except retrieval.RetrievalUnavailableError:
             sources, warnings = [], ["retrieval_unavailable"]
+        catalog_query = catalog_lookup.query_from_message(
+            message, catalog_terms=catalog_lookup.catalog_terms(db, company, agent)
+        )
+        catalog_items = (
+            catalog_lookup.lookup(db, company, agent, catalog_query) if catalog_query else []
+        )
         profile = db.get(CompanyProfile, company.id)
         built = context_builder.build_agent_messages(
             agent,
@@ -53,6 +61,7 @@ def debug(email: str, message: str, agent_name: str | None) -> None:
                 settings.ai_context_max_characters
             ),
             company_name=company.name,
+            catalog_items=catalog_items,
         )
 
         print(f"Company: {user.company_id}")
@@ -96,6 +105,17 @@ def debug(email: str, message: str, agent_name: str | None) -> None:
             print(
                 f"- {source.kind} | {source.title} | "
                 f"score={source.score if source.score is not None else 0:.3f}"
+            )
+        print()
+        print("Catálogo consultado")
+        print(f"- consulta interpretada: {catalog_query}")
+        if catalog_query and not catalog_items:
+            print("- nenhum item")
+        for item in catalog_items:
+            print(
+                f"- {item.kind} | {item.name} | "
+                f"{format_price(item.price_mode, item.price_amount, item.currency)} | "
+                f"score={item.score:.3f}"
             )
         print()
         print("System (blocos)")

@@ -3,6 +3,20 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — Catálogo como consulta estruturada (spec 0006)
+
+- `pg_trgm` e índices GIN em `knowledge.name` e `catalog_items.category`
+  (migration `d7e8f9a0b1c2`);
+- `knowledge/catalog_lookup.py`: `lookup` tipado (trigram + ILIKE + embedding
+  complementar, corte mínimo, filtros e sorts por preço) e `query_from_message`
+  determinístico (transitório até a 0008);
+- índice semântico e excerpt lexical de produto/serviço sem preço,
+  disponibilidade, duração, SKU e unidade; `format_price` único;
+- bloco "CATÁLOGO CONSULTADO" no prompt, sem duplicar a evidência; fallback
+  sem provedor pelos itens tipados; agenda V2 lê o catálogo pelo `lookup`;
+- endpoint técnico `POST /ai/agents/{id}/catalog-lookup`;
+- validação: suíte backend verde (números no PLANO da 0006).
+
 ## 2026-10-27 — Prompt e contexto: Ficha da Empresa e resposta natural (spec 0005)
 
 - provider baseado em mensagens (`AIProvider.chat(messages, response_format)`);
