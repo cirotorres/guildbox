@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   Beaker,
-  BookOpen,
   ClipboardCheck,
   Pause,
   Play,
@@ -9,7 +8,14 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { agentsApi } from "../api/agents";
@@ -27,13 +33,16 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Alert } from "../components/Feedback";
 import { PageHeader, PageSkeleton, StatusBadge } from "../components/PageElements";
 import { AgentAvatar } from "../features/agents/agentAvatars";
-import { AgentForm } from "../features/agents/AgentForm";
+import { AgentForm, type AgentFormStep } from "../features/agents/AgentForm";
 import {
   agentToDraft,
+  applyOnboardingBehavior,
   changedConfiguration,
   validateAgentDraft,
   type AgentDraft,
 } from "../features/agents/agentForm";
+import { KnowledgeBasesSelector } from "../features/agents/KnowledgeBasesSelector";
+import { useAgentOnboarding } from "../features/agents/useAgentOnboarding";
 
 export function AgentDetailPage() {
   const { agentId = "" } = useParams();
@@ -58,6 +67,18 @@ export function AgentDetailPage() {
     (location.state as { success?: string } | null)?.success ?? "",
   );
   const isOwner = user?.role === "owner";
+  const [step, setStep] = useState<AgentFormStep>(1);
+  const [prefilledRunId, setPrefilledRunId] = useState<string | null>(null);
+  const [appliedRunId, setAppliedRunId] = useState<string | null>(null);
+  // Só o Owner aplica o comportamento do onboarding (change request não aceita).
+  const { behaviorSection, suggestions, pendingRun } = useAgentOnboarding(isOwner);
+
+  // Antes do paint, para nenhum clique enviar o draft sem as respostas.
+  useLayoutEffect(() => {
+    if (!isOwner || !pendingRun || !agent || prefilledRunId === pendingRun.id) return;
+    setDraft(applyOnboardingBehavior(agentToDraft(agent), pendingRun.answers));
+    setPrefilledRunId(pendingRun.id);
+  }, [agent, isOwner, pendingRun, prefilledRunId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -119,7 +140,9 @@ export function AgentDetailPage() {
     const changes = changedConfiguration(agent, draft);
     const basesChanged =
       [...selectedBaseIds].sort().join(",") !== [...publishedBaseIds].sort().join(",");
-    if (!Object.keys(changes).length && !basesChanged) {
+    const applyRun =
+      isOwner && prefilledRunId && prefilledRunId !== appliedRunId ? prefilledRunId : null;
+    if (!Object.keys(changes).length && !basesChanged && !applyRun) {
       setError("Nenhuma alteração foi feita.");
       return;
     }
@@ -130,8 +153,12 @@ export function AgentDetailPage() {
     try {
       if (isOwner) {
         let updatedAgent = agent;
-        if (Object.keys(changes).length) {
-          updatedAgent = await agentsApi.update(agent.id, changes);
+        if (Object.keys(changes).length || applyRun) {
+          updatedAgent = await agentsApi.update(agent.id, {
+            ...changes,
+            ...(applyRun ? { apply_onboarding_run_id: applyRun } : {}),
+          });
+          if (applyRun) setAppliedRunId(applyRun);
         }
         if (basesChanged) {
           const linked = await agentsApi.replaceKnowledgeBases(
@@ -287,47 +314,21 @@ export function AgentDetailPage() {
               channels={channels}
               showChannel={isOwner}
               disabled={saving}
+              step={step}
+              onStepChange={setStep}
+              behaviorSection={behaviorSection}
+              suggestions={suggestions}
+              prefilledFromOnboarding={Boolean(prefilledRunId) && prefilledRunId !== appliedRunId}
+              knowledgeSection={
+                <KnowledgeBasesSelector
+                  bases={bases}
+                  selectedIds={selectedBaseIds}
+                  disabled={saving || Boolean(!isOwner && pendingRequest)}
+                  onToggle={toggleBase}
+                />
+              }
               onChange={setDraft}
             />
-
-            <section className="form-section">
-              <div className="form-section__heading">
-                <span>
-                  <BookOpen size={18} />
-                </span>
-                <div>
-                  <h2>Bases de Conhecimento</h2>
-                  <p>Selecione as fontes que poderão fundamentar as respostas.</p>
-                </div>
-              </div>
-              {bases.length === 0 ? (
-                <div className="knowledge-empty">
-                  <BookOpen />
-                  <div>
-                    <strong>Nenhuma Base ativa</strong>
-                    <p>As Bases poderão ser criadas na F4. O Playground fará fallback seguro sem evidência.</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="knowledge-selector">
-                  {bases.map((base) => (
-                    <label key={base.id}>
-                      <input
-                        type="checkbox"
-                        checked={selectedBaseIds.includes(base.id)}
-                        disabled={saving || Boolean(!isOwner && pendingRequest)}
-                        onChange={() => toggleBase(base.id)}
-                      />
-                      <span>
-                        <strong>{base.name}</strong>
-                        <small>{base.description || "Sem descrição"}</small>
-                      </span>
-                      <StatusBadge tone="success">Ativa</StatusBadge>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </section>
 
             <div className="sticky-form-actions">
               <p>

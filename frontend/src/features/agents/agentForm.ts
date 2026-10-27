@@ -5,6 +5,7 @@ import type {
   AgentUpdatePayload,
   CompanyProfileField,
   EmojiUsage,
+  KnowledgeOnboardingAnswers,
   OutsideHoursBehavior,
   Weekday,
   WeeklySchedule,
@@ -210,3 +211,46 @@ export function validateAgentDraft(draft: AgentDraft): string | null {
   }
   return null;
 }
+
+// Campo do Agent (target do template) → campo de texto do formulário.
+export const BEHAVIOR_DRAFT_FIELDS = {
+  communication_tone: "communicationTone",
+  emoji_usage: "emojiUsage",
+  disclosure: "disclosure",
+  handoff_rules: "handoffRulesText",
+  forbidden_topics: "forbiddenTopicsText",
+  never_promise: "neverPromiseText",
+} as const satisfies Record<string, keyof AgentDraft>;
+
+export type BehaviorField = keyof typeof BEHAVIOR_DRAFT_FIELDS;
+
+export function normalizeEmojiUsage(value: string): EmojiUsage | null {
+  const lowered = value.trim().toLowerCase();
+  if (lowered === "none" || lowered === "few" || lowered === "moderate") return lowered;
+  if (lowered.includes("não usar") || lowered.includes("nao usar")) return "none";
+  if (lowered.includes("pouc")) return "few";
+  if (lowered.includes("moderad")) return "moderate";
+  return null;
+}
+
+/** Pré-preenche o comportamento com as respostas `agent.*` de um onboarding publicado. */
+export function applyOnboardingBehavior(
+  draft: AgentDraft,
+  answers: KnowledgeOnboardingAnswers,
+): AgentDraft {
+  const next = { ...draft };
+  for (const [field, draftKey] of Object.entries(BEHAVIOR_DRAFT_FIELDS)) {
+    const raw = answers[`agent.${field === "communication_tone" ? "tone" : field}`];
+    if (raw === undefined || raw === null) continue;
+    const text = Array.isArray(raw) ? raw.map(String).join("\n") : String(raw).trim();
+    if (!text) continue;
+    if (draftKey === "emojiUsage") {
+      const usage = normalizeEmojiUsage(text);
+      if (usage) next.emojiUsage = usage;
+    } else {
+      next[draftKey] = text;
+    }
+  }
+  return next;
+}
+

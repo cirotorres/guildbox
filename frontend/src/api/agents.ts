@@ -3,6 +3,7 @@ import type {
   Agent,
   AgentChangeRequest,
   AgentCreatePayload,
+  AgentSuggestions,
   AgentUpdatePayload,
   KnowledgeBase,
 } from "./types";
@@ -11,6 +12,10 @@ export const agentsApi = {
   list(channelId?: string) {
     const query = channelId ? `?channel_id=${encodeURIComponent(channelId)}` : "";
     return apiRequest<Agent[]>(`/agents${query}`);
+  },
+
+  suggestions() {
+    return apiRequest<AgentSuggestions>("/agents/suggestions");
   },
 
   get(agentId: string) {

@@ -152,9 +152,22 @@ export interface AgentConfiguration {
 
 export interface AgentCreatePayload extends AgentConfiguration {
   channel_id: string;
+  // Nulo/omitido: o backend associa a Base principal.
+  knowledge_base_ids?: string[];
+  apply_onboarding_run_id?: string;
 }
 
-export type AgentUpdatePayload = Partial<AgentConfiguration>;
+export type AgentUpdatePayload = Partial<AgentConfiguration> & {
+  apply_onboarding_run_id?: string;
+};
+
+export interface AgentSuggestions {
+  available: boolean;
+  objective: string | null;
+  personality: string | null;
+  disclosure: string | null;
+  name_examples: string[];
+}
 
 export type ConversationStatus =
   | "open"
