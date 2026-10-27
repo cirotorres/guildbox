@@ -3,6 +3,25 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — Roteador por inferência, fase 1 (spec 0008)
+
+- `agent_runtime/planner.py`: `PlannerDecision` validado (schema sem `$ref`
+  como `format`), `plan_turn` com fallback auditável (`timeout`,
+  `provider_error`, `invalid_json`, `schema_violation`) e corte por confiança
+  para `clarify`; prompt versionado em `planner_prompt.txt`;
+- runtime com `AGENT_ROUTER=llm`: guardrails pré, planner com histórico,
+  oferta de humano, sessão de agenda e catálogo, executor por rota; V2 consome
+  `scheduling_signal`; engine aceita `retrieval_query`/`catalog_query`;
+  pipeline delega a oferta de humano ao planner; Playground pelo planner;
+- `replies.py` centraliza as respostas fixas; telemetria `origin=router`;
+- `router_cases.json` (50 convertidas + 37 com estado), `evaluate_router.py`
+  e `make local-eval-router`;
+- avaliação real revelou que o default `qwen3.5:4b` não existe no Ollama Cloud
+  de dev e que o prompt não explicitava o aninhamento do JSON; corrigido sem
+  alterar casos nem metas. Meta atingida em 3 execuções consecutivas
+  (detalhe em `STATE.md`); `deterministic` continua padrão e fallback;
+- validação: 689 testes no backend, 79 no frontend.
+
 ## 2026-10-27 — Catálogo como consulta estruturada (spec 0006)
 
 - `pg_trgm` e índices GIN em `knowledge.name` e `catalog_items.category`

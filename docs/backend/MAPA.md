@@ -35,7 +35,8 @@ backend/
 ├── Dockerfile                  mesma imagem para api e worker
 ├── .env.example                inventário comentado de TODAS as variáveis
 ├── evaluations/
-│   └── intent_cases_50.json    50 frases versionadas para regressão de intenção
+│   ├── intent_cases_50.json    50 frases versionadas para regressão de intenção
+│   └── router_cases.json       87 casos do roteador por inferência (spec 0008)
 ├── migrations/
 │   ├── env.py                  importa todos os models; URL = settings.database_url
 │   └── versions/               38 revisões lineares; head ba8b08f2edcc
@@ -75,8 +76,13 @@ backend/
     ├── agents/                 Funcionário Virtual: CRUD, ativação, change requests
     │   └── suggestions.py      sugestões determinísticas a partir do Perfil
     │   └── availability.py     is_available(agent, at) pelo weekly_schedule
-    ├── agent_runtime/          turno do Agent: intenção → capabilities → IA
-    │   ├── runtime.py          run_agent_turn
+    ├── agent_runtime/          turno do Agent: roteador (llm|deterministic) → capabilities → IA
+    │   ├── runtime.py          run_agent_turn; executor por rota do planner
+    │   ├── planner.py          contrato PlannerDecision e plan_turn (spec 0008)
+    │   ├── planner_prompt.txt  system versionado do planner
+    │   ├── replies.py          respostas fixas (handoff, recusa, esclarecimento, sociais)
+    │   ├── guardrails.py       pedido explícito de humano antes do planner
+    │   ├── human_offer.py      leitura regex da oferta de humano (modo deterministic)
     │   ├── capabilities.py     AgentTurnContext/Result, AgentTurnKind
     │   ├── intents.py          AgentIntent + roteador determinístico (regex)
     │   ├── intent_classifier.py  candidatos, calibração, políticas, LLM opcional
@@ -378,6 +384,7 @@ Inventário completo e comentado: `.env.example`. Campos em
 | E-mail | `RESEND_API_KEY`, `EMAIL_FROM` | `core/email.py` |
 | IA | `AI_PROVIDER`, `OLLAMA_*`, `AI_RETRIEVAL_*`, `AI_STRUCTURED_MAX_ITEMS`, `AI_CONTEXT_MAX_CHARACTERS`, `AI_ANSWER_MAX_CHARACTERS`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_BATCH_SIZE` | `ai/provider.py`, `ai/engine.py`, `ai/retrieval.py`, `documents/indexing.py`, `knowledge/structured_indexing.py` |
 | Intenção | `INTENT_CLASSIFIER_*`, `INTENT_EMBEDDINGS_*`, `INTENT_DECISION_*` | `agent_runtime/intent_classifier.py`, `agent_runtime/intent_embeddings.py`, `ai/provider.py` |
+| Roteador | `AGENT_ROUTER`, `AGENT_ROUTER_*` | `agent_runtime/planner.py`, `agent_runtime/runtime.py`, `ai/provider.py` (`build_router_provider`) |
 | Agenda | `APPOINTMENT_EXTRACTOR_*`, `SCHEDULING_ENGINE_VERSION`, `SCHEDULING_AGENT_V2_*` | `scheduling/extractor.py`, `agent_runtime/scheduling.py`, `scheduling/agent_v2/sessions.py`, `ai/provider.py` |
 | Conversas | `CONVERSATION_MESSAGE_MAX_CHARACTERS`, `AI_CONVERSATION_HISTORY_MAX_MESSAGES`, `AI_CONVERSATION_PROCESSING_LEASE_SECONDS`, `CONVERSATION_OUTBOX_*`, `CHANNEL_DELIVERY_MODE` | `conversations/service.py`, `conversations/pipeline.py`, `conversations/outbox.py` |
 | Documentos | `DOCUMENT_*` | `documents/service.py`, `documents/processing.py`, `documents/indexing.py` |
@@ -406,7 +413,8 @@ responsabilidade do outbox, não do Dramatiq).
 
 | Script | Para quê | Toca |
 |---|---|---|
-| `debug_agent_message.py --message` | mostra intenção determinística, decisão final, candidatos, flags de agenda, resposta instantânea e fontes estruturadas para uma frase | leitura; chama embeddings |
+| `debug_agent_message.py --message [--planner]` | mostra intenção determinística, decisão do planner (com `AGENT_ROUTER=llm` ou `--planner`), flags de agenda, resposta instantânea, fontes de `search_knowledge`, catálogo consultado e blocos do system; não chama o modelo principal | leitura; chama embeddings e, com planner, o provedor do roteador |
+| `evaluate_router.py [--json] [--check] [--group] [--id] [--provider fake]` | roda `evaluations/router_cases.json` contra o planner (`AGENT_ROUTER_*`); acurácia (geral, 50 convertidas, com estado, por grupo), p50/p95 e fallback; `--check` sai com 1 fora da meta | nada no banco |
 | `evaluate_intents.py` | roda `evaluations/intent_cases_50.json` contra `classify_intent_decision` (sem LLM); sai com 1 se falhar | nada no banco |
 | `index_structured_knowledge.py [--base]` | reconstrói embeddings estruturados da Base principal (ou da ativa mais recente; `--base` escolhe) | `structured_knowledge_embeddings`, `knowledge_bases.structured_index_*` |
 | `ollama_smoke.py` | testa embed e chat do `OllamaProvider` | nada no banco |

@@ -475,6 +475,52 @@ informações da empresa, mas não deve afirmar que marcou, confirmou, reservou 
 alterou horário. Criação real exige `AppointmentDraft`, slot validado e
 `Appointment` persistido pelo backend.
 
+## Roteador por inferência (spec 0008, `AGENT_ROUTER=llm`)
+
+Com `AGENT_ROUTER=llm` uma única chamada de **planner** decide a rota do turno
+vendo histórico e estado; o código determinístico fica com guardrails e
+execução. `deterministic` continua sendo o padrão e o fallback.
+
+```text
+mensagem
+→ guardrails pré: vazia → resposta fixa; pedido explícito de humano → handoff
+→ planner (JSON validado): route, confidence, retrieval_query, catalog_query,
+  scheduling_signal, human_offer_reply, social_kind
+    └─ falha (timeout, erro HTTP, JSON/schema inválido) → roteador
+       determinístico, aviso router_fallback:<código>
+→ executor por rota:
+    human             → atendimento humano
+    human_offer_reply → aceita (humano) ou recusa
+    social            → resposta fixa por social_kind
+    clarify           → pergunta se é ação ou dúvida (também quando a
+                        confiança fica abaixo de AGENT_ROUTER_MIN_CONFIDENCE)
+    scheduling        → agenda V2 com o sinal do planner (info → conhecimento)
+    catalog           → consulta do catálogo + busca → modelo
+    answer            → busca com retrieval_query → modelo
+→ guardrails pós: validador (leak_check, oferta de humano)
+```
+
+O planner recebe: oferta de humano pendente, estado e memória da sessão de
+agenda, até 15 nomes/categorias do catálogo, se o agendamento está habilitado
+e as últimas `AGENT_ROUTER_HISTORY_MESSAGES` mensagens. Cada turno grava
+`router:<rota>` e `router_source:<llm|fallback>` em `warning_codes`; o
+Playground mostra esses avisos. A chamada do planner gera
+`ai_usage_records.origin=router`.
+
+### Avaliação do roteador
+
+- Casos: `backend/evaluations/router_cases.json` (87: as 50 frases de
+  `intent_cases_50.json` convertidas e 37 com histórico/estado).
+- `tests/test_router_cases.py` valida o arquivo e leva cada caso pelo executor
+  com planner fake (sem modelo).
+- Avaliação real: `make local-eval-router` (dentro do container) ou
+  `python scripts/evaluate_router.py [--json] [--check] [--group G] [--id ID]`
+  contra o provedor `AGENT_ROUTER_*`. Imprime acurácia geral, nas 50
+  convertidas, nos casos com estado e por grupo, p50/p95 e taxa de fallback.
+- Meta para trocar o padrão para `llm`: acurácia ≥ 95 % nas 50 convertidas,
+  ≥ 90 % nos casos com estado, p95 ≤ 2,5 s e fallback ≤ 3 %, em 3 execuções
+  consecutivas. Resultados em [../STATE.md](../STATE.md).
+
 ## Busca de conhecimento no AI Engine
 
 O AI Engine fica em `backend/app/ai/engine.py` (spec 0005).

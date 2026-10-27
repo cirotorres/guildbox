@@ -116,6 +116,13 @@ usa o motor interno do GuildBox. Futuramente, um adapter GiroBox pode substituir
 ou complementar consulta de disponibilidade e criação de reserva sem alterar o
 pipeline de Conversations.
 
+Roteamento por inferência (spec 0008): com `AGENT_ROUTER=llm`, um planner com
+saída JSON validada decide a rota do turno (resposta, catálogo, agenda,
+humano, esclarecimento, social ou resposta a oferta de humano) vendo histórico
+e estado; guardrails determinísticos rodam antes (pedido explícito de humano)
+e depois (validador), e qualquer falha do planner cai no roteador
+determinístico, que continua sendo o padrão até a meta de avaliação.
+
 Detalhes operacionais de intenção, ordem de parada e busca de conhecimento ficam
 em `docs/features/CONVERSATION_FLOW.md`.
 

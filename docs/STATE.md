@@ -1,8 +1,8 @@
 # GuildBox — Estado atual
 
 **Atualização:** 2026-10-27
-**Backend:** suíte completa verde e independente do `.env` (506 aprovados após a spec 0007); Ruff aprovado; Alembic `ba8b08f2edcc`.
-**Frontend:** 77 testes; ESLint e build de produção aprovados.
+**Backend:** suíte completa verde e independente do `.env` (689 aprovados após a spec 0008); Ruff aprovado; Alembic `d7e8f9a0b1c2`.
+**Frontend:** 79 testes; ESLint e build de produção aprovados.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
 [PRODUCT.md](PRODUCT.md); sequência futura em [ROADMAP.md](ROADMAP.md).
@@ -56,6 +56,10 @@ produto ainda não é um SaaS de produção autônomo.
 - busca unificada de conhecimento (estruturado + documentos sempre), com
   degradação para lexical quando o embedding falha;
 - detecção de vazamento de instrução (`instruction_leak`);
+- roteador por inferência atrás de `AGENT_ROUTER=llm` (spec 0008): planner
+  com saída JSON validada, histórico e estado da conversa, executor por rota e
+  fallback auditável para o roteador determinístico, que segue como padrão até
+  a 0009;
 - fallback seguro e handoff por conhecimento insuficiente;
 - telemetria técnica das chamadas de modelo.
 
@@ -123,6 +127,27 @@ produto ainda não é um SaaS de produção autônomo.
 - desistência explícita cancela o rascunho e devolve a conversa ao fluxo geral;
 - criação transacional com origem `agent`;
 - confirmação pelo outbox normal.
+
+## Meta do roteador por inferência (spec 0008)
+
+Meta para trocar o padrão para `llm`: acurácia ≥ 95 % nas 50 frases
+convertidas, ≥ 90 % nos casos com estado, p95 ≤ 2,5 s e fallback ≤ 3 %, em 3
+execuções consecutivas de `evaluate_router.py` (87 casos de
+`evaluations/router_cases.json`).
+
+**Atingida em 2026-10-27** (commit `381b416`, provider de desenvolvimento
+Ollama Cloud, `AGENT_ROUTER_MODEL=gpt-oss:120b`, `AGENT_ROUTER_THINK=low`,
+timeout 4 s, confiança mínima 0,55, histórico 6; o default `qwen3.5:4b` da
+SPEC não existe nesse provedor):
+
+| Execução | Convertidas | Com estado | p95 | Fallback |
+|---|---|---|---|---|
+| 1 | 96,0 % | 100 % | 1.396 ms | 0,0 % |
+| 2 | 96,0 % | 97,2 % | 1.427 ms | 0,0 % |
+| 3 | 96,0 % | 100 % | 1.327 ms | 1,15 % |
+
+Relatórios completos em
+`docs/planning/specs/0008-roteador-inferencia-f1/avaliacao/`.
 
 ## Lacunas atuais
 
