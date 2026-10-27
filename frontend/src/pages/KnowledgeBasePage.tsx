@@ -41,7 +41,6 @@ import {
   type KnowledgeItemPayload,
 } from "../features/knowledge/KnowledgeItemDialog";
 import { policyCategoryLabels } from "../features/knowledge/policyCategories";
-import { KnowledgeOnboardingPanel } from "../features/knowledge/KnowledgeOnboardingPanel";
 
 type Tab = "onboarding" | "policies" | "faqs" | "products" | "services" | "documents";
 
@@ -439,7 +438,9 @@ export function KnowledgeBasePage() {
             )}
 
           <nav className="knowledge-tabs" aria-label="Conteúdo da Base">
-            {tabs.map(({ key, label, icon: Icon }) => (
+            {tabs
+              .filter(({ key }) => key !== "onboarding" || base.is_primary)
+              .map(({ key, label, icon: Icon }) => (
               <button
                 className={tab === key ? "active" : ""}
                 key={key}
@@ -452,14 +453,20 @@ export function KnowledgeBasePage() {
           </nav>
 
           {tab === "onboarding" ? (
+            base.is_primary && (
             <section className="panel knowledge-content-panel">
-              <KnowledgeOnboardingPanel
-                baseId={base.id}
-                isOwner={isOwner}
-                baseActive={baseActive}
-                onPublished={() => void load()}
+              <EmptyPanel
+                icon={<ClipboardList />}
+                title="Onboarding da empresa"
+                description="O onboarding da empresa fica em Conhecimento → Contar sobre a empresa. Ele preenche o Perfil da Empresa e publica nesta Base principal."
+                action={
+                  <Link className="button button--primary" to="/app/conhecimento/onboarding">
+                    Contar sobre a empresa
+                  </Link>
+                }
               />
             </section>
+            )
           ) : tab === "documents" ? (
             <section className="panel knowledge-content-panel">
               <DocumentsPanel

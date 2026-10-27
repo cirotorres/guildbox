@@ -88,31 +88,32 @@ describe("APIs da F4", () => {
     );
   });
 
-  it("salva e publica um rascunho de onboarding", async () => {
+  it("salva, publica e revisa o rascunho de onboarding da Company", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(response({ id: "run-1" }, 201))
+      .mockResolvedValueOnce(response({ id: "run-1" }))
       .mockResolvedValueOnce(response({ completion_score: 80 }))
-      .mockResolvedValueOnce(response({ created: 2, updated: 0, skipped: 0 }));
+      .mockResolvedValueOnce(response({ created: 2, updated: 0, skipped: 0 }))
+      .mockResolvedValueOnce(response({ id: "run-2" }, 201));
     vi.stubGlobal("fetch", fetchMock);
 
-    await knowledgeApi.createOnboardingRun("base-1", {
-      template_code: "default_business_v1",
-      template_version: 1,
+    await knowledgeApi.createCompanyOnboardingRun({ "business.public_name": "Empresa Teste" });
+    await knowledgeApi.updateCompanyOnboardingRun("run-1", { "business.segment": "varejo" });
+    await knowledgeApi.previewCompanyOnboardingRun("run-1");
+    await knowledgeApi.publishCompanyOnboardingRun("run-1");
+    await knowledgeApi.createOnboardingRevision("run-1");
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/knowledge\/onboarding-runs$/);
+    expect(JSON.parse(String((fetchMock.mock.calls[0][1] as RequestInit).body))).toEqual({
+      template_code: "default_business_v2",
+      template_version: 2,
       answers: { "business.public_name": "Empresa Teste" },
     });
-    await knowledgeApi.previewOnboardingRun("base-1", "run-1");
-    await knowledgeApi.publishOnboardingRun("base-1", "run-1");
-
-    expect(fetchMock.mock.calls[0][0]).toMatch(
-      /\/knowledge\/bases\/base-1\/onboarding-runs$/,
-    );
-    expect(fetchMock.mock.calls[1][0]).toMatch(
-      /\/knowledge\/bases\/base-1\/onboarding-runs\/run-1\/preview$/,
-    );
-    expect(fetchMock.mock.calls[2][0]).toMatch(
-      /\/knowledge\/bases\/base-1\/onboarding-runs\/run-1\/publish$/,
-    );
+    expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe("PATCH");
+    expect(fetchMock.mock.calls[2][0]).toMatch(/\/knowledge\/onboarding-runs\/run-1\/preview$/);
+    expect(fetchMock.mock.calls[3][0]).toMatch(/\/knowledge\/onboarding-runs\/run-1\/publish$/);
+    expect(fetchMock.mock.calls[4][0]).toMatch(/\/knowledge\/onboarding-runs\/run-1\/revisions$/);
   });
 
   it("envia produto sob consulta sem valor numérico", async () => {

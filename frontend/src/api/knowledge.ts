@@ -108,57 +108,6 @@ export const knowledgeApi = {
     });
   },
 
-  listOnboardingRuns(baseId: string) {
-    return apiRequest<KnowledgeOnboardingRun[]>(
-      `/knowledge/bases/${baseId}/onboarding-runs`,
-    );
-  },
-
-  createOnboardingRun(
-    baseId: string,
-    data: {
-      template_code: string;
-      template_version: number;
-      answers: KnowledgeOnboardingAnswers;
-    },
-  ) {
-    return apiRequest<KnowledgeOnboardingRun>(
-      `/knowledge/bases/${baseId}/onboarding-runs`,
-      {
-        method: "POST",
-        body: JSON.stringify(data),
-      },
-    );
-  },
-
-  updateOnboardingRun(
-    baseId: string,
-    runId: string,
-    answers: KnowledgeOnboardingAnswers,
-  ) {
-    return apiRequest<KnowledgeOnboardingRun>(
-      `/knowledge/bases/${baseId}/onboarding-runs/${runId}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({ answers }),
-      },
-    );
-  },
-
-  previewOnboardingRun(baseId: string, runId: string) {
-    return apiRequest<KnowledgeOnboardingPreview>(
-      `/knowledge/bases/${baseId}/onboarding-runs/${runId}/preview`,
-      { method: "POST" },
-    );
-  },
-
-  publishOnboardingRun(baseId: string, runId: string) {
-    return apiRequest<KnowledgeOnboardingPublishResult>(
-      `/knowledge/bases/${baseId}/onboarding-runs/${runId}/publish`,
-      { method: "POST" },
-    );
-  },
-
   indexStructuredKnowledge(baseId: string) {
     return apiRequest<KnowledgeStructuredIndexResult>(
       `/knowledge/bases/${baseId}/structured-index`,
