@@ -1,4 +1,4 @@
-"""Indexa semanticamente FAQ, regras, produtos e serviços de uma base.
+"""Indexa semanticamente políticas, FAQ, produtos, serviços e o Perfil (Base principal).
 
 Uso no container:
     python /app/scripts/index_structured_knowledge.py --email ciro@ciro.com
@@ -27,7 +27,10 @@ def run(email: str, base_name: str | None) -> None:
         )
         if base_name:
             stmt = stmt.where(func.lower(KnowledgeBase.name) == base_name.lower())
-        base = db.scalar(stmt.order_by(KnowledgeBase.created_at.desc()))
+        # Sem nome, a Base principal vem primeiro: é nela que o Perfil é indexado.
+        base = db.scalar(
+            stmt.order_by(KnowledgeBase.is_primary.desc(), KnowledgeBase.created_at.desc())
+        )
         if base is None:
             suffix = f" chamada {base_name!r}" if base_name else ""
             raise RuntimeError(f"Nenhuma Base de Conhecimento ativa{suffix}.")

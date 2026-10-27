@@ -15,7 +15,8 @@ from sqlalchemy import func, select
 
 from app.agents.models import Agent
 from app.channels import models as _channel_models  # noqa: F401
-from app.companies.models import User
+from app.companies.models import Company, User
+from app.companies.profile import merge_profile
 from app.core.database import SessionLocal
 from app.knowledge.models import (
     AvailabilityStatus,
@@ -37,37 +38,64 @@ from app.scheduling.models import AvailabilityRule, Professional, ProfessionalSe
 
 DEFAULT_BASE_NAME = "Barbearia Vintage Demo"
 
+# Fatos da Barbearia Vintage: vão para o Perfil da Empresa (spec 0003).
+PROFILE = {
+    "public_name": "Barbearia Vintage",
+    "segment": "barbearia",
+    "short_description": (
+        "Barbearia fictícia especializada em cuidados masculinos, com atendimento "
+        "cordial, objetivo e focado em ajudar o cliente a escolher o serviço ideal."
+    ),
+    "main_offers": [
+        "Corte masculino",
+        "Barba",
+        "Cabelo infantil",
+        "Tratamentos capilares",
+        "Produtos de finalização",
+    ],
+    "address": "Rua das Acácias, 128, bairro Aldeota, Fortaleza-CE",
+    "reference_point": "Em frente à Praça do Relógio",
+    "service_hours": (
+        "Segunda a sexta das 08h às 19h e sábados das 08h às 14h. Não abrimos aos domingos."
+    ),
+    "payment_methods": ["PIX", "Dinheiro", "Cartão de débito", "Cartão de crédito"],
+    "parking_or_access": (
+        "Duas vagas rotativas na frente da loja e convênio com estacionamento na rua "
+        "lateral, com desconto de 30% para clientes."
+    ),
+}
+
+# Políticas dizíveis ao cliente, a partir dos fatos já presentes nas FAQs.
 POLICIES = (
     {
-        "title": "Tom de atendimento",
+        "title": "Atrasos",
         "content": (
-            "Responda de forma cordial, objetiva e confiante. Use linguagem simples. "
-            "Não invente valores, horários, profissionais ou políticas; quando faltar "
-            "informação, diga que vai chamar atendimento humano."
+            "Há tolerância de 10 minutos. Após esse período, o atendimento pode virar "
+            "encaixe ou precisar ser reagendado."
         ),
-        "category": PolicyCategory.OTHER,
+        "category": PolicyCategory.DELAY,
         "priority": 10,
     },
     {
-        "title": "Escopo de respostas",
-        "content": (
-            "A Barbearia Vintage atende corte masculino, barba, cabelo infantil, "
-            "tratamentos capilares e venda de produtos de finalização. Não ofereça "
-            "serviços fora desse escopo."
-        ),
-        "category": PolicyCategory.OTHER,
+        "title": "Parcelamento",
+        "content": "Parcelamento somente para compras acima de R$ 150,00.",
+        "category": PolicyCategory.PAYMENT,
         "priority": 20,
     },
     {
-        "title": "Política de agenda",
+        "title": "Atendimento infantil",
         "content": (
-            "Para agendamentos, colete serviço, data, período ou horário desejado e, "
-            "se o cliente preferir, profissional. Sempre confirme antes de finalizar."
+            "Atendemos crianças a partir de 4 anos. Para crianças menores, recomendamos "
+            "falar com atendimento humano antes de agendar."
         ),
-        "category": PolicyCategory.RESCHEDULING,
+        "category": PolicyCategory.OTHER,
         "priority": 30,
     },
 )
+
+# Regras antigas do demo eram instruções internas, não políticas: tom e limites
+# agora são do Agent e o escopo é do Perfil.
+LEGACY_INSTRUCTION_TITLES = ("Tom de atendimento", "Escopo de respostas", "Política de agenda")
 
 FAQS = (
     {
@@ -318,6 +346,40 @@ def _upsert_policy(db, company_id, base: KnowledgeBase, definition: dict) -> boo
             setattr(policy, field, definition[field])
             changed = True
     return changed
+
+
+def _archive_legacy_instruction_policies(db, company_id, base: KnowledgeBase) -> bool:
+    items = db.scalars(
+        select(Knowledge)
+        .join(CustomerPolicy, CustomerPolicy.knowledge_id == Knowledge.id)
+        .where(
+            Knowledge.company_id == company_id,
+            Knowledge.knowledge_base_id == base.id,
+            Knowledge.kind == KnowledgeKind.POLICY,
+            Knowledge.status == KnowledgeStatus.ACTIVE,
+            CustomerPolicy.title.in_(LEGACY_INSTRUCTION_TITLES),
+        )
+    ).all()
+    for item in items:
+        item.status = KnowledgeStatus.ARCHIVED
+    return bool(items)
+
+
+def _ensure_primary(db, company_id, base: KnowledgeBase) -> None:
+    has_primary = db.scalar(
+        select(KnowledgeBase.id).where(
+            KnowledgeBase.company_id == company_id,
+            KnowledgeBase.is_primary.is_(True),
+            KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
+        )
+    )
+    if has_primary is None:
+        db.execute(
+            KnowledgeBase.__table__.update()
+            .where(KnowledgeBase.company_id == company_id, KnowledgeBase.is_primary.is_(True))
+            .values(is_primary=False)
+        )
+        base.is_primary = True
 
 
 def _upsert_faq(db, company_id, base: KnowledgeBase, definition: dict) -> bool:
@@ -582,7 +644,8 @@ def seed(email: str, base_name: str, *, link_agents: bool) -> dict[str, int | st
             )
 
         base = _get_or_create_base(db, user.company_id, base_name)
-        changed = 0
+        _ensure_primary(db, user.company_id, base)
+        changed = int(_archive_legacy_instruction_policies(db, user.company_id, base))
         for definition in POLICIES:
             changed += int(_upsert_policy(db, user.company_id, base, definition))
         for definition in FAQS:
@@ -612,6 +675,8 @@ def seed(email: str, base_name: str, *, link_agents: bool) -> dict[str, int | st
         linked = _link_agents(db, user.company_id, base) if link_agents else 0
         schedule_links = _link_demo_schedule(db, user.company_id, base)
         db.commit()
+        company = db.get(Company, user.company_id)
+        profile_version = merge_profile(db, company, PROFILE).content_version
         return {
             "email": user.email,
             "company_id": str(user.company_id),
@@ -619,6 +684,7 @@ def seed(email: str, base_name: str, *, link_agents: bool) -> dict[str, int | st
             "knowledge_base_name": base.name,
             "changed_items": changed,
             "policies": len(POLICIES),
+            "profile_version": profile_version,
             "faqs": len(FAQS),
             "services": len(SERVICES),
             "products": len(PRODUCTS),
@@ -641,6 +707,7 @@ def main() -> None:
     print(
         "Conhecimento demo pronto: "
         f"base '{result['knowledge_base_name']}', "
+        f"perfil na versão {result['profile_version']}, "
         f"{result['policies']} políticas, {result['faqs']} FAQs, "
         f"{result['services']} serviços, {result['products']} produtos, "
         f"{result['agents_linked']} agentes associados, "
