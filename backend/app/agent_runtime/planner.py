@@ -6,6 +6,7 @@ runtime. Qualquer falha devolve `source="fallback"` com um código auditável.
 """
 
 import json
+import threading
 import uuid
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -235,7 +236,11 @@ def plan_turn(
 
     try:
         chosen = provider or build_router_provider(current)
-        completion = chosen.chat(messages, response_format=planner_response_format())
+        completion = _chat_with_deadline(
+            chosen, messages, deadline_seconds=current.agent_router_timeout_seconds
+        )
+    except PlannerDeadlineExceeded as exc:
+        return finish(None, "timeout", detail=str(exc))
     except AIProviderError as exc:
         return finish(None, "timeout" if _is_timeout(exc) else "provider_error", detail=str(exc))
     except (ValueError, httpx.HTTPError) as exc:
@@ -257,6 +262,41 @@ def plan_turn(
     return finish(
         decision, None, completion=completion, original_route=original_route, raw=raw
     )
+
+
+class PlannerDeadlineExceeded(TimeoutError):
+    """O planner passou do prazo total `AGENT_ROUTER_TIMEOUT_SECONDS`."""
+
+
+def _chat_with_deadline(
+    provider: AIProvider, messages: list[ChatMessage], *, deadline_seconds: float
+):
+    """Chamada ao provedor com prazo total do planner.
+
+    O timeout do httpx vale por fase (conexão, cada leitura), não para a chamada
+    inteira. A chamada roda numa thread daemon e o turno espera no máximo o
+    prazo; passou dele, o turno segue no fallback e a thread termina sozinha
+    pelo timeout por fase do cliente (o resultado tardio é descartado).
+    """
+    done = threading.Event()
+    outcome: dict[str, Any] = {}
+
+    def call() -> None:
+        try:
+            outcome["completion"] = provider.chat(
+                messages, response_format=planner_response_format()
+            )
+        except BaseException as exc:  # noqa: BLE001 - devolvida ao turno abaixo
+            outcome["error"] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=call, name="planner-call", daemon=True).start()
+    if not done.wait(deadline_seconds):
+        raise PlannerDeadlineExceeded(f"planner excedeu {deadline_seconds:g} s")
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["completion"]
 
 
 def _is_timeout(exc: BaseException) -> bool:

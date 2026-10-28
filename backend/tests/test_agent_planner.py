@@ -229,3 +229,60 @@ def test_prompt_limits_catalog_hint_and_history() -> None:
     assert "Item 14" in messages[0].content
     assert "Item 15" not in messages[0].content
     assert [m.content for m in messages[1:-1]] == [f"m{index}" for index in range(14, 20)]
+
+
+def test_plan_turn_enforces_total_deadline_over_slow_http_provider() -> None:
+    """R2-F4: o timeout do httpx vale por fase; o planner precisa de prazo total.
+
+    O transporte responde depois de 3 s sem violar nenhuma fase isolada (o
+    `MockTransport` nem aplica timeouts), então só um prazo do planner corta.
+    """
+    import threading
+    import time
+
+    from app.ai.provider import OllamaProvider
+    from app.core.config import Settings
+
+    release = threading.Event()
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        release.wait(3)
+        return httpx.Response(200, json={
+            "model": "router", "message": {"role": "assistant",
+                                           "content": '{"route": "answer", "confidence": 1}'},
+        })
+
+    settings = Settings(_env_file=None, agent_router_timeout_seconds=0.5)
+    provider = OllamaProvider(
+        base_url="http://router.test", api_key="k", chat_model="router", embedding_model="e",
+        timeout_seconds=settings.agent_router_timeout_seconds,
+        transport=httpx.MockTransport(slow),
+    )
+    started = time.monotonic()
+    try:
+        outcome = plan_turn(_input(), settings=settings, provider=provider)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    assert outcome.decision is None
+    assert outcome.source == "fallback"
+    assert outcome.error_code == "timeout"
+    assert elapsed < 1.5
+    assert 400 <= outcome.latency_ms < 1500
+
+
+def test_plan_turn_deadline_keeps_provider_errors_and_fast_answers() -> None:
+    from app.core.config import Settings
+
+    settings = Settings(_env_file=None, agent_router_timeout_seconds=0.5)
+    ok = plan_turn(
+        _input(), settings=settings,
+        provider=FakePlannerProvider('{"route": "catalog", "confidence": 0.9}'),
+    )
+    failed = plan_turn(
+        _input(), settings=settings, provider=FakePlannerProvider(error=AIProviderError("500"))
+    )
+
+    assert ok.decision is not None and ok.decision.route == PlannerRoute.CATALOG
+    assert failed.error_code == "provider_error"

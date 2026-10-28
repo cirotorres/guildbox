@@ -467,6 +467,57 @@ def test_planner_failure_uses_safe_explicit_fallback(
     assert result.conversation.status not in ("waiting_human", "human_active")
 
 
+def test_slow_planner_hits_deadline_and_uses_e5_fallback(
+    client, db_session, monkeypatch, llm_router
+):
+    """R2-F4: prazo total do planner → `timeout`, fallback E5, telemetria e duração limitada."""
+    import threading
+    import time
+
+    from sqlalchemy import select
+
+    from app.agent_runtime import replies, runtime
+    from app.ai.models import AIUsageOrigin, AIUsageRecord
+
+    _token, company, channel, _agent = _setup(client, db_session)
+    release = threading.Event()
+
+    class SlowPlanner(FakePlannerProvider):
+        def chat(self, messages, *, response_format=None):
+            release.wait(3)
+            return super().chat(messages, response_format=response_format)
+
+    llm_router(SlowPlanner(default={"route": "answer", "confidence": 1}))
+    monkeypatch.setattr(get_settings(), "agent_router_timeout_seconds", 0.5)
+    chat = _chat(monkeypatch)
+    monkeypatch.setattr(
+        runtime.AppointmentCapabilityV2,
+        "handle",
+        lambda *_a: (_ for _ in ()).throw(AssertionError("agenda não roda")),
+    )
+
+    started = time.monotonic()
+    try:
+        result = process_inbound_message(
+            db_session, company, _inbound(channel["id"], 1, "Vocês abrem na sexta-feira?")
+        )
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+
+    assert elapsed < 2.0
+    assert chat.calls == []
+    assert result.outbound_message.content == replies.PLANNER_FAILURE_MESSAGE
+    assert result.outbound_message.warning_codes == [
+        "planner_unavailable", "router_source:fallback", "router_fallback:timeout"
+    ]
+    record = db_session.scalar(
+        select(AIUsageRecord).where(AIUsageRecord.origin == AIUsageOrigin.ROUTER)
+    )
+    assert record.failure_code == "timeout"
+    assert 400 <= record.measured_duration_ms < 2000
+
+
 def test_planner_down_keeps_explicit_human_path_and_ignores_offer_regex(
     client, db_session, monkeypatch, llm_router
 ):
