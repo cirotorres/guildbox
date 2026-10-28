@@ -144,7 +144,8 @@ def _run_llm_router_turn(
 _TOOLS_INSTRUCTIONS = """[FERRAMENTAS]
 - Para preço, duração ou disponibilidade de produtos e serviços, chame
   lookup_catalog; nunca informe valores sem ela.
-- Para dúvidas sobre a empresa que a Ficha não responder, chame search_knowledge.
+- Para qualquer informação sobre a empresa (endereço, horários, pagamento,
+  políticas, serviços), chame search_knowledge; sem ferramenta, não afirme fatos.
 - Se o cliente quiser marcar, consultar ou cancelar um horário, ou perguntar
   como funciona o agendamento, ou se houver sessão de agenda aberta e a
   mensagem continuar a agenda, chame open_scheduling, mesmo sem todos os
@@ -155,8 +156,10 @@ _TOOLS_INSTRUCTIONS = """[FERRAMENTAS]
 - Se o cliente pedir uma pessoa, chame request_human.
 - Se houver oferta de humano pendente e o cliente aceitar ou recusar, chame
   reply_human_offer (não request_human).
-- Saudação, agradecimento, despedida ou mensagem ambígua: responda direto,
-  sem ferramenta (na ambiguidade, pergunte o que a pessoa precisa)."""
+- Saudação, agradecimento, despedida, confirmação, pergunta sobre quem você é
+  ou mensagem ambígua: responda direto, sem ferramenta, só com a etiqueta
+  [DIRETA:<tipo>], tipo greeting, thanks, farewell, acknowledgement, identity,
+  clarification_request ou clarify (ambígua). Ex.: [DIRETA:greeting]"""
 
 
 def _run_tools_turn(
@@ -282,15 +285,42 @@ def _tools_final_answer(
     warnings: list[str],
     usage_record_id,
 ) -> AgentTurnResult:
-    """Guardrails pós; sem texto (rodadas esgotadas) oferece humano."""
+    """Guardrails pós do modo `tools`.
+
+    Texto livre do modelo só vale com evidência trazida por ferramenta no turno
+    (`toolbox.sources`). Resposta direta, sem ferramenta, é válida (CA-4) pelo
+    contrato `[DIRETA:<tipo>]` e vira o texto fixo do tipo, como a rota
+    `social`/`clarify` do modo `llm`: nenhum fato sem evidência chega ao
+    cliente. Sem etiqueta nem evidência, oferta de humano.
+    """
+    direct_kind = _direct_answer_kind(content)
+    if direct_kind is not None:
+        if direct_kind == "clarify":
+            result = _clarification()
+        else:
+            result = AgentTurnResult(
+                kind=AgentTurnKind.AI_RESPONSE,
+                answer=replies.social_reply(direct_kind, agent),
+                needs_human=False,
+                capability=AgentCapabilityKind.AI,
+            )
+        return replace(
+            result,
+            warnings=[*result.warnings, f"tools_direct:{direct_kind}", *warnings],
+            usage_record_id=usage_record_id,
+            ai_called=True,
+        )
     if content.strip():
+        has_evidence = bool(toolbox.sources)
         validated = validator.validate_answer(
             content,
-            has_evidence=True,
+            has_evidence=has_evidence,
             max_characters=get_settings().ai_answer_max_characters,
             agent=agent,
         )
         answer, needs_human, warning = validated.answer, validated.needs_human, validated.warning
+        if not has_evidence:
+            warnings = ["tools_no_evidence", *warnings]
     else:
         answer, needs_human, warning = (
             validator.HUMAN_OFFER_FALLBACK,
@@ -307,6 +337,18 @@ def _tools_final_answer(
         usage_record_id=usage_record_id,
         ai_called=True,
     )
+
+
+_DIRECT_KINDS = {*replies.SOCIAL_KINDS, "clarify"}
+
+
+def _direct_answer_kind(content: str) -> str | None:
+    """Tipo declarado em `[DIRETA:<tipo>]` no início da resposta, se válido."""
+    head = content.strip()
+    if not head.startswith("[DIRETA:") or "]" not in head:
+        return None
+    kind = head[len("[DIRETA:") : head.index("]")].strip().casefold()
+    return kind if kind in _DIRECT_KINDS else None
 
 
 def _pre_planner_guardrails(message: str) -> AgentTurnResult | None:
