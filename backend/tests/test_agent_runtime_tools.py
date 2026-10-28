@@ -177,6 +177,18 @@ def test_tools_mode_direct_social_answer_without_tools_is_valid(
     assert "human_offer_pending" not in codes
 
 
+def test_tools_mode_direct_marker_at_the_end_is_accepted(client, db_session, tools_mode):
+    """O gpt-oss às vezes põe a etiqueta no fim; o texto do modelo é descartado igual."""
+    _token, company, channel, agent_data = _setup(client, db_session)
+    agent = db_session.get(Agent, agent_data["id"])
+    tools_mode(ScriptedProvider("De nada! 😊 [DIRETA:thanks]"))
+
+    result = process_inbound_message(db_session, company, _inbound(channel["id"], 1, "valeu"))
+
+    assert result.outbound_message.content == replies.social_reply("thanks", agent)
+    assert "tools_direct:thanks" in result.outbound_message.warning_codes
+
+
 def test_tools_mode_ambiguous_direct_answer_uses_fixed_clarification(
     client, db_session, tools_mode
 ):

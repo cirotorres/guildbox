@@ -343,11 +343,16 @@ _DIRECT_KINDS = {*replies.SOCIAL_KINDS, "clarify"}
 
 
 def _direct_answer_kind(content: str) -> str | None:
-    """Tipo declarado em `[DIRETA:<tipo>]` no início da resposta, se válido."""
-    head = content.strip()
-    if not head.startswith("[DIRETA:") or "]" not in head:
+    """Tipo declarado em `[DIRETA:<tipo>]` (em qualquer posição), se válido.
+
+    A posição não importa para a segurança: com etiqueta, o texto do modelo é
+    descartado e sai a resposta fixa do tipo.
+    """
+    start = content.find("[DIRETA:")
+    end = content.find("]", start)
+    if start < 0 or end < 0:
         return None
-    kind = head[len("[DIRETA:") : head.index("]")].strip().casefold()
+    kind = content[start + len("[DIRETA:") : end].strip().casefold()
     return kind if kind in _DIRECT_KINDS else None
 
 
