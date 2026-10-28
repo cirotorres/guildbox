@@ -65,3 +65,22 @@ def test_embedding_providers_are_deterministic_fakes_by_default() -> None:
 def test_real_embedding_contract_marker_keeps_failing_provider() -> None:
     with pytest.raises(AIProviderError):
         retrieval.get_embedding_provider().embed("x")
+
+
+@pytest.mark.no_db
+def test_every_router_setting_is_pinned_to_the_class_default() -> None:
+    """R2-F1: `AGENT_ROUTER_*` do `.env` (ex.: modelo medido em dev) não muda a suíte."""
+    from app.core.config import Settings
+    from tests.conftest import PINNED_TEST_ENVIRONMENT
+
+    router_defaults = {
+        name: field.default
+        for name, field in Settings.model_fields.items()
+        if name.startswith("agent_router")
+    }
+    settings = get_settings()
+
+    assert "agent_router_model" in router_defaults
+    for name, default in router_defaults.items():
+        assert PINNED_TEST_ENVIRONMENT.get(name.upper()) == str(default), name
+        assert getattr(settings, name) == default, name

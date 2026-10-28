@@ -22,6 +22,9 @@ import httpx
 import pytest
 from dotenv import load_dotenv
 
+# Só a classe: nada lê o ambiente até `get_settings()`.
+from app.core.config import Settings
+
 # Sobrescrevem o `.env`: com chave real, V2 ou classificadores ligados a suíte
 # chamaria provedores externos e o resultado variaria por máquina.
 PINNED_TEST_ENVIRONMENT = {
@@ -30,10 +33,14 @@ PINNED_TEST_ENVIRONMENT = {
     "OLLAMA_BASE_URL": "http://ollama.test",
     "OLLAMA_EMBEDDING_BASE_URL": "http://ollama.test",
     "OLLAMA_EMBEDDING_API_KEY": "",
-    "AGENT_ROUTER": "llm",
-    "AGENT_ROUTER_BASE_URL": "",
-    "AGENT_ROUTER_API_KEY": "",
-    "AGENT_ROUTER_THINK": "",
+    # Todo `AGENT_ROUTER_*` no default da classe: o `.env` de dev (ex.:
+    # AGENT_ROUTER_MODEL=gpt-oss:120b) não muda a suíte, e `Settings(_env_file=None)`
+    # continua vendo o default real.
+    **{
+        name.upper(): str(field.default)
+        for name, field in Settings.model_fields.items()
+        if name.startswith("agent_router")
+    },
     "SCHEDULING_AGENT_V2_BASE_URL": "",
     "SCHEDULING_AGENT_V2_API_KEY": "",
     "CHANNEL_DELIVERY_MODE": "disabled",
