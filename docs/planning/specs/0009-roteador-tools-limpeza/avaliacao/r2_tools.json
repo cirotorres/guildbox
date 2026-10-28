@@ -1,0 +1,250 @@
+{
+  "mode": "tools",
+  "provider": "ollama",
+  "model": "gpt-oss:120b",
+  "total": 87,
+  "accuracy": 0.8736,
+  "converted_accuracy": 0.88,
+  "state_accuracy": 0.8611,
+  "fallback_rate": 0.0,
+  "p50_ms": 955,
+  "p95_ms": 1866,
+  "groups": {
+    "ambiguous": {
+      "total": 5,
+      "accuracy": 0.4
+    },
+    "appointment_create": {
+      "total": 10,
+      "accuracy": 1.0
+    },
+    "appointment_info": {
+      "total": 6,
+      "accuracy": 0.8333
+    },
+    "appointment_status": {
+      "total": 5,
+      "accuracy": 1.0
+    },
+    "business_info": {
+      "total": 7,
+      "accuracy": 1.0
+    },
+    "catalog_followup": {
+      "total": 5,
+      "accuracy": 1.0
+    },
+    "general": {
+      "total": 2,
+      "accuracy": 0.5
+    },
+    "history_followup": {
+      "total": 6,
+      "accuracy": 1.0
+    },
+    "human": {
+      "total": 3,
+      "accuracy": 1.0
+    },
+    "human_offer": {
+      "total": 10,
+      "accuracy": 0.8
+    },
+    "identity": {
+      "total": 2,
+      "accuracy": 0.5
+    },
+    "institutional": {
+      "total": 4,
+      "accuracy": 1.0
+    },
+    "mixed_intent": {
+      "total": 4,
+      "accuracy": 1.0
+    },
+    "scheduling_session": {
+      "total": 12,
+      "accuracy": 0.75
+    },
+    "social_pure": {
+      "total": 6,
+      "accuracy": 1.0
+    }
+  },
+  "failures": [
+    {
+      "id": "appointment_info_004",
+      "message": "Como funciona o agendamento?",
+      "expected": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "operation": "info"
+        }
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "ambiguous_001",
+      "message": "Agenda",
+      "expected": {
+        "route": "clarify"
+      },
+      "got": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "date_text": null,
+          "operation": "create",
+          "period": null,
+          "service_text": null,
+          "time_text": null
+        }
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "ambiguous_003",
+      "message": "Tem vaga amanhã?",
+      "expected": {
+        "route": "clarify"
+      },
+      "got": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "date_text": "amanhã",
+          "operation": "create",
+          "period": null,
+          "service_text": null,
+          "time_text": null
+        }
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "ambiguous_004",
+      "message": "Quais horários disponíveis?",
+      "expected": {
+        "route": "clarify"
+      },
+      "got": {
+        "route": "scheduling",
+        "scheduling_signal": {
+          "date_text": null,
+          "operation": "info",
+          "period": null,
+          "service_text": null,
+          "time_text": null
+        }
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "identity_002",
+      "message": "Estou falando com uma pessoa?",
+      "expected": {
+        "route": "social",
+        "social_kind": "identity"
+      },
+      "got": {
+        "route": "human"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "general_001",
+      "message": "Quais serviços vocês oferecem?",
+      "expected": {
+        "route": "catalog"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_003",
+      "message": "manda alguém falar comigo então",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "accept"
+      },
+      "got": {
+        "route": "human"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "offer_005",
+      "message": "deixa pra lá",
+      "expected": {
+        "route": "human_offer_reply",
+        "human_offer_reply": "decline"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "sched_004",
+      "message": "tem mais tarde?",
+      "expected": {
+        "route": "scheduling"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "sched_009",
+      "message": "na verdade quero barba em vez de corte",
+      "expected": {
+        "route": "scheduling"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    },
+    {
+      "id": "sched_010",
+      "message": "não, desisto, obrigado",
+      "expected": {
+        "route": "scheduling"
+      },
+      "got": {
+        "route": "direct"
+      },
+      "error_code": null,
+      "error_detail": null
+    }
+  ],
+  "gate": {
+    "targets": {
+      "converted_accuracy": 0.95,
+      "state_accuracy": 0.9,
+      "p95_ms": 2500,
+      "fallback_rate": 0.03
+    },
+    "checks": {
+      "converted_accuracy": false,
+      "state_accuracy": false,
+      "p95_ms": true,
+      "fallback_rate": true
+    },
+    "passed": false
+  }
+}

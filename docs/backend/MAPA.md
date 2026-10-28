@@ -95,7 +95,7 @@ backend/
     │   └── models.py           ai_usage_records
     ├── knowledge/              Bases (principal), políticas, FAQ, produtos, serviços, onboarding
     │   ├── structured_indexing.py  embeddings de itens estruturados e do Perfil (rebuild total)
-│   ├── catalog_lookup.py   consulta estruturada do catálogo (pg_trgm) e query_from_message
+│   ├── catalog_lookup.py   consulta estruturada do catálogo (pg_trgm) e nomes para o planner
 │   ├── pricing.py          format_price: única formatação de preço (pt-BR)
     │   ├── onboarding.py       respostas → preview por destino (puro, sem DB)
     │   ├── onboarding_templates.py  carrega/valida JSON de templates (target, scope)

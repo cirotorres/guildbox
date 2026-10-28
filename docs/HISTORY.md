@@ -3,6 +3,17 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-10-27 — R2: estabilização pós-revisão independente (0002–0009)
+
+- suíte não depende mais de `AGENT_ROUTER_*` do `.env` (fixados no default da
+  classe pelo `conftest`);
+- modo `tools`: texto livre do modelo só com evidência de ferramenta; resposta
+  direta pelo contrato `[DIRETA:<tipo>]` com texto fixo; fato sem evidência
+  vira oferta de humano (`tools_no_evidence`);
+- `query_from_message` removida: rota `catalog` só pelo payload do planner;
+- `AGENT_ROUTER_TIMEOUT_SECONDS` vira prazo total do planner;
+- detalhes: handoff do Ciclo 2, seção R2.
+
 ## 2026-10-27 — Roteador por inferência, fase 2: tools e limpeza (spec 0009)
 
 - `AGENT_ROUTER=llm` passa a ser o padrão; `tools` (opt-in) deixa o modelo

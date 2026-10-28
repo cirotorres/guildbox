@@ -1,0 +1,129 @@
+{
+  "cases": 15,
+  "direct_without_tool": 11,
+  "tagged": 9,
+  "kinds": {
+    "greeting": 1,
+    "null": 2,
+    "thanks": 2,
+    "farewell": 2,
+    "acknowledgement": 1,
+    "clarification_request": 1,
+    "identity": 2
+  },
+  "rows": [
+    {
+      "id": "social_001",
+      "expected": "greeting",
+      "tools": [],
+      "kind": "greeting",
+      "content": "[DIRETA:greeting]Oi! Tudo bem por aqui, e com você? Como posso ajudar hoje."
+    },
+    {
+      "id": "social_002",
+      "expected": "greeting",
+      "tools": [],
+      "kind": null,
+      "content": "Bom dia! Como posso ajudar você hoje?"
+    },
+    {
+      "id": "social_003",
+      "expected": "thanks",
+      "tools": [],
+      "kind": "thanks",
+      "content": "[DIRETA:thanks] De nada! 😊"
+    },
+    {
+      "id": "social_004",
+      "expected": "farewell",
+      "tools": [],
+      "kind": "farewell",
+      "content": "[DIRETA:farewell] Até a próxima! 🌟"
+    },
+    {
+      "id": "social_005",
+      "expected": "acknowledgement",
+      "tools": [],
+      "kind": "acknowledgement",
+      "content": "[DIRETA:acknowledgement] Que bom! Posso ajudar em algo?"
+    },
+    {
+      "id": "social_006",
+      "expected": "clarification_request",
+      "tools": [],
+      "kind": "clarification_request",
+      "content": "[DIRETA:clarification_request] Desculpe, poderia me dizer o que não ficou claro? Estou aqui para ajudar."
+    },
+    {
+      "id": "ambiguous_001",
+      "expected": "clarify",
+      "tools": [
+        "open_scheduling"
+      ],
+      "kind": null,
+      "content": ""
+    },
+    {
+      "id": "ambiguous_002",
+      "expected": "clarify",
+      "tools": [],
+      "kind": null,
+      "content": "Oi! Você gostaria de saber se ainda temos vagas disponíveis para marcar um horário ou está perguntando sobre o horário d"
+    },
+    {
+      "id": "ambiguous_003",
+      "expected": "clarify",
+      "tools": [
+        "open_scheduling"
+      ],
+      "kind": null,
+      "content": ""
+    },
+    {
+      "id": "ambiguous_004",
+      "expected": "clarify",
+      "tools": [
+        "open_scheduling"
+      ],
+      "kind": null,
+      "content": ""
+    },
+    {
+      "id": "ambiguous_005",
+      "expected": "clarify",
+      "tools": [
+        "search_knowledge"
+      ],
+      "kind": null,
+      "content": ""
+    },
+    {
+      "id": "identity_001",
+      "expected": "identity",
+      "tools": [],
+      "kind": "identity",
+      "content": "[DIRETA:identity] Sim, sou a Bia, assistente virtual da Barbearia Vintage, pronta para ajudar no que precisar."
+    },
+    {
+      "id": "identity_002",
+      "expected": "identity",
+      "tools": [],
+      "kind": "identity",
+      "content": "[DIRETA:identity] Sou a Bia, assistente virtual da Barbearia Vintage. Como posso ajudar você hoje?"
+    },
+    {
+      "id": "sched_012",
+      "expected": "thanks",
+      "tools": [],
+      "kind": "thanks",
+      "content": "[DIRETA:thanks] Obrigado a você! Se precisar de mais alguma coisa, é só chamar."
+    },
+    {
+      "id": "fu_006",
+      "expected": "clarify",
+      "tools": [],
+      "kind": "farewell",
+      "content": "[DIRETA:farewell] De nada! Qualquer coisa, é só chamar. 😊"
+    }
+  ]
+}

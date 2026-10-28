@@ -49,10 +49,10 @@ dos dois altera o Perfil.
 - **Catálogo como consulta (spec 0006):** produtos e serviços são lidos da
   tabela por `knowledge/catalog_lookup.py::lookup` (trigram `pg_trgm` + ILIKE,
   com embedding só como complemento; filtros por tipo, categoria, faixa de
-  preço e disponibilidade; ordenação por relevância ou preço). Quando a
-  mensagem tem sinal de catálogo (`query_from_message`: preço, "tem",
-  "vocês têm", "fazem", "vendem", "serviço", "produto" ou nomes/categorias do
-  catálogo), o modelo recebe o bloco `CATÁLOGO CONSULTADO (JSON, dados
+  preço e disponibilidade; ordenação por relevância ou preço). Quando o
+  planner decide a rota `catalog`, a consulta sai só da `catalog_query` dele
+  (sem payload, lista neutra por nome; a interpretação por regras
+  `query_from_message` da 0006 foi removida), e o modelo recebe o bloco `CATÁLOGO CONSULTADO (JSON, dados
   confiáveis da tabela)` e a instrução de usar só esse bloco para preço,
   duração e disponibilidade. O índice semântico e o excerpt lexical de
   produto/serviço levam só tipo, nome, categoria, descrição e observações:

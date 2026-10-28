@@ -364,3 +364,257 @@ cd ../backend && python scripts/evaluate_router.py --json --check   # com proved
 ## Parecer formal
 
 `CYCLE2_GREEN_READY_FOR_INDEPENDENT_FINAL_REVIEW_NO_MERGE`
+
+---
+
+## R2 — Estabilização pós-revisão independente final
+
+| Campo | Valor |
+|---|---|
+| Data | 2026-10-27 |
+| Branch | `hfi/6c709854-d156-402c-a97c-e8b818823e7f/oak` (worktree isolada do ambiente; mesmo HEAD de partida de `feat/refactor-0002-0009`, que **não foi tocada**) |
+| Worktree | `/home/ciro/.cache/claude-hfi/-home-ciro-dev-prog-guildbox-refactor-0002-0009/oak` |
+| Base (HEAD inicial) | `d15dee7` ("docs: handoff do Ciclo 2 (IA e roteador)"), árvore limpa |
+| HEAD final | commit desta seção (o anterior é `adc4257`; ver `git log`) |
+| Bancos | `guildbox_oak_r2` / `guildbox_oak_r2_test`, criados por `TEMPLATE` de `guildbox_oak_c2*` (em `e1f2a3b4c5d6`); URLs em `oak-r2.env`, fora do repositório |
+
+Para levar à branch dedicada: `git merge --ff-only hfi/6c709854-d156-402c-a97c-e8b818823e7f/oak`
+na worktree de `feat/refactor-0002-0009` (histórico linear a partir de `d15dee7`).
+
+**Incidente de ambiente (sem impacto no código):** a primeira medição da
+baseline usou o `.env` da worktree, que aponta para `guildbox_oak`/
+`guildbox_oak_test` (banco de uma sessão anterior desta worktree, em revisão
+`0007a1b2c3d4` desconhecida aqui). `alembic check` falhou e a suíte foi
+interrompida em segundos; o único efeito possível é o `TRUNCATE companies
+CASCADE` que a suíte faz a cada teste em `guildbox_oak_test` (banco de teste).
+Daí em diante tudo rodou nos bancos `guildbox_oak_r2*`.
+
+### Baseline (antes de qualquer alteração)
+
+| Item | Resultado |
+|---|---|
+| HEAD / status | `d15dee7`, árvore limpa |
+| `git diff --check` (árvore) | limpo |
+| `git diff --check main...HEAD` | 2 achados: `README.md:60` e `backend/tests/test_agent_replies.py:39` (linha em branco no fim) |
+| Alembic | `e1f2a3b4c5d6 (head)`; `alembic check` limpo |
+| Ruff | All checks passed |
+| Backend | **618 passed** com o `.env` desta worktree (sem `AGENT_ROUTER_*`); **617 passed / 1 failed** reproduzido com `AGENT_ROUTER_MODEL=gpt-oss:120b` no ambiente, como na revisão |
+| Frontend | lint 0 erros (2 avisos pré-existentes), 79/79, build OK |
+
+A diferença 618 x 617/1 da revisão é exatamente o R2-F1: depende de o `.env`
+local ter ou não `AGENT_ROUTER_MODEL`.
+
+### R2-F1 — testes dependiam do `.env`
+
+- **Causa raiz:** o `conftest` faz `load_dotenv(.env)` e só sobrescreve as
+  variáveis de `PINNED_TEST_ENVIRONMENT`; `AGENT_ROUTER_MODEL` (e provider,
+  timeout, confiança, histórico, rodadas) não estava fixado. Como
+  `Settings(_env_file=None)` ainda lê `os.environ`, o modelo de dev vazava até
+  para o teste do default da classe.
+- **Correção:** `PINNED_TEST_ENVIRONMENT` fixa **todo** campo `agent_router*` no
+  default lido da própria classe `Settings` (não duplicado em literal; os 4
+  que já estavam fixados tinham exatamente esses valores). O teste do default
+  não mudou e o default de produção (`qwen3.5:4b`) também não.
+- **RED → GREEN:** `test_every_router_setting_is_pinned_to_the_class_default`
+  (RED em qualquer ambiente: `agent_router_provider` não fixado) e o teste da
+  revisão, RED com `AGENT_ROUTER_MODEL=gpt-oss:120b` → GREEN com
+  `AGENT_ROUTER_MODEL=gpt-oss:120b AGENT_ROUTER_TIMEOUT_SECONDS=9
+  AGENT_ROUTER_THINK=low AGENT_ROUTER_MAX_TOOL_ROUNDS=4` no ambiente.
+- **Prova de determinismo:** suíte completa com **todas as 86 variáveis do
+  `.env.example`** (exceto `DATABASE_URL*`) carregadas por `python-dotenv` no
+  ambiente (`AGENT_ROUTER_MODEL=gpt-oss:120b`, `THINK=low`, `TIMEOUT=4`):
+  **623 passed, 0 failed** (estado do código após F4).
+- **Provider real:** continua bloqueado (`block_provider_network`, planner fake
+  autouse; `test_unmocked_provider_call_fails_fast` verde).
+
+### R2-F2 — modo tools aceitava fato sem evidência
+
+- **Causa raiz:** `_tools_final_answer` chamava `validate_answer(has_evidence=True)`
+  sempre, inclusive sem ferramenta e com `toolbox.sources` vazio. "O corte custa
+  R$ 999,00." era entregue sem fonte nem aviso.
+- **Correção (contrato de resposta final, sem roteador determinístico):**
+  - texto livre do modelo só vale com evidência de ferramenta no turno
+    (`has_evidence = bool(toolbox.sources)`); ferramenta que não trouxe nada não
+    conta;
+  - resposta direta sem ferramenta continua válida (SPEC 0009 CA-4) pelo
+    contrato `[DIRETA:<tipo>]` (`greeting`, `thanks`, `farewell`,
+    `acknowledgement`, `identity`, `clarification_request`, `clarify`): o
+    runtime **descarta o texto do modelo** e responde o texto fixo do tipo
+    (`replies.social_reply` / `CLARIFICATION_MESSAGE`), igual às rotas
+    `social`/`clarify` do modo `llm`. Assim nenhum fato sem evidência chega ao
+    cliente nem se o modelo etiquetar errado. Aviso `tools_direct:<tipo>`;
+  - sem etiqueta nem evidência → `HUMAN_OFFER_FALLBACK` (oferta de humano) com
+    `tools_no_evidence` + `human_offer_pending`;
+  - `_TOOLS_INSTRUCTIONS`: qualquer informação sobre a empresa vai por
+    `search_knowledge` (o Perfil é fonte dela) e a resposta direta usa a
+    etiqueta;
+  - ferramentas terminais, limites E6 e fallback tools → llm inalterados.
+- **RED → GREEN** (`test_agent_runtime_tools.py`; 8 RED confirmados, entre eles
+  o cenário da revisão aceito como "O corte custa R$ 999,00."):
+  1. saudação direta sem ferramenta → texto fixo, sem fallback;
+  2. agradecimento direto → texto fixo;
+  3. preço inventado sem ferramenta → oferta de humano, sem "999";
+  4. informação institucional sem ferramenta → oferta de humano;
+  5. `lookup_catalog` → resposta com preço e fonte (teste existente CA-2);
+  6. `search_knowledge` com fonte → resposta do modelo com fonte;
+  7. `search_knowledge`/`lookup_catalog` sem resultado → oferta de humano
+     (`tools_no_evidence`);
+  8. terminais: testes existentes de `open_scheduling`/`request_human` e
+     `test_agent_tools.py` inalterados e verdes;
+  - extra: etiqueta social com fato embutido → só o texto fixo; ambígua →
+    esclarecimento fixo; etiqueta no fim do texto aceita (`adc4257`).
+- **Teste reescrito:** `test_tools_mode_direct_answer_without_tools_is_valid`
+  esperava o texto livre do modelo ("Olá! Como posso ajudar?") sem etiqueta;
+  é exatamente o comportamento corrigido. Virou
+  `test_tools_mode_direct_social_answer_without_tools_is_valid[greeting|thanks]`
+  com a mesma asserção de "sem fallback de roteador" e o texto fixo.
+- **Medição real do contrato** (gpt-oss:120b, 15 casos `social`/`clarify` do
+  `router_cases.json`, script de sonda fora do repositório; relatórios
+  `0009-*/avaliacao/r2_direct_probe_{1,2}.json`): respostas diretas com
+  etiqueta válida 11/12 e 9/11 (20/23 ≈ 87 %). A amostra 1 tinha a etiqueta no
+  fim (corrigido em `adc4257`). Na amostra 1 o modelo escreveria "Temos
+  disponibilidade sim" para "Tem vaga amanhã?" sem consultar a agenda: com o
+  contrato, sai o esclarecimento fixo.
+
+### R2-F3 — `query_from_message` no runtime final
+
+- **Causa raiz:** `_catalog_query` caía em `catalog_lookup.query_from_message`
+  (regex transitória da 0006) quando o planner mandava `catalog` sem
+  `catalog_query`.
+- **Correção:** `runtime.catalog_query_from_decision(decision)` usa só o
+  payload do planner; sem payload → consulta neutra
+  `CatalogLookupQuery(text=None)` (SPEC 0006 §1: "sem `text` e sem filtros →
+  lista por nome, limitada"), sem reinterpretar a mensagem. A função
+  `query_from_message` e suas constantes/regex foram **removidas** de
+  `catalog_lookup.py`; `scripts/debug_agent_message.py` passou a mostrar o
+  catálogo da `catalog_query` do planner (e a falha do planner como fallback
+  E5, não mais "roteador determinístico"). `catalog_terms` continua (dica de
+  vocabulário do planner, não interpreta mensagem).
+- **Testes removidos com o código:** `test_query_from_message_cases` (12
+  casos), `..._uses_catalog_terms_as_signal`, `..._keeps_accents_in_text`; o
+  monkeypatch de guarda em `test_ai_playground.py` virou
+  `assert not hasattr(catalog_lookup, "query_from_message")`.
+- **RED → GREEN** (`test_agent_runtime_router.py`): payload exato
+  (`text/kind/category/max_price/min_price/sort`); `catalog` sem payload com
+  "qual o serviço de barba mais barato até 40 reais?" → RED (a regex extraía
+  `text=barba, kind=service, max_price=40, sort=price_asc`) → GREEN com
+  consulta neutra; follow-up "e o corte?" resolvido pelo planner com histórico;
+  consulta neutra não traz item de outra Company. Arquitetura:
+  `query_from_message`/`_PRICE_TERMS`/`runtime._catalog_query` ausentes e
+  nenhum `query_from_message` em `app/` ou `scripts/`.
+
+### R2-F4 — prazo real do planner
+
+- **Causa raiz:** `AGENT_ROUTER_TIMEOUT_SECONDS` só chegava ao `httpx`, cujo
+  timeout vale por fase (conexão, cada leitura...). Uma resposta lenta que não
+  estoura nenhuma fase isolada passava do valor nominal e virava decisão
+  válida.
+- **Correção:** `planner._chat_with_deadline`: a chamada ao provedor roda numa
+  thread daemon e o turno espera no máximo `AGENT_ROUTER_TIMEOUT_SECONDS`;
+  excedeu → `PlannerDeadlineExceeded` → `error_code=timeout`, fallback E5,
+  `ai_usage_records(origin=router).failure_code=timeout` com a duração medida.
+  Erros do provedor e respostas rápidas seguem iguais. O timeout do modelo
+  principal não mudou.
+- **Limite documentado:** Python não interrompe a thread; o resultado tardio é
+  descartado e a thread termina pelo timeout por fase do próprio cliente
+  (cada fase ≤ o mesmo valor). O turno nunca espera além do prazo.
+- **RED → GREEN:** `OllamaProvider` real com transporte lento (3 s) e prazo
+  0,5 s: RED devolvia decisão válida com `latency_ms=3003` → GREEN `timeout` em
+  < 1,5 s. No runtime: planner lento → `PLANNER_FAILURE_MESSAGE`,
+  `router_fallback:timeout`, modelo principal e agenda não chamados, registro
+  `timeout` e turno < 2 s.
+
+### R2-H1 — `git diff --check`
+
+Linhas em branco no fim de `backend/tests/test_agent_replies.py` e
+`README.md` (o segundo também aparecia em `main...HEAD`), e uma que a própria
+R2-F3 tinha introduzido em `catalog_lookup.py`: removidas (`837e00e`).
+`git diff --check main...HEAD` e `git diff --check` limpos.
+
+### Commits da R2
+
+| Commit | Item | Descrição |
+|---|---|---|
+| `3138b64` | R2-F1 | fixa todo `AGENT_ROUTER_*` no default da classe |
+| `e7d90a6` | R2-F2 | modo tools não aceita fato sem evidência |
+| `82debdb` | R2-F3 | rota catalog só pelo payload do planner; remove `query_from_message` |
+| `636627a` | R2-F4 | prazo total do planner |
+| `837e00e` | R2-H1 | linhas em branco no fim dos arquivos |
+| `adc4257` | R2-F2 | etiqueta `[DIRETA]` em qualquer posição (achado da medição real) |
+| (este) | R2 | docs (TECNICO, KNOWLEDGE, MAPA, HISTORY), relatórios e esta seção |
+
+Arquivos de código alterados: `backend/app/agent_runtime/{runtime,planner}.py`,
+`backend/app/knowledge/catalog_lookup.py`, `backend/scripts/debug_agent_message.py`;
+testes: `conftest.py`, `test_conftest_isolation.py`, `test_agent_runtime_tools.py`,
+`test_agent_runtime_router.py`, `test_agent_planner.py`, `test_catalog_lookup.py`,
+`test_ai_playground.py`, `test_architecture_cleanup.py`, `test_agent_replies.py`.
+`validator.py`, `tools.py` e `provider.py` não precisaram mudar.
+
+### Verificação final (código em `adc4257`)
+
+| Comando | Resultado |
+|---|---|
+| Regressão focada (provider, router, tools, agent_tools, playground, catalog_lookup, arquitetura, planner, isolamento, V2 ×3, catalog_knowledge, eval script, router_cases, pipeline, usage) | **308 passed** (antes de `adc4257`); tools + agent_tools após `adc4257`: 26 passed |
+| `ruff check .` | All checks passed! |
+| `pytest -q` | **624 passed, 0 failed** (274 s) |
+| `pytest -q` com `.env.example` no ambiente | 623 passed, 0 failed (antes do teste extra de `adc4257`) |
+| `alembic check` / `heads` | No new upgrade operations detected / `e1f2a3b4c5d6 (head)` |
+| `npm run lint` | 0 erros, 2 avisos pré-existentes |
+| `npm test -- --run` | 22 arquivos, **79 passed** |
+| `npm run build` | ✓ built |
+| `git diff --check` / `main...HEAD` | limpos |
+| Migrations | nenhuma nova; `git diff d15dee7 HEAD -- backend/migrations` vazio; nenhuma revision histórica alterada |
+| `skip`/`xfail` adicionados | 0 |
+
+Contagem: 618 → 624 (+1 F1, +9 F2 incluindo `adc4257`, +4 F3 runtime,
+−14 casos de `query_from_message`, +3 arquitetura, +3 F4).
+
+### Avaliações repetidas
+
+Provider Ollama Cloud de **desenvolvimento** (`OLLAMA_API_KEY` do `env.dev` com
+`APP_ENV=development`, injetada no processo por wrapper fora do repositório,
+nunca impressa), `AGENT_ROUTER_MODEL=gpt-oss:120b`, `AGENT_ROUTER_THINK=low`,
+timeout 4 s, confiança 0,55, histórico 6, 87 casos; mesmo comando interno de
+`make local-eval-router` (o container de dev monta outra worktree). Nenhum
+caso, esperado ou limite alterado. Relatórios em
+`docs/planning/specs/0009-roteador-tools-limpeza/avaliacao/r2_*.json`.
+
+| Modo | Execução | Convertidas | Com estado | Geral | p50 | p95 | Fallback | Meta 0008 |
+|---|---|---|---|---|---|---|---|---|
+| `llm` | 1 | 98,0 % | 97,2 % | 97,7 % | 1.022 ms | 1.331 ms | 0,0 % | atingida |
+| `llm` | 2 | 100 % | 100 % | 100 % | 945 ms | 1.230 ms | 0,0 % | atingida |
+| `llm` | 3 | 100 % | 100 % | 100 % | 1.010 ms | 1.331 ms | 0,0 % | atingida |
+| `tools` | 1 | 88,0 % | 86,1 % | 87,4 % | 955 ms | 1.866 ms | 0,0 % | (opt-in) |
+
+`llm` segue acima do gate nas três execuções (antes da R2: 100 %/100 %, p95
+1.434 ms). `tools` sem regressão frente ao Ciclo 2 (86 %/86,1 %, p95 1.741 ms);
+`institutional` 75 % → 100 %, `ambiguous` 20 % → 40 %; mede só a escolha de
+ferramenta.
+
+### Riscos restantes
+
+- **Modo tools x contrato `[DIRETA]`:** ≈ 13 % das respostas diretas reais
+  vieram sem etiqueta e caem na oferta de humano (seguro, porém pior para
+  saudação). Modo continua opt-in; o eval não mede a resposta final.
+- **Ficha no modo tools:** a Ficha no `system` não conta como evidência; fato
+  institucional exige `search_knowledge` (que traz o Perfil). Mais estrito que
+  o modo `llm`, onde o Perfil conta como evidência (0005).
+- **Thread do planner após o prazo:** termina pelo timeout por fase do httpx;
+  em ataque de "resposta gotejada" poderia viver mais que o prazo (sem afetar o
+  turno).
+- **Pendência de release/configuração (não é workaround da R2):** default de
+  código `AGENT_ROUTER_MODEL=qwen3.5:4b` x configuração medida `gpt-oss:120b`;
+  decidir antes de produção (idem `SCHEDULING_AGENT_V2_MODEL`).
+- Demais riscos do Ciclo 2 inalterados.
+
+### Restrições
+
+- [x] NO MERGE em `main`; [x] NO PUSH; [x] NO DEPLOY; [x] NO produção; nenhuma
+  credencial ou dado de produção; sem rebase; nada fora dos findings além das
+  docs que ficaram incorretas.
+- Ciclo 1 (publicação atômica do onboarding, `content_version`, `primary +
+  archived`) não foi tocado.
+
+### Parecer R2
+
+`0002_0009_FINAL_R2_GREEN_READY_FOR_INDEPENDENT_RE_REVIEW_NO_MERGE`

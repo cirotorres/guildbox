@@ -258,7 +258,10 @@ O roteador é escolhido por `AGENT_ROUTER` (spec 0008).
    catálogo, agendamento habilitado) e as últimas
    `AGENT_ROUTER_HISTORY_MESSAGES` mensagens como turnos. O schema de
    `PlannerDecision` (sem `$ref`, `additionalProperties: false`) vai como
-   `format`. Timeout (`AGENT_ROUTER_TIMEOUT_SECONDS`), erro HTTP, JSON inválido
+   `format`. `AGENT_ROUTER_TIMEOUT_SECONDS` é o prazo **total** do planner
+   (`_chat_with_deadline`: a chamada roda numa thread daemon e o turno espera no
+   máximo o prazo; o timeout do httpx vale por fase e sozinho não limitava a
+   chamada inteira). Prazo excedido, erro HTTP, JSON inválido
    ou schema inválido → `source="fallback"` com `timeout`, `provider_error`,
    `invalid_json` ou `schema_violation` (`error_detail` para diagnóstico).
    Confiança abaixo de `AGENT_ROUTER_MIN_CONFIDENCE` vira `clarify` mantendo os
@@ -274,7 +277,8 @@ O roteador é escolhido por `AGENT_ROUTER` (spec 0008).
    `scheduling` → `AppointmentCapabilityV2` com `context.planner`
    (`operation=info` segue para `answer`; agenda desligada responde
    `APPOINTMENT_DISABLED_MESSAGE`); `catalog` → engine com a `catalog_query`
-   do planner; `answer` → engine com `retrieval_query`. Avisos `router:<rota>`
+   do planner (sem `catalog_query`, consulta neutra `CatalogLookupQuery(text=None)`:
+   lista por nome, limitada; a mensagem nunca é reinterpretada por regra); `answer` → engine com `retrieval_query`. Avisos `router:<rota>`
    e `router_source:llm`.
 5. O Playground segue o mesmo planner sem histórico nem estado; a rota
    `scheduling` responde com o guardrail de agenda (o Playground não reserva).
@@ -296,6 +300,16 @@ ou oferece humano (`tool_rounds_exhausted`). `AIProviderToolsUnsupportedError`
 (HTTP 400 "does not support tools") ou outra falha do provedor → modo `llm` no
 mesmo turno (`router_fallback:<código>`). Cada chamada ao modelo grava
 `ai_usage_records`.
+
+Resposta final (`_tools_final_answer`): o texto livre do modelo só vale com
+evidência trazida por ferramenta no turno (`toolbox.sources`); ferramenta que
+não trouxe nada não conta como evidência. Turno sem ferramenta é resposta
+direta válida pelo contrato `[DIRETA:<tipo>]` (`greeting`, `thanks`,
+`farewell`, `acknowledgement`, `identity`, `clarification_request`, `clarify`),
+e o runtime responde o texto fixo do tipo (`replies.social_reply` ou
+`CLARIFICATION_MESSAGE`, como as rotas `social`/`clarify` do `llm`), com o
+aviso `tools_direct:<tipo>`; o texto do modelo é descartado. Sem etiqueta nem
+evidência → oferta de humano com `tools_no_evidence`.
 
 ### AI Engine (`ai/engine.run_for_agent`, specs 0005 e 0006)
 

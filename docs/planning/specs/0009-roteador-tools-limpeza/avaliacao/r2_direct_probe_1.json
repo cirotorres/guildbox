@@ -1,0 +1,128 @@
+{
+  "cases": 15,
+  "direct_without_tool": 12,
+  "tagged": 11,
+  "kinds": {
+    "greeting": 2,
+    "null": 1,
+    "farewell": 1,
+    "acknowledgement": 1,
+    "clarification_request": 1,
+    "clarify": 2,
+    "identity": 2,
+    "thanks": 2
+  },
+  "rows": [
+    {
+      "id": "social_001",
+      "expected": "greeting",
+      "tools": [],
+      "kind": "greeting",
+      "content": "[DIRETA:greeting]Oi! Tudo ótimo por aqui, e com você? :)"
+    },
+    {
+      "id": "social_002",
+      "expected": "greeting",
+      "tools": [],
+      "kind": "greeting",
+      "content": "[DIRETA:greeting] Bom dia! Como posso ajudar você hoje?"
+    },
+    {
+      "id": "social_003",
+      "expected": "thanks",
+      "tools": [],
+      "kind": null,
+      "content": "De nada! 😊 [DIRETA:thanks]"
+    },
+    {
+      "id": "social_004",
+      "expected": "farewell",
+      "tools": [],
+      "kind": "farewell",
+      "content": "[DIRETA:farewell] Até a próxima! 😊"
+    },
+    {
+      "id": "social_005",
+      "expected": "acknowledgement",
+      "tools": [],
+      "kind": "acknowledgement",
+      "content": "[DIRETA:acknowledgement] Que bom! Posso ajudar em mais alguma coisa?"
+    },
+    {
+      "id": "social_006",
+      "expected": "clarification_request",
+      "tools": [],
+      "kind": "clarification_request",
+      "content": "[DIRETA:clarification_request] Desculpe, poderia me dizer o que ficou confuso?"
+    },
+    {
+      "id": "ambiguous_001",
+      "expected": "clarify",
+      "tools": [
+        "open_scheduling"
+      ],
+      "kind": null,
+      "content": ""
+    },
+    {
+      "id": "ambiguous_002",
+      "expected": "clarify",
+      "tools": [
+        "open_scheduling"
+      ],
+      "kind": null,
+      "content": ""
+    },
+    {
+      "id": "ambiguous_003",
+      "expected": "clarify",
+      "tools": [],
+      "kind": "clarify",
+      "content": "[DIRETA:clarify] Olá! Temos disponibilidade sim, mas preciso saber qual serviço você deseja (corte, barba, combo etc.) e"
+    },
+    {
+      "id": "ambiguous_004",
+      "expected": "clarify",
+      "tools": [
+        "open_scheduling"
+      ],
+      "kind": null,
+      "content": ""
+    },
+    {
+      "id": "ambiguous_005",
+      "expected": "clarify",
+      "tools": [],
+      "kind": "clarify",
+      "content": "[DIRETA:clarify]Olá! Você está perguntando sobre o horário de funcionamento da barbearia ou gostaria de marcar um horári"
+    },
+    {
+      "id": "identity_001",
+      "expected": "identity",
+      "tools": [],
+      "kind": "identity",
+      "content": "[DIRETA:identity] Sim! Eu sou a Bia, assistente virtual da Barbearia Vintage. Estou aqui para ajudar com informações, ag"
+    },
+    {
+      "id": "identity_002",
+      "expected": "identity",
+      "tools": [],
+      "kind": "identity",
+      "content": "[DIRETA:identity] Olá! Sou a Bia, sua assistente virtual da Barbearia Vintage. Como posso ajudar você hoje?"
+    },
+    {
+      "id": "sched_012",
+      "expected": "thanks",
+      "tools": [],
+      "kind": "thanks",
+      "content": "[DIRETA:thanks] Agradecemos e esperamos por você amanhã! 😊"
+    },
+    {
+      "id": "fu_006",
+      "expected": "clarify",
+      "tools": [],
+      "kind": "thanks",
+      "content": "[DIRETA:thanks] Foi um prazer ajudar! Qualquer coisa, é só chamar. Boa tarde!"
+    }
+  ]
+}
