@@ -225,4 +225,3 @@ def catalog_terms(db: Session, company: Company, agent: Agent) -> list[str]:
     items = lookup(db, company, agent, CatalogLookupQuery(text=None, limit=None))
     terms = {item.name for item in items} | {item.category for item in items if item.category}
     return sorted(terms)
-

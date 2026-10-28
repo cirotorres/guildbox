@@ -36,4 +36,3 @@ def test_fixed_texts_are_unchanged() -> None:
         "Se precisar de algo, continuo por aqui."
     )
     assert replies.CLARIFICATION_MESSAGE.startswith("Só para eu não entender errado")
-

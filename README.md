@@ -57,4 +57,3 @@ Cada ciclo de implementação atualiza somente:
 Não criar notas de sessão, roadmaps paralelos ou um novo planejamento quando já
 existir um documento canônico para o assunto. Specs e planos de execução vivem
 somente em `docs/planning/`; o roadmap continua dono da sequência dos marcos.
-
