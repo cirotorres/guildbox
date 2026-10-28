@@ -886,11 +886,8 @@ def test_engine_uses_planner_queries_when_provided(client, db_session, monkeypat
         lambda db, company, agent, query, *, limit: searched.append(query)
         or original_search(db, company, agent, query, limit=limit),
     )
-    monkeypatch.setattr(
-        catalog_lookup,
-        "query_from_message",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("não deve interpretar")),
-    )
+    # A mensagem não é reinterpretada: `query_from_message` não existe mais (R2-F3).
+    assert not hasattr(catalog_lookup, "query_from_message")
 
     result = engine.run_for_agent(
         db_session,

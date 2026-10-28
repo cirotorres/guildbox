@@ -413,7 +413,7 @@ def _execute_route(
         result = AppointmentCapabilityV2().handle(context)
         return result if result is not None else _answer(context, decision)
     if route == PlannerRoute.CATALOG:
-        return _answer(context, decision, catalog_query=_catalog_query(context, decision))
+        return _answer(context, decision, catalog_query=catalog_query_from_decision(decision))
     return _answer(context, decision)
 
 
@@ -430,18 +430,15 @@ def _answer(
     )
 
 
-def _catalog_query(
-    context: AgentTurnContext, decision: PlannerDecision
-) -> catalog_lookup.CatalogLookupQuery:
+def catalog_query_from_decision(decision: PlannerDecision) -> catalog_lookup.CatalogLookupQuery:
+    """Consulta de catálogo só do payload do planner; a mensagem não é reinterpretada.
+
+    Rota `catalog` sem `catalog_query` vira a consulta neutra da spec 0006 §1
+    (sem texto nem filtros: lista por nome, limitada).
+    """
     payload = decision.catalog_query
     if payload is None:
-        interpreted = catalog_lookup.query_from_message(
-            context.inbound_message.content,
-            catalog_terms=catalog_lookup.catalog_terms(
-                context.db, context.company, context.agent
-            ),
-        )
-        return interpreted or catalog_lookup.CatalogLookupQuery(text=None)
+        return catalog_lookup.CatalogLookupQuery(text=None)
     return catalog_lookup.CatalogLookupQuery(
         text=payload.text,
         kind=payload.kind,

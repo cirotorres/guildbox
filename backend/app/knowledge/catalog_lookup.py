@@ -4,13 +4,10 @@ Preço, duração e disponibilidade saem sempre da tabela, nunca de texto
 embedado. A relevância textual usa `pg_trgm`; o embedding só complementa.
 """
 
-import re
 import uuid
-from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
-from unicodedata import normalize
 
 from sqlalchemy import Float, case, cast, func, literal, select
 from sqlalchemy.orm import Session
@@ -223,82 +220,9 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-# --- Interpretação determinística da pergunta (transitória até a 0008) -------
-
-_PRICE_TERMS = {
-    "custa", "custam", "custo", "preco", "precos", "quanto", "tabela", "valor", "valores",
-}
-_SIGNAL_TERMS = {"tem", "tens", "fazem", "faz", "vendem", "vende", "servico", "servicos",
-                 "produto", "produtos"}
-_SIGNAL_PHRASES = ("voces tem", "vcs tem")
-_ASC_PHRASES = ("mais barato", "mais barata", "menor preco", "economico", "economica")
-_DESC_PHRASES = ("mais caro", "mais cara", "premium")
-_SORT_WORDS = {"barato", "barata", "baratos", "baratas", "caro", "cara", "caros", "caras",
-               "menor", "economico", "economica", "premium"}
-_MAX_PRICE_PATTERN = re.compile(
-    r"\b(?:ate|no maximo|maximo)\s*(?:r\$\s*)?(\d+(?:[.,]\d{1,2})?)\b"
-)
-_STOP_WORDS = {
-    "a", "o", "as", "os", "um", "uma", "uns", "umas", "de", "da", "do", "das", "dos", "e",
-    "em", "no", "na", "nos", "nas", "para", "pra", "por", "com", "que", "qual", "quais",
-    "algo", "alguma", "algum", "voces", "vcs", "voce", "me", "eu", "ai", "ate", "maximo",
-    "reais", "real", "r$", "mais", "menos", "tipo", "coisa", "sim", "ola", "oi", "esse",
-    "essa", "isso", "aqui", "ter",
-}
-
-
-def query_from_message(
-    message: str, *, catalog_terms: Iterable[str] = ()
-) -> CatalogLookupQuery | None:
-    """Consulta de catálogo implícita na mensagem, ou None sem sinal de catálogo."""
-    folded = _fold(message)
-    words = re.findall(r"r\$|[a-z0-9]+(?:[.,]\d+)?", folded)
-    folded_terms = {_fold(term).strip() for term in catalog_terms if term and term.strip()}
-    catalog_words = {word for term in folded_terms for word in term.split() if len(word) > 2}
-    has_signal = (
-        bool(set(words) & (_PRICE_TERMS | _SIGNAL_TERMS))
-        or any(phrase in folded for phrase in _SIGNAL_PHRASES)
-        or any(term and term in folded for term in folded_terms)
-        or bool(set(words) & catalog_words)
-    )
-    sort: str = "relevance"
-    if any(phrase in folded for phrase in _ASC_PHRASES):
-        sort = "price_asc"
-    elif any(phrase in folded for phrase in _DESC_PHRASES):
-        sort = "price_desc"
-    max_price: Decimal | None = None
-    price_match = _MAX_PRICE_PATTERN.search(folded)
-    if price_match:
-        max_price = Decimal(price_match.group(1).replace(",", "."))
-    if not has_signal and sort == "relevance" and max_price is None:
-        return None
-
-    kind: str | None = None
-    if {"produto", "produtos"} & set(words):
-        kind = "product"
-    elif {"servico", "servicos"} & set(words):
-        kind = "service"
-    ignored = _STOP_WORDS | _PRICE_TERMS | _SIGNAL_TERMS | _SORT_WORDS
-    # O texto mantém a grafia original (acentos) para ILIKE e trigram.
-    remaining = [
-        word
-        for word in re.findall(r"r\$|[^\W_]+(?:[.,]\d+)?", message.casefold())
-        if _fold(word) not in ignored and not re.fullmatch(r"\d+(?:[.,]\d+)?", word)
-    ]
-    return CatalogLookupQuery(
-        text=" ".join(remaining) or None,
-        kind=kind,  # type: ignore[arg-type]
-        max_price=max_price,
-        sort=sort,  # type: ignore[arg-type]
-    )
-
-
 def catalog_terms(db: Session, company: Company, agent: Agent) -> list[str]:
-    """Nomes e categorias do catálogo do Agent, para reconhecer o sinal na mensagem."""
+    """Nomes e categorias do catálogo do Agent (dica de vocabulário do planner)."""
     items = lookup(db, company, agent, CatalogLookupQuery(text=None, limit=None))
     terms = {item.name for item in items} | {item.category for item in items if item.category}
     return sorted(terms)
 
-
-def _fold(value: str) -> str:
-    return normalize("NFKD", value.casefold()).encode("ascii", "ignore").decode()

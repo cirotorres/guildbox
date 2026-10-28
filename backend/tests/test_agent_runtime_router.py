@@ -1,6 +1,7 @@
 """Runtime com AGENT_ROUTER=llm: guardrails pré, planner e executor (spec 0008 §4)."""
 
 import json
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -223,6 +224,138 @@ def test_catalog_route_calls_lookup_with_sort(client, db_session, monkeypatch, l
     assert catalog_part.index("Barba completa") < catalog_part.index("Corte clássico")
     assert result.outbound_message.content == "O mais em conta é a Barba completa, R$ 35,00."
     assert "router:catalog" in result.outbound_message.warning_codes
+
+
+def _add_services(client, db_session, token, items):
+    from sqlalchemy import select
+
+    from app.knowledge.models import KnowledgeBase
+
+    base = db_session.scalar(select(KnowledgeBase).where(KnowledgeBase.name == "Geral"))
+    for name, amount in items:
+        assert client.post(
+            f"/api/v1/knowledge/bases/{base.id}/services",
+            json={"name": name, "price_mode": "fixed", "price_amount": amount,
+                  "currency": "BRL", "availability": "available", "duration_minutes": 30},
+            headers=_auth(token),
+        ).status_code == 201
+
+
+def _record_lookups(monkeypatch) -> list:
+    queries = []
+    original = catalog_lookup.lookup
+    monkeypatch.setattr(
+        catalog_lookup,
+        "lookup",
+        lambda db, company, agent, query: (
+            queries.append(query) or original(db, company, agent, query)
+        ),
+    )
+    return queries
+
+
+def test_catalog_route_uses_exactly_the_planner_payload(
+    client, db_session, monkeypatch, llm_router
+):
+    token, company, channel, _agent = _setup(client, db_session)
+    _add_services(client, db_session, token, [("Barba completa", "35.00")])
+    payload = {"text": "barba", "kind": "service", "category": "Barba",
+               "max_price": 50, "min_price": 10, "sort": "price_asc"}
+    llm_router(FakePlannerProvider(
+        default={"route": "catalog", "confidence": 0.9, "catalog_query": payload}
+    ))
+    _chat(monkeypatch, "A Barba completa custa R$ 35,00.")
+    queries = _record_lookups(monkeypatch)
+
+    process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "tem algo mais em conta até 30 reais?")
+    )
+
+    assert queries[-1] == catalog_lookup.CatalogLookupQuery(
+        text="barba", kind="service", category="Barba", max_price=Decimal("50"),
+        min_price=Decimal("10"), sort="price_asc",
+    )
+
+
+def test_catalog_route_without_payload_does_not_reinterpret_the_message(
+    client, db_session, monkeypatch, llm_router
+):
+    """R2-F3: sem `catalog_query`, consulta neutra (spec 0006 §1), não regex da 0006."""
+    token, company, channel, _agent = _setup(client, db_session)
+    _add_services(client, db_session, token, [("Barba completa", "35.00"),
+                                              ("Corte clássico", "45.00")])
+    llm_router(FakePlannerProvider(default={"route": "catalog", "confidence": 0.9}))
+    chat = _chat(monkeypatch, "Temos Barba completa e Corte clássico.")
+    queries = _record_lookups(monkeypatch)
+
+    result = process_inbound_message(
+        db_session, company,
+        _inbound(channel["id"], 1, "qual o serviço de barba mais barato até 40 reais?"),
+    )
+
+    assert queries[-1] == catalog_lookup.CatalogLookupQuery(text=None)
+    catalog_part = chat.calls[0][-1].content.split("CATÁLOGO CONSULTADO")[1]
+    assert "Barba completa" in catalog_part and "Corte clássico" in catalog_part
+    assert "router:catalog" in result.outbound_message.warning_codes
+    assert not hasattr(catalog_lookup, "query_from_message")
+
+
+def test_catalog_follow_up_comes_from_planner_with_history(
+    client, db_session, monkeypatch, llm_router
+):
+    token, company, channel, _agent = _setup(client, db_session)
+    _add_services(client, db_session, token, [("Barba completa", "35.00"),
+                                              ("Corte clássico", "45.00")])
+    router = llm_router(FakePlannerProvider(decisions={
+        "quanto custa a barba?": {"route": "catalog", "confidence": 0.9,
+                                  "catalog_query": {"text": "barba"}},
+        "e o corte?": {"route": "catalog", "confidence": 0.9,
+                       "catalog_query": {"text": "corte"}},
+    }))
+    _chat(monkeypatch, "Certo.")
+    queries = _record_lookups(monkeypatch)
+
+    process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "quanto custa a barba?")
+    )
+    process_inbound_message(db_session, company, _inbound(channel["id"], 2, "e o corte?"))
+
+    follow_up = router.calls[-1]
+    assert [message.content for message in follow_up[1:]][:2] == [
+        "quanto custa a barba?", "Certo."
+    ]
+    assert queries[-1] == catalog_lookup.CatalogLookupQuery(text="corte")
+
+
+def test_catalog_route_without_payload_stays_in_tenant(
+    client, db_session, monkeypatch, llm_router
+):
+    token, company, channel, _agent = _setup(client, db_session)
+    _add_services(client, db_session, token, [("Barba completa", "35.00")])
+    other = client.post(
+        "/api/v1/auth/signup",
+        json={"company_name": "Loja B", "owner_name": "Outro",
+              "email": "other@example.com", "password": "supersecret"},
+    ).json()["access_token"]
+    other_base = client.post(
+        "/api/v1/knowledge/bases", json={"name": "Geral B"}, headers=_auth(other)
+    ).json()
+    assert client.post(
+        f"/api/v1/knowledge/bases/{other_base['id']}/services",
+        json={"name": "Barba da concorrência", "price_mode": "fixed", "price_amount": "1.00",
+              "currency": "BRL", "availability": "available"},
+        headers=_auth(other),
+    ).status_code == 201
+    llm_router(FakePlannerProvider(default={"route": "catalog", "confidence": 0.9}))
+    chat = _chat(monkeypatch, "Temos Barba completa.")
+
+    process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "quais serviços vocês têm?")
+    )
+
+    prompt = "\n".join(message.content for message in chat.calls[0])
+    assert "Barba completa" in prompt
+    assert "concorrência" not in prompt
 
 
 def test_answer_route_uses_retrieval_query(client, db_session, monkeypatch, llm_router):

@@ -13,6 +13,7 @@ import argparse
 from sqlalchemy import func, select
 
 from app.agent_runtime import planner
+from app.agent_runtime.runtime import catalog_query_from_decision
 from app.agents.models import Agent
 from app.ai import context_builder, retrieval
 from app.companies.models import CompanyProfile, User
@@ -44,8 +45,25 @@ def debug(email: str, message: str, agent_name: str | None, use_planner: bool = 
             sources, warnings = found.sources, found.warnings
         except retrieval.RetrievalUnavailableError:
             sources, warnings = [], ["retrieval_unavailable"]
-        catalog_query = catalog_lookup.query_from_message(
-            message, catalog_terms=catalog_lookup.catalog_terms(db, company, agent)
+        outcome = None
+        if use_planner or settings.agent_router in ("llm", "tools"):
+            outcome = planner.plan_turn(
+                planner.PlannerInput(
+                    message=message,
+                    history=[],
+                    state=planner.PlannerState(False, None, None),
+                    business_name=company.name,
+                    catalog_hint=catalog_lookup.catalog_terms(db, company, agent),
+                    appointments_enabled=agent.appointments_enabled,
+                ),
+                settings=settings,
+            )
+        # Catálogo só pelo payload do planner (rota `catalog`), como no runtime.
+        decision = outcome.decision if outcome is not None else None
+        catalog_query = (
+            catalog_query_from_decision(decision)
+            if decision is not None and decision.route == planner.PlannerRoute.CATALOG
+            else None
         )
         catalog_items = (
             catalog_lookup.lookup(db, company, agent, catalog_query) if catalog_query else []
@@ -67,23 +85,12 @@ def debug(email: str, message: str, agent_name: str | None, use_planner: bool = 
         print(f"Company: {user.company_id}")
         print(f"Agent: {agent.name} ({agent.id})")
         print(f"Mensagem: {message}")
-        if use_planner or settings.agent_router in ("llm", "tools"):
-            outcome = planner.plan_turn(
-                planner.PlannerInput(
-                    message=message,
-                    history=[],
-                    state=planner.PlannerState(False, None, None),
-                    business_name=company.name,
-                    catalog_hint=catalog_lookup.catalog_terms(db, company, agent),
-                    appointments_enabled=agent.appointments_enabled,
-                ),
-                settings=settings,
-            )
+        if outcome is not None:
             print()
             print(f"Planner ({settings.agent_router_model})")
             print(f"- origem: {outcome.source} ({outcome.latency_ms} ms)")
             if outcome.decision is None:
-                print(f"- falha: {outcome.error_code} → roteador determinístico")
+                print(f"- falha: {outcome.error_code} → fallback explícito (E5)")
             else:
                 decision = outcome.decision
                 print(f"- route: {decision.route.value}")
@@ -108,7 +115,7 @@ def debug(email: str, message: str, agent_name: str | None, use_planner: bool = 
             )
         print()
         print("Catálogo consultado")
-        print(f"- consulta interpretada: {catalog_query}")
+        print(f"- consulta do planner: {catalog_query or 'nenhuma (rota não é catalog)'}")
         if catalog_query and not catalog_items:
             print("- nenhum item")
         for item in catalog_items:

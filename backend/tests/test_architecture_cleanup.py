@@ -95,6 +95,9 @@ def test_scheduling_v1_absent(module: str) -> None:
         ("app.ai.engine", ["_direct_faq_answer", "_catalog_price_line", "_excerpt_field"]),
         ("app.ai.context_builder", ["build_agent_context", "build_playground_context"]),
         ("app.knowledge.models", ["KnowledgeOnboardingTemplate"]),
+        # R2-F3: interpretação regex da 0006 sai; catálogo só pelo payload do planner.
+        ("app.knowledge.catalog_lookup", ["query_from_message", "_PRICE_TERMS"]),
+        ("app.agent_runtime.runtime", ["_catalog_query"]),
     ],
 )
 def test_retrieval_and_pipeline_heuristics_absent(module: str, symbols: list[str]) -> None:
@@ -171,3 +174,13 @@ def test_intent_evaluation_artifacts_absent() -> None:
     makefile = (ROOT / "Makefile").read_text()
     assert "local-eval-intents" not in makefile
     assert "local-eval-router" in makefile
+
+
+def test_no_catalog_message_interpretation_left_in_code() -> None:
+    offenders = [
+        str(path.relative_to(BACKEND))
+        for folder in ("app", "scripts")
+        for path in (BACKEND / folder).rglob("*.py")
+        if "query_from_message" in path.read_text()
+    ]
+    assert offenders == []

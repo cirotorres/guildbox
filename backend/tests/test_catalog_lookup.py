@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from app.agents.models import Agent
 from app.companies.models import Company
 from app.core.database import engine as database_engine
-from app.knowledge.catalog_lookup import CatalogLookupQuery, lookup, query_from_message
+from app.knowledge.catalog_lookup import CatalogLookupQuery, lookup
 from app.knowledge.pricing import format_price
 
 
@@ -298,46 +298,3 @@ def test_lookup_is_isolated_by_agent_base_status_and_tenant(
 )
 def test_format_price_ptbr(mode, amount, currency, expected) -> None:
     assert format_price(mode, amount, currency) == expected
-
-
-
-@pytest.mark.no_db
-@pytest.mark.parametrize(
-    ("message", "expected"),
-    [
-        ("qual o mais barato de barba?", {"sort": "price_asc", "text": "barba"}),
-        ("tem algo até 50 reais?", {"max_price": Decimal("50"), "text": None}),
-        ("qual o endereço?", None),
-        ("qual o horário de vocês?", None),
-        ("obrigado!", None),
-        ("quanto custa o corte?", {"sort": "relevance", "text": "corte"}),
-        ("quais produtos vocês vendem?", {"kind": "product", "text": None}),
-        ("qual o serviço mais caro?", {"kind": "service", "sort": "price_desc", "text": None}),
-        ("tem pomada no máximo 40?", {"max_price": Decimal("40"), "text": "pomada"}),
-        ("até R$ 59,90 tem corte?", {"max_price": Decimal("59.90"), "text": "corte"}),
-        ("qual o mais econômico?", {"sort": "price_asc", "text": None}),
-        ("vocês fazem luzes?", {"text": "luzes"}),
-    ],
-)
-def test_query_from_message_cases(message, expected) -> None:
-    query = query_from_message(message)
-
-    if expected is None:
-        assert query is None
-        return
-    assert query is not None
-    for field, value in expected.items():
-        assert getattr(query, field) == value, field
-
-
-@pytest.mark.no_db
-def test_query_from_message_uses_catalog_terms_as_signal() -> None:
-    assert query_from_message("e barba?") is None
-    query = query_from_message("e barba?", catalog_terms=["Barba completa", "Barba"])
-    assert query is not None and query.text == "barba"
-
-
-@pytest.mark.no_db
-def test_query_from_message_keeps_accents_in_text() -> None:
-    query = query_from_message("Quanto custa o corte clássico?")
-    assert query is not None and query.text == "corte clássico"
