@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.models import Agent
 from app.companies.models import Company
+from app.core.config import get_settings
 from app.knowledge.models import (
     AvailabilityStatus,
     CatalogItem,
@@ -193,12 +194,17 @@ def _embedding_scores(
         vector = get_embedding_provider().embed(text_value)[0]
     except Exception:
         return {}
+    settings = get_settings()
     distance = StructuredKnowledgeEmbedding.embedding.cosine_distance(vector)
     try:
         rows = db.execute(
             select(StructuredKnowledgeEmbedding.knowledge_id, func.min(distance))
             .where(
                 StructuredKnowledgeEmbedding.company_id == company.id,
+                # Mesmo espaço vetorial da consulta (spec 0010).
+                StructuredKnowledgeEmbedding.embedding_model == settings.embedding_space,
+                StructuredKnowledgeEmbedding.embedding_dimensions
+                == settings.embedding_dimensions,
                 StructuredKnowledgeEmbedding.knowledge_id.in_(knowledge_ids),
                 StructuredKnowledgeEmbedding.kind.in_(
                     (StructuredSourceKind.PRODUCT, StructuredSourceKind.SERVICE)

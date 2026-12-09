@@ -141,7 +141,7 @@ def index_document_by_id(document_id: uuid.UUID) -> bool:
         document.index_status = DocumentIndexStatus.READY
         document.index_error_message = None
         document.indexed_at = datetime.now(UTC)
-        document.embedding_model = settings.ollama_embedding_model
+        document.embedding_model = settings.embedding_space
         document.embedding_dimensions = settings.embedding_dimensions
         db.add(document)
         db.commit()

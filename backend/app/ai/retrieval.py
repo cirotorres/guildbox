@@ -126,6 +126,14 @@ def _structured_source_kind(kind: StructuredSourceKind | str) -> PlaygroundSourc
         return None
 
 
+def _same_structured_space(settings) -> tuple:
+    """Só vetores do espaço configurado (modelo e dimensão), nunca de outro modelo."""
+    return (
+        StructuredKnowledgeEmbedding.embedding_model == settings.embedding_space,
+        StructuredKnowledgeEmbedding.embedding_dimensions == settings.embedding_dimensions,
+    )
+
+
 def _query_embedding(query: str) -> list[float]:
     """Vetor da consulta; qualquer falha do provedor vira `_EmbeddingUnavailable`."""
     try:
@@ -162,6 +170,7 @@ def _search_structured_embeddings(
         .join(agent_knowledge_bases, base_join)
         .where(
             StructuredKnowledgeEmbedding.company_id == company.id,
+            *_same_structured_space(settings),
             StructuredKnowledgeEmbedding.kind != StructuredSourceKind.COMPANY_PROFILE,
             KnowledgeBase.company_id == company.id,
             KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
@@ -176,6 +185,7 @@ def _search_structured_embeddings(
         .join(KnowledgeBase, KnowledgeBase.id == StructuredKnowledgeEmbedding.knowledge_base_id)
         .where(
             StructuredKnowledgeEmbedding.company_id == company.id,
+            *_same_structured_space(settings),
             StructuredKnowledgeEmbedding.kind == StructuredSourceKind.COMPANY_PROFILE,
             KnowledgeBase.company_id == company.id,
             KnowledgeBase.status == KnowledgeBaseStatus.ACTIVE,
@@ -527,6 +537,7 @@ def _search_document_chunks(
     limit: int,
     min_score: float | None,
 ) -> list[KnowledgeSearchResult]:
+    settings = get_settings()
     distance = DocumentChunk.embedding.cosine_distance(query_embedding).label(
         "distance"
     )
@@ -543,6 +554,9 @@ def _search_document_chunks(
             Document.company_id == company.id,
             Document.status == DocumentStatus.READY,
             Document.index_status == DocumentIndexStatus.READY,
+            # Chunks indexados por outro modelo ficam fora até a reindexação.
+            Document.embedding_model == settings.embedding_space,
+            Document.embedding_dimensions == settings.embedding_dimensions,
             agent_knowledge_bases.c.agent_id == agent.id,
         )
         .order_by(distance)

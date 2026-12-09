@@ -271,7 +271,7 @@ def _rebuild_embeddings(
                     content=draft.content,
                     content_hash=_content_hash(draft.content),
                     embedding=vector,
-                    embedding_model=settings.ollama_embedding_model,
+                    embedding_model=settings.embedding_space,
                     embedding_dimensions=settings.embedding_dimensions,
                     indexed_at=now,
                 )

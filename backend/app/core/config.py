@@ -9,8 +9,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+from app.core.network_policy import is_loopback_host, offline_violations_for_url
 
 
 class Settings(BaseSettings):
@@ -21,6 +24,9 @@ class Settings(BaseSettings):
     app_debug: bool = True
     cors_allowed_origins: list[str] = ["http://localhost:5173"]
     plan_limits_enabled: bool = False
+    # Perfil de rede (spec 0010). `offline` recusa na carga qualquer destino
+    # externo: IA, banco, Redis, storage, canais e e-mail precisam ser locais.
+    network_profile: Literal["default", "offline"] = "default"
 
     # Banco de dados
     database_url: str
@@ -49,6 +55,24 @@ class Settings(BaseSettings):
     ollama_embedding_api_key: str = ""
     ollama_embedding_model: str = "embeddinggemma"
     ollama_timeout_seconds: float = 30.0
+    # Provedor de embeddings independente do chat (spec 0010). `ollama` usa
+    # OLLAMA_EMBEDDING_*; nunca herda a chave do chat de outro endpoint.
+    embedding_provider: str = "ollama"
+
+    # Provedor OpenAI-compatible (spec 0010, P1). Selecionável por função via
+    # AI_PROVIDER, AGENT_ROUTER_PROVIDER, SCHEDULING_AGENT_V2_PROVIDER e
+    # EMBEDDING_PROVIDER = `openai_compatible`. A base inclui o prefixo da API
+    # (ex.: https://host/v1). Embeddings com URL vazia herdam URL e chave daqui.
+    openai_compatible_base_url: str = ""
+    openai_compatible_api_key: str = ""
+    openai_compatible_chat_model: str = ""
+    openai_compatible_embedding_base_url: str = ""
+    openai_compatible_embedding_api_key: str = ""
+    openai_compatible_embedding_model: str = ""
+    openai_compatible_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
+    # Capacidades declaradas pelo operador: nem todo servidor compatível suporta tudo.
+    openai_compatible_supports_tools: bool = True
+    openai_compatible_structured_output: Literal["json_schema", "json_object"] = "json_schema"
 
     scheduling_agent_v2_provider: str = "ollama"
     scheduling_agent_v2_model: str = "qwen3.5:4b"
@@ -154,10 +178,101 @@ class Settings(BaseSettings):
     # Convites de Operator (BR-003): validade do link.
     invitation_expire_hours: int = 168  # 7 dias
 
+    @model_validator(mode="after")
+    def _enforce_offline_profile(self) -> "Settings":
+        if self.network_profile != "offline":
+            return self
+        violations = _offline_violations(self)
+        if violations:
+            raise ValueError(
+                "perfil offline: destinos externos ou integrações reais configurados em "
+                + ", ".join(violations)
+            )
+        return self
+
+    @property
+    def embedding_space(self) -> str:
+        """Identidade do espaço vetorial gravada em `embedding_model` (spec 0010).
+
+        Vetores só são comparados dentro do mesmo espaço e da mesma dimensão.
+        Ollama mantém só o nome do modelo (compatível com linhas existentes);
+        outros provedores prefixam o nome para nunca colidirem com ele.
+        """
+        provider = self.embedding_provider.strip().lower()
+        if provider == "ollama":
+            return self.ollama_embedding_model.strip()
+        return f"{provider}:{self.embedding_model_name.strip()}"
+
+    @property
+    def embedding_model_name(self) -> str:
+        """Modelo de embeddings do provedor selecionado."""
+        if self.embedding_provider.strip().lower() == "openai_compatible":
+            return self.openai_compatible_embedding_model
+        return self.ollama_embedding_model
+
     @property
     def effective_redis_url(self) -> str:
         """Prioriza Upstash quando configurado e mantém Redis local como fallback."""
         return self.upstash_redis_url.strip() or self.redis_url
+
+
+def _database_is_local(url: str) -> bool:
+    try:
+        parsed = make_url(url)
+    except Exception:
+        return False
+    hosts: list[str] = []
+    if parsed.host:
+        hosts.append(parsed.host)
+    query_host = parsed.query.get("host")
+    if isinstance(query_host, tuple):
+        hosts.extend(query_host)
+    elif query_host:
+        hosts.append(query_host)
+    if not hosts:
+        return True  # socket Unix padrão do libpq
+    # Caminho absoluto = socket Unix; nomes precisam ser loopback.
+    return all(host.startswith("/") or is_loopback_host(host) for host in hosts)
+
+
+def _redis_is_local(url: str) -> bool:
+    if url.strip().startswith("unix://"):
+        return True
+    return not offline_violations_for_url(url, "REDIS_URL")
+
+
+def _offline_violations(settings: "Settings") -> list[str]:
+    violations: list[str] = []
+    for name in ("ollama_base_url", "ollama_embedding_base_url"):
+        violations += offline_violations_for_url(getattr(settings, name), name.upper())
+    for name in (
+        "agent_router_base_url",
+        "scheduling_agent_v2_base_url",
+        "openai_compatible_base_url",
+        "openai_compatible_embedding_base_url",
+    ):
+        value = getattr(settings, name)
+        if value.strip():
+            violations += offline_violations_for_url(value, name.upper())
+    if not _database_is_local(settings.database_url):
+        violations.append("DATABASE_URL")
+    if not _redis_is_local(settings.redis_url):
+        violations.append("REDIS_URL")
+    if settings.upstash_redis_url.strip():
+        violations.append("UPSTASH_REDIS_URL")
+    if settings.s3_endpoint_url.strip():
+        violations.append("S3_ENDPOINT_URL")
+    if settings.document_storage_backend != "local":
+        violations.append("DOCUMENT_STORAGE_BACKEND")
+    if settings.channel_delivery_mode not in {"disabled", "simulated"}:
+        violations.append("CHANNEL_DELIVERY_MODE")
+    if settings.zernio_send_enabled:
+        violations.append("ZERNIO_SEND_ENABLED")
+    if settings.zernio_api_key.strip():
+        violations.append("ZERNIO_API_KEY")
+    if settings.resend_api_key.strip():
+        violations.append("RESEND_API_KEY")
+    return violations
 
 
 @lru_cache
