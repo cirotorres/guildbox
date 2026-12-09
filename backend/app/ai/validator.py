@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from unicodedata import normalize
+
+from app.ai.schemas import PlaygroundSource, PlaygroundSourceKind
 
 SAFE_FALLBACK = (
     "Não encontrei informação segura nas bases. Vou chamar atendimento humano "
@@ -59,6 +63,59 @@ def validate_answer(
     if agent is not None and leak_check(cleaned, agent):
         return ValidatedAnswer(HUMAN_OFFER_FALLBACK, False, INSTRUCTION_LEAK_WARNING)
     return ValidatedAnswer(cleaned, False)
+
+
+def supported_by_tool_sources(answer: str, sources: Sequence[PlaygroundSource]) -> bool:
+    """Exige prova textual verificável para CADA frase factual no modo tools.
+
+    A validação é deliberadamente extrativa: paráfrases arbitrárias não podem
+    ser comprovadas de forma determinística. O catálogo aceita somente o
+    formato derivado diretamente do preço e duração presentes na fonte.
+    """
+    if not sources or not answer.strip():
+        return False
+    supported: set[str] = set()
+    for source in sources:
+        supported.update(_source_statements(source))
+    return all(_normalized_claim(claim) in supported for claim in _sentences(answer))
+
+
+def _source_statements(source: PlaygroundSource) -> set[str]:
+    excerpt = source.excerpt
+    if source.kind == PlaygroundSourceKind.FAQ and excerpt.startswith("Pergunta:"):
+        # retrieval.py inclui pergunta e resposta no mesmo excerpt. Só o
+        # conteúdo após "Resposta:" pode sustentar afirmações do agente.
+        faq = re.fullmatch(r"Pergunta: [^\n]+\nResposta: (.+)", excerpt, flags=re.DOTALL)
+        if faq is None:
+            return set()
+        excerpt = faq.group(1)
+    statements = [_normalized_claim(excerpt)]
+    statements.extend(_normalized_claim(part) for part in _sentences(excerpt))
+    if source.kind in (PlaygroundSourceKind.SERVICE, PlaygroundSourceKind.PRODUCT):
+        prefix = f"{source.title}: "
+        if source.excerpt.startswith(prefix):
+            details = source.excerpt[len(prefix):]
+            price, separator, duration = details.partition(" · ")
+            # Somente preço fixo. "a partir de" e "sob consulta" não
+            # permitem afirmar que o item custa um valor exato.
+            if re.fullmatch(r"(?:R\$|[A-Z]{3}) \d[\d.]*,\d{2}", price):
+                statements.append(_normalized_claim(f"O {source.title} custa {price}."))
+                if separator and source.kind == PlaygroundSourceKind.SERVICE and re.fullmatch(
+                    r"\d+ min", duration
+                ):
+                    minutes = duration.removesuffix(" min")
+                    statements.append(_normalized_claim(
+                        f"O {source.title} custa {price} e leva {minutes} minutos."
+                    ))
+    return {item for item in statements if item}
+
+
+def _sentences(text: str) -> list[str]:
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+|\n+", text) if part.strip()]
+
+
+def _normalized_claim(text: str) -> str:
+    return " ".join(normalize("NFKC", text).casefold().split()).removesuffix(".")
 
 
 def leak_check(answer: str, agent: Any) -> bool:

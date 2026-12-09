@@ -618,3 +618,96 @@ ferramenta.
 ### Parecer R2
 
 `0002_0009_FINAL_R2_GREEN_READY_FOR_INDEPENDENT_RE_REVIEW_NO_MERGE`
+
+## Checkpoint de pausa — re-revisão independente R2-F1..F4 (2026-10-31)
+
+Este checkpoint **substitui o ponto de retomada da revisão final**, sem apagar o
+histórico da R2 acima. O usuário pediu pausa assim que o ciclo independente mais
+próximo fosse fechado.
+
+### Ciclo executado
+
+Revisor e executor foram mantidos independentes e usaram
+`chatgpt-web/gpt-6-sol` com `model_reasoning_effort=high`. O mesmo revisor foi
+retomado em todas as revalidações.
+
+1. **Revisão independente focal R2-F1..F4**
+   - F1 GREEN.
+   - F3 GREEN.
+   - F4 GREEN.
+   - F2 encontrou **P1**: `bool(toolbox.sources)` provava apenas que existia
+     alguma fonte, não que a fonte sustentava a afirmação do modelo.
+2. **Correção independente F2**
+   - adicionada validação determinística do suporte da resposta pelas fontes do
+     próprio turno;
+   - fato sem suporte cai em `HUMAN_OFFER_FALLBACK`;
+   - `[DIRETA:<tipo>]` continua descartando o texto factual do modelo e
+     devolvendo resposta fixa.
+3. **Primeira revalidação**
+   - bloqueio de invenções confirmado;
+   - novo **P1 residual**: o grounding estava conservador demais e rejeitava
+     respostas legítimas com FAQ real no formato `Pergunta:/Resposta:` e
+     preço parcial correto de catálogo.
+4. **Correção residual F2**
+   - FAQ real: somente o conteúdo após `Resposta:` pode sustentar afirmação; a
+     pergunta não conta como evidência;
+   - catálogo: preço fixo pode ser afirmado isoladamente mesmo quando a fonte
+     também contém duração; preço/duração alterados continuam rejeitados.
+5. **Re-revisão final pelo mesmo revisor**
+   - F1 GREEN.
+   - F2 GREEN.
+   - F3 GREEN.
+   - F4 GREEN.
+   - **PARECER GLOBAL: `GREEN_FOR_PAUSE`.**
+
+### Evidência do checkpoint
+
+- Executor após a correção residual:
+  - **17 testes unitários focados sem DB: PASS**;
+  - Ruff: PASS;
+  - `git diff --check`: PASS.
+- Revisor final:
+  - **14 testes de grounding: PASS**;
+  - **6 testes de isolamento: PASS**;
+  - **11 reproduções independentes: PASS**;
+  - Ruff: PASS;
+  - `git diff --check`: PASS.
+- Casos revalidados incluem:
+  - FAQ real permite `Aceitamos Pix.`;
+  - pergunta do FAQ não sustenta fato;
+  - preço parcial e preço+duração corretos são aceitos;
+  - preço/duração alterados são rejeitados;
+  - fonte sobre Pix não autoriza endereço/preço/duração inventados;
+  - `[DIRETA:greeting]` e `[DIRETA:clarify]` permanecem textos fixos.
+
+### Limitação conhecida
+
+O PostgreSQL de teste em `127.0.0.1:5434` respondeu **no response** durante
+esta rodada. Por isso, testes de integração dependentes do banco **não foram
+executados**. O revisor tratou isso como limitação de ambiente, não como finding
+de código.
+
+### Estado Git no momento da pausa
+
+- worktree: `/home/ciro/dev/prog/guildbox-refactor-0002-0009`;
+- branch: `feat/refactor-0002-0009`;
+- HEAD: `955ae35`;
+- alterações da correção final ainda **locais e sem commit**:
+  - `backend/app/agent_runtime/runtime.py`;
+  - `backend/app/ai/validator.py`;
+  - `backend/tests/test_agent_runtime_tools.py`;
+  - `backend/tests/test_agent_runtime_grounding.py` (novo).
+
+### Ponto exato para retomar
+
+Ao retomar esta frente:
+
+1. confirmar `git status`, branch e HEAD acima;
+2. tornar o PostgreSQL de teste acessível e rodar os testes de integração
+   proporcionais de F2/tools;
+3. se a integração permanecer GREEN, decidir separadamente como registrar as
+   alterações locais (commit) e se haverá integração da branch;
+4. **não** iniciar merge, push, deploy ou produção sem autorização específica.
+
+Este checkpoint encerra apenas a rodada independente focal R2-F1..F4 e deixa a
+frente **pausada** para retomada a partir da validação de integração.

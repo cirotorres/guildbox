@@ -266,6 +266,41 @@ def test_tools_mode_search_knowledge_with_sources_answers(
 
 
 @pytest.mark.parametrize(
+    "answer",
+    [
+        "Ficamos na Rua das Flores, 123.",
+        "O corte custa R$ 999,00.",
+        "Aceitamos Pix. Ficamos na Rua das Flores, 123.",
+    ],
+    ids=["invented_address", "invented_price", "mixed_fact"],
+)
+def test_tools_mode_pix_source_does_not_authorize_unrelated_facts(
+    client, db_session, tools_mode, monkeypatch, answer
+):
+    _token, company, channel, _agent = _setup(client, db_session)
+    source = PlaygroundSource(
+        kind=PlaygroundSourceKind.FAQ, source_id=uuid4(), knowledge_base_id=uuid4(),
+        knowledge_base_name="Geral", title="Pagamento", excerpt="Aceitamos Pix.", score=0.9,
+    )
+    monkeypatch.setattr(
+        tools.retrieval, "search_knowledge",
+        lambda *_args, **_kwargs: KnowledgeEvidence(sources=[source], warnings=[]),
+    )
+    provider = tools_mode(ScriptedProvider(
+        [ToolCall("search_knowledge", {"query": "formas de pagamento"})], answer,
+    ))
+
+    result = process_inbound_message(
+        db_session, company, _inbound(channel["id"], 1, "aceitam Pix? Onde fica?")
+    )
+
+    assert len(provider.calls) == 2
+    assert result.outbound_message.content == HUMAN_OFFER_FALLBACK
+    assert "tools_unsupported_claim" in result.outbound_message.warning_codes
+    assert "human_offer_pending" in result.outbound_message.warning_codes
+
+
+@pytest.mark.parametrize(
     ("call", "answer"),
     [
         (ToolCall("search_knowledge", {"query": "endereço"}), "Ficamos na Rua das Flores, 123."),

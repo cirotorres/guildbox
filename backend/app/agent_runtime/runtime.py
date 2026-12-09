@@ -146,6 +146,11 @@ _TOOLS_INSTRUCTIONS = """[FERRAMENTAS]
   lookup_catalog; nunca informe valores sem ela.
 - Para qualquer informação sobre a empresa (endereço, horários, pagamento,
   políticas, serviços), chame search_knowledge; sem ferramenta, não afirme fatos.
+- Em resposta factual, use frases completas dos textos retornados por
+  search_knowledge, sem acrescentar informações. Para catálogo com preço fixo
+  e duração, use "O <nome> custa <preço> e leva <duração> minutos."; com preço
+  fixo sem duração, "O <nome> custa <preço>.". Sem suporte textual suficiente,
+  responda com [NEEDS_HUMAN].
 - Se o cliente quiser marcar, consultar ou cancelar um horário, ou perguntar
   como funciona o agendamento, ou se houver sessão de agenda aberta e a
   mensagem continuar a agenda, chame open_scheduling, mesmo sem todos os
@@ -287,8 +292,8 @@ def _tools_final_answer(
 ) -> AgentTurnResult:
     """Guardrails pós do modo `tools`.
 
-    Texto livre do modelo só vale com evidência trazida por ferramenta no turno
-    (`toolbox.sources`). Resposta direta, sem ferramenta, é válida (CA-4) pelo
+    Texto livre do modelo exige suporte verificável nas fontes do turno.
+    Resposta direta, sem ferramenta, é válida (CA-4) pelo
     contrato `[DIRETA:<tipo>]` e vira o texto fixo do tipo, como a rota
     `social`/`clarify` do modo `llm`: nenhum fato sem evidência chega ao
     cliente. Sem etiqueta nem evidência, oferta de humano.
@@ -318,6 +323,15 @@ def _tools_final_answer(
             max_characters=get_settings().ai_answer_max_characters,
             agent=agent,
         )
+        if (
+            has_evidence
+            and validated.warning is None
+            and not validator.supported_by_tool_sources(validated.answer, toolbox.sources)
+        ):
+            validated = validator.ValidatedAnswer(
+                validator.HUMAN_OFFER_FALLBACK, False, validator.HUMAN_OFFER_WARNING
+            )
+            warnings = ["tools_unsupported_claim", *warnings]
         answer, needs_human, warning = validated.answer, validated.needs_human, validated.warning
         if not has_evidence:
             warnings = ["tools_no_evidence", *warnings]
