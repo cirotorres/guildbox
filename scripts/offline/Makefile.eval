@@ -1,0 +1,143 @@
+# Entry points for the portable evaluation environment. Included by root Makefile.
+MODE ?= docker
+GB_LAB ?= $(HOME)/guildbox-offline-lab
+export GB_LAB
+EMAIL ?=
+MESSAGE ?=
+ARGS ?=
+EVAL_ENV := docker/.env.eval.local
+EVAL_COMPOSE := docker compose -p guildbox-eval --env-file $(EVAL_ENV) -f docker/docker-compose.eval.yml
+OFFLINE := bash scripts/offline/guildbox-offline.sh
+PIPELINE := bash scripts/offline/test-pipeline.sh
+FAST_TESTS := tests/test_provider_r1.py tests/test_provider_factories.py tests/test_provider_portability.py tests/test_provider_openai_compatible.py tests/test_agent_runtime_grounding.py
+INTEGRATION_TESTS := tests/test_embedding_space.py tests/test_vector_retrieval.py tests/test_agent_runtime_tools.py tests/test_agent_runtime_router.py
+
+.PHONY: init prepare install up down restart status health logs test test-fast test-integration test-frontend smoke eval eval-fake eval-tools seed index debug
+
+ifeq ($(MODE),docker)
+init:
+	@command -v docker >/dev/null && docker compose version >/dev/null
+	@umask 077; if [ ! -f "$(EVAL_ENV)" ]; then (set -C; printf 'GUILDBOX_EVAL_JWT=%s\n' "$$(openssl rand -hex 32)" > "$(EVAL_ENV)"); fi
+	@$(EVAL_COMPOSE) config --quiet
+prepare: init
+	$(EVAL_COMPOSE) pull postgres redis ollama model-init
+	$(EVAL_COMPOSE) build
+install: prepare
+up: init
+	$(EVAL_COMPOSE) up -d --build --wait
+down:
+	$(EVAL_COMPOSE) down
+restart: down
+	$(MAKE) up MODE=docker
+status:
+	$(EVAL_COMPOSE) ps -a
+health:
+	$(EVAL_COMPOSE) ps
+	$(EVAL_COMPOSE) exec -T api python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8000/health").read().decode())'
+	$(EVAL_COMPOSE) exec -T postgres pg_isready -U guildbox -d guildbox
+	$(EVAL_COMPOSE) exec -T redis redis-cli ping
+	$(EVAL_COMPOSE) exec -T ollama ollama list
+logs:
+	$(EVAL_COMPOSE) logs --tail=80 api worker frontend
+# Only the standalone Compose project is used. Fixtures switch to guildbox_test.
+test test-fast test-integration:
+	$(EVAL_COMPOSE) exec -T api python -c 'import os; assert os.environ["DATABASE_URL"]=="postgresql+psycopg://guildbox:guildbox@postgres:5432/guildbox"; assert os.environ["DATABASE_URL_TEST"]=="postgresql+psycopg://guildbox:guildbox@postgres:5432/guildbox_test"; assert os.environ["APP_ENV"]=="development"'
+	$(EVAL_COMPOSE) exec -T api python -m pytest -q $(if $(filter test-fast,$@),$(FAST_TESTS),$(if $(filter test-integration,$@),$(INTEGRATION_TESTS),)) $(ARGS)
+test-frontend:
+	$(EVAL_COMPOSE) exec -T frontend sh -ec 'npm run lint && npm test && npm run build'
+smoke:
+	$(EVAL_COMPOSE) exec -T api python scripts/ollama_smoke.py
+eval:
+	$(EVAL_COMPOSE) exec -T api python scripts/evaluate_router.py --provider ollama --mode llm --check $(ARGS)
+eval-fake:
+	$(EVAL_COMPOSE) exec -T api python scripts/evaluate_router.py --provider fake --mode llm --check $(ARGS)
+eval-tools:
+	$(EVAL_COMPOSE) exec -T api python scripts/evaluate_router.py --provider ollama --mode tools --check $(ARGS)
+seed:
+	@test -n "$(EMAIL)" || { echo 'Uso: make seed EMAIL=demo@example.com'; exit 2; }
+	$(EVAL_COMPOSE) exec -T api python scripts/seed_barbershop_knowledge_demo.py --email "$(EMAIL)"
+index:
+	@test -n "$(EMAIL)" || { echo 'Uso: make index EMAIL=demo@example.com'; exit 2; }
+	$(EVAL_COMPOSE) exec -T api python scripts/index_structured_knowledge.py --email "$(EMAIL)" --base "Barbearia Vintage Demo"
+debug:
+	@test -n "$(EMAIL)" && test -n "$(MESSAGE)"
+	$(EVAL_COMPOSE) exec -T api python scripts/debug_agent_message.py --email "$(EMAIL)" --message "$(MESSAGE)" --planner
+else ifeq ($(MODE),offline)
+export GB_TEST_MODE := isolated
+init:
+	@test ! -e backend/.env || { echo 'Use um checkout limpo, sem backend/.env'; exit 2; }
+	$(OFFLINE) check
+prepare:
+	$(OFFLINE) prepare
+install: init
+	$(OFFLINE) netns-up
+	$(OFFLINE) install
+	$(OFFLINE) init
+up: init
+	$(OFFLINE) netns-up
+	$(OFFLINE) init
+	$(OFFLINE) start
+	$(OFFLINE) health
+down:
+	$(OFFLINE) stop
+	$(OFFLINE) netns-down
+restart: down
+	$(MAKE) up MODE=offline
+status:
+	$(OFFLINE) status
+logs:
+	@echo "Logs: $(GB_LAB)/logs/"
+	@tail -n 30 "$(GB_LAB)/logs/api.log" "$(GB_LAB)/logs/worker.log"
+else ifeq ($(MODE),host)
+export GB_TEST_MODE := host
+init prepare install up down restart status logs:
+	@echo 'LAB manual existente: use o supervisor e o guia docs/OFFLINE.md; make não altera esse lifecycle.'; exit 2
+else
+$(error MODE must be docker, offline or host)
+endif
+
+ifneq ($(MODE),docker)
+health:
+	$(PIPELINE) health
+test:
+	$(PIPELINE) completo
+test-fast:
+	$(PIPELINE) regressao
+test-integration:
+	$(PIPELINE) integracao
+test-frontend:
+	$(PIPELINE) frontend
+smoke:
+	$(PIPELINE) smoke
+eval:
+	$(PIPELINE) planner $(ARGS)
+eval-fake:
+	$(PIPELINE) fake $(ARGS)
+eval-tools:
+	$(PIPELINE) tools $(ARGS)
+seed:
+	@test -n "$(EMAIL)" || { echo 'Uso: make seed EMAIL=demo@example.com'; exit 2; }
+	$(PIPELINE) seed "$(EMAIL)"
+index:
+	@test -n "$(EMAIL)" || { echo 'Uso: make index EMAIL=demo@example.com'; exit 2; }
+	$(PIPELINE) index "$(EMAIL)"
+debug:
+	@test -n "$(EMAIL)" && test -n "$(MESSAGE)"
+	$(PIPELINE) debug "$(EMAIL)" "$(MESSAGE)"
+endif
+
+.PHONY: doctor
+doctor:
+	bash scripts/offline/doctor.sh
+
+# Foreground native workspace entry points; no Docker or namespace required.
+.PHONY: workspace-doctor workspace-verify workspace-prepare workspace-prepare-mirror workspace-init workspace-migrate workspace-health workspace-serve
+workspace-doctor workspace-verify workspace-prepare workspace-prepare-mirror workspace-init workspace-migrate workspace-health:
+	GB_LAB="$(GB_LAB)" bash scripts/offline/workspace.sh $(@:workspace-%=%)
+workspace-serve:
+	@test -n "$(SERVICE)" || { echo 'Uso: make workspace-serve SERVICE=pg'; exit 2; }
+	GB_LAB="$(GB_LAB)" bash scripts/offline/workspace.sh serve "$(SERVICE)"
+
+.PHONY: workspace-setup workspace-up workspace-seed-demo workspace-simulate
+workspace-setup workspace-up workspace-seed-demo workspace-simulate:
+	GB_LAB="$(GB_LAB)" bash scripts/offline/workspace.sh $(@:workspace-%=%) $(ARGS)

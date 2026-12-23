@@ -594,14 +594,17 @@ def _function_endpoint(
 ) -> tuple[str, str, str, str]:
     """URL/chave de uma função (router, agenda) e nomes das variáveis usadas.
 
-    Precedência: URL própria vazia herda URL e chave padrão do provedor
+    Precedência: URL própria vazia herda URL e, sem chave própria, a chave padrão do provedor
     escolhido; URL própria igual à padrão herda a chave se a própria estiver
     vazia; URL própria diferente usa somente a chave própria (vazia = sem
     Authorization). Nunca herda credencial de outro provedor ou host.
     """
     default_url, default_key, url_name, key_name = _provider_defaults(settings, provider)
     if not own_url.strip():
-        return default_url, default_key, url_name, key_name
+        return (
+            default_url, own_key or default_key, url_name,
+            f"{prefix}_API_KEY" if own_key.strip() else key_name,
+        )
     if same_endpoint(own_url, default_url) and not own_key.strip():
         return own_url, default_key, f"{prefix}_BASE_URL", key_name
     return own_url, own_key, f"{prefix}_BASE_URL", f"{prefix}_API_KEY"
@@ -673,9 +676,9 @@ def build_ai_provider(settings: Settings | None = None) -> AIProvider:
         api_key=current_settings.ollama_api_key,
         base_url=current_settings.ollama_base_url,
         chat_model=current_settings.ollama_chat_model,
-        embedding_base_url=current_settings.ollama_embedding_base_url,
-        embedding_api_key=current_settings.ollama_embedding_api_key,
-        embedding_model=current_settings.ollama_embedding_model,
+        # Chat must not validate or depend on a separate embedding endpoint.
+        # Embedding callers use build_embedding_provider exclusively.
+        embedding_model="",
         timeout_seconds=current_settings.ollama_timeout_seconds,
         offline=_is_offline(current_settings),
     )

@@ -436,3 +436,55 @@ def test_embedding_failure_without_lexical_raises(
 
     with pytest.raises(retrieval.RetrievalUnavailableError):
         retrieval.search_knowledge(db_session, company, agent, "Aceitam cripto?", limit=10)
+
+
+def test_failed_reindex_preserves_existing_chunks_and_search(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import get_settings
+
+    token = _signup(client, "reindex@example.com", "Loja A")["access_token"]
+    base, agent = _base_and_agent(client, token)
+    document = _ready_document(client, token, base["id"])
+    _index_document(client, token, document["id"])
+
+    def chunk_ids():
+        with engine.begin() as connection:
+            return connection.execute(
+                text("SELECT id FROM document_chunks WHERE document_id = :id ORDER BY id"),
+                {"id": document["id"]},
+            ).scalars().all()
+
+    original = chunk_ids()
+    assert original
+    monkeypatch.setattr(get_settings(), "embedding_batch_size", 1)
+
+    class FailOnSecondBatch(FakeEmbeddingProvider):
+        calls = 0
+
+        def embed(self, inputs):
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("synthetic provider failure")
+            return super().embed(inputs)
+
+    provider = FailOnSecondBatch()
+    monkeypatch.setattr(indexing, "get_embedding_provider", lambda: provider)
+    queued = client.post(
+        f"/api/v1/knowledge/documents/{document['id']}/index",
+        headers=_auth(token),
+    )
+    assert queued.status_code == 202
+    assert indexing.index_document_by_id(uuid.UUID(document["id"])) is False
+    assert provider.calls == 2
+    fetched = client.get(
+        f"/api/v1/knowledge/documents/{document['id']}", headers=_auth(token)
+    ).json()
+    assert fetched["index_status"] == "ready"
+    assert fetched["index_error_message"]
+    assert chunk_ids() == original
+    found = client.post(
+        f"/api/v1/ai/agents/{agent['id']}/knowledge-search",
+        json={"query": "caneca"}, headers=_auth(token),
+    )
+    assert found.status_code == 200 and found.json()

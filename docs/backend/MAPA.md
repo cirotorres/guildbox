@@ -48,7 +48,8 @@ backend/
     │   ├── router.py           agrega os routers sob /api/v1
     │   └── deps.py             JWT → User → Company; require_owner / require_operator
     ├── core/
-    │   ├── config.py           Settings (pydantic-settings) + get_settings()
+    │   ├── config.py           Settings + perfil offline e identidade vetorial
+    │   ├── network_policy.py   validação de endpoints e credenciais
     │   ├── database.py         engine, SessionLocal, get_db
     │   ├── security.py         bcrypt, JWT (sub, exp, ver), tokens opacos
     │   ├── email.py            ConsoleEmailSender | ResendEmailSender
@@ -87,7 +88,7 @@ backend/
     ├── ai/                     AI Engine: provider, retrieval, contexto, validação
     │   ├── router.py           playground e knowledge-search
     │   ├── engine.py           run_for_agent / run_playground
-    │   ├── provider.py         OllamaProvider (chat(messages) e embed) + builders por papel
+    │   ├── provider.py         OllamaProvider / OpenAICompatibleProvider + factories por função
     │   ├── retrieval.py        search_knowledge: estruturado (semântico+lexical) + documentos
     │   ├── context_builder.py  build_agent_messages: system/histórico/turno com orçamentos
     │   ├── validator.py        SAFE_FALLBACK, HUMAN_OFFER_FALLBACK, [NEEDS_HUMAN], leak_check
@@ -373,7 +374,8 @@ Inventário completo e comentado: `.env.example`. Campos em
 | Redis | `REDIS_URL`, `UPSTASH_REDIS_URL` | `workers/broker.py` (`effective_redis_url`) |
 | Auth | `JWT_*`, `PASSWORD_RESET_EXPIRE_MINUTES`, `INVITATION_EXPIRE_HOURS` | `core/security.py`, `auth/service.py`, `companies/service.py` |
 | E-mail | `RESEND_API_KEY`, `EMAIL_FROM` | `core/email.py` |
-| IA | `AI_PROVIDER`, `OLLAMA_*`, `AI_RETRIEVAL_*`, `AI_STRUCTURED_MAX_ITEMS`, `AI_CONTEXT_MAX_CHARACTERS`, `AI_ANSWER_MAX_CHARACTERS`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_BATCH_SIZE` | `ai/provider.py`, `ai/engine.py`, `ai/retrieval.py`, `documents/indexing.py`, `knowledge/structured_indexing.py` |
+| IA | `AI_PROVIDER`, `OLLAMA_*`, `OPENAI_COMPATIBLE_*`, `AI_RETRIEVAL_*`, `AI_STRUCTURED_MAX_ITEMS`, `AI_CONTEXT_MAX_CHARACTERS`, `AI_ANSWER_MAX_CHARACTERS`, `EMBEDDING_PROVIDER`, `EMBEDDING_SPACE_REVISION`, `EMBEDDING_LEGACY_SPACE`, `EMBEDDING_DIMENSIONS`, `EMBEDDING_BATCH_SIZE` | `ai/provider.py`, `ai/engine.py`, `ai/retrieval.py`, `documents/indexing.py`, `knowledge/structured_indexing.py`, `core/config.py` |
+| Perfil offline | `NETWORK_PROFILE` | `core/config.py`, `core/network_policy.py`, `ai/provider.py`; guia `docs/OFFLINE.md` |
 | Roteador | `AGENT_ROUTER`, `AGENT_ROUTER_*` (inclui `THINK` e `MAX_TOOL_ROUNDS`) | `agent_runtime/planner.py`, `agent_runtime/runtime.py`, `agent_runtime/tools.py`, `ai/provider.py` (`build_router_provider`) |
 | Agenda | `SCHEDULING_AGENT_V2_*` | `agent_runtime/scheduling.py`, `scheduling/agent_v2/sessions.py`, `ai/provider.py` |
 | Conversas | `CONVERSATION_MESSAGE_MAX_CHARACTERS`, `AI_CONVERSATION_HISTORY_MAX_MESSAGES`, `AI_CONVERSATION_PROCESSING_LEASE_SECONDS`, `CONVERSATION_OUTBOX_*`, `CHANNEL_DELIVERY_MODE` | `conversations/service.py`, `conversations/pipeline.py`, `conversations/outbox.py` |

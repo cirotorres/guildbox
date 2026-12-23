@@ -3,6 +3,15 @@
 Este arquivo registra marcos, não instruções. Estado vigente:
 [STATE.md](STATE.md).
 
+## 2026-12-09 — 0010: porte B e revisão R1 (em andamento)
+
+- porte fiel da candidata de portabilidade de provedores e bootstrap nativo;
+- correções R1 de isolamento de credenciais, configuração independente,
+  identidade vetorial e reindexação transacional; regressão focal validada;
+- execução offline demonstrada na candidata B; segurança operacional e
+  homologação pós-R1 pendentes, sem aceite final da spec.
+- guia de execução: [OFFLINE.md](OFFLINE.md).
+
 ## 2026-10-27 — R2: estabilização pós-revisão independente (0002–0009)
 
 - suíte não depende mais de `AGENT_ROUTER_*` do `.env` (fixados no default da

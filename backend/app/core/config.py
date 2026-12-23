@@ -5,6 +5,8 @@ pydantic-settings. Nenhum outro módulo deve ler os.environ diretamente —
 isso mantém a configuração centralizada e testável.
 """
 
+import hashlib
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -13,7 +15,7 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
-from app.core.network_policy import is_loopback_host, offline_violations_for_url
+from app.core.network_policy import canonical_endpoint, is_loopback_host, offline_violations_for_url
 
 
 class Settings(BaseSettings):
@@ -58,6 +60,10 @@ class Settings(BaseSettings):
     # Provedor de embeddings independente do chat (spec 0010). `ollama` usa
     # OLLAMA_EMBEDDING_*; nunca herda a chave do chat de outro endpoint.
     embedding_provider: str = "ollama"
+    # Operator-defined model revision/digest: change when weights behind a tag change.
+    embedding_space_revision: str = ""
+    # Explicit compatibility opt-in ONLY after verifying the historical Ollama space.
+    embedding_legacy_space: bool = False
 
     # Provedor OpenAI-compatible (spec 0010, P1). Selecionável por função via
     # AI_PROVIDER, AGENT_ROUTER_PROVIDER, SCHEDULING_AGENT_V2_PROVIDER e
@@ -194,14 +200,25 @@ class Settings(BaseSettings):
     def embedding_space(self) -> str:
         """Identidade do espaço vetorial gravada em `embedding_model` (spec 0010).
 
-        Vetores só são comparados dentro do mesmo espaço e da mesma dimensão.
-        Ollama mantém só o nome do modelo (compatível com linhas existentes);
-        outros provedores prefixam o nome para nunca colidirem com ele.
+        O nome sozinho não identifica pesos nem servidores. A identidade inclui
+        provedor, endpoint, modelo, dimensões e revisão configurada pelo operador.
+        O modo legado exige confirmação explícita da compatibilidade histórica.
         """
         provider = self.embedding_provider.strip().lower()
-        if provider == "ollama":
-            return self.ollama_embedding_model.strip()
-        return f"{provider}:{self.embedding_model_name.strip()}"
+        model = self.embedding_model_name.strip()
+        revision = self.embedding_space_revision.strip()
+        if self.embedding_legacy_space and provider == "ollama" and not revision:
+            return model
+        endpoint = (
+            self.openai_compatible_embedding_base_url.strip()
+            or self.openai_compatible_base_url
+            if provider == "openai_compatible" else self.ollama_embedding_base_url
+        )
+        payload = json.dumps(
+            [provider, canonical_endpoint(endpoint), model, self.embedding_dimensions, revision],
+            ensure_ascii=False, separators=(",", ":"),
+        )
+        return f"{provider}:{hashlib.sha256(payload.encode()).hexdigest()}"
 
     @property
     def embedding_model_name(self) -> str:
@@ -220,6 +237,11 @@ def _database_is_local(url: str) -> bool:
     try:
         parsed = make_url(url)
     except Exception:
+        return False
+    if parsed.get_backend_name() != "postgresql":
+        return False
+    # libpq may replace host via hostaddr or a service definition.
+    if {"hostaddr", "service", "servicefile"}.intersection(parsed.query):
         return False
     hosts: list[str] = []
     if parsed.host:

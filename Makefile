@@ -8,7 +8,13 @@ PROD_COMPOSE := docker compose --env-file docker/.env.prod -f docker/docker-comp
 	prod-ps prod-logs
 
 help:
-	@echo "GuildBox"
+	@echo "GuildBox — avaliação portátil (MODE=docker por padrão; MODE=offline para Linux nativo)"
+	@echo "  make init / prepare / install / up / down / status / health / logs"
+	@echo "  make test-fast / test / test-integration / test-frontend"
+	@echo "  make smoke / eval / eval-fake / eval-tools (ARGS= para filtros)"
+	@echo "  make seed EMAIL=... / make index EMAIL=... / make debug EMAIL=... MESSAGE=..."
+	@echo "  Consulte README.md e docs/OFFLINE.md para preparação e requisitos."
+	@echo "  Ambiente histórico (local-*):"
 	@echo "  make local-init  cria arquivos locais ausentes sem sobrescrever segredos"
 	@echo "  make local-up    sobe aplicação e infraestrutura local"
 	@echo "  make local-down  para o ambiente local sem apagar volumes"
@@ -96,3 +102,6 @@ prod-ps:
 
 prod-logs:
 	$(PROD_COMPOSE) logs -f api worker frontend
+
+# Portable evaluation entry points (separate from the historical local/prod stacks).
+include scripts/offline/Makefile.eval

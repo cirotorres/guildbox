@@ -254,7 +254,7 @@ def test_plan_turn_enforces_total_deadline_over_slow_http_provider() -> None:
 
     settings = Settings(_env_file=None, agent_router_timeout_seconds=0.5)
     provider = OllamaProvider(
-        base_url="http://router.test", api_key="k", chat_model="router", embedding_model="e",
+        base_url="https://router.test", api_key="k", chat_model="router", embedding_model="e",
         timeout_seconds=settings.agent_router_timeout_seconds,
         transport=httpx.MockTransport(slow),
     )

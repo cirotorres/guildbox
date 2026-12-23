@@ -10,8 +10,8 @@ React/Vite
 FastAPI ── PostgreSQL + pgvector
     │
     ├── Redis/Dramatiq ── workers
-    ├── Ollama Cloud ── chat
-    ├── Ollama local ── embeddings no desenvolvimento
+    ├── Provedores de IA ── Ollama local/remoto ou OpenAI-compatible
+    │   └── chat, planner, agenda V2 e embeddings (factories independentes)
     ├── Zernio ── Instagram e futuros canais
     └── storage local ── futuro S3/R2
 ```
@@ -53,7 +53,11 @@ estão no backend Python; React é apenas a interface.
 PostgreSQL é a fonte de verdade. UUIDs identificam entidades. Tabelas de negócio
 possuem `company_id` quando o isolamento não puder ser derivado diretamente.
 
-pgvector armazena embeddings de chunks. Redis não é fonte de verdade: auxilia
+pgvector armazena embeddings de chunks. A identidade do espaço vetorial e a
+dimensão precisam coincidir entre indexação e consulta; a reindexação de
+documentos substitui chunks e metadados em uma transação. Veja
+[OFFLINE.md](OFFLINE.md) para compatibilidade legada e troca de modelos.
+Redis não é fonte de verdade: auxilia
 fila, lease e execução assíncrona. Mensagens e jobs de entrega são criados
 atomicamente no banco.
 
@@ -173,8 +177,11 @@ Desenvolvimento:
 
 - PostgreSQL + pgvector local persistente;
 - Redis local;
-- Ollama local para embeddings;
-- Ollama Cloud para chat;
+- Ollama local/remoto ou OpenAI-compatible por função, sem dependência
+  obrigatória do Ollama Cloud;
+- modalidade nativa offline: PostgreSQL, Redis, Ollama, API, worker e Vite em
+  namespace de rede isolado, com storage local e entrega simulada/desabilitada
+  (0010 em revisão; ver [OFFLINE.md](OFFLINE.md));
 - Zernio real somente quando o modo de entrega permitir.
 
 Produção está preparada para serviços externos como Neon, Upstash, Ollama

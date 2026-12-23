@@ -1,0 +1,4 @@
+Source: https://github.com/pgvector/pgvector/tree/v0.8.4
+Commit: 1d458ad5d73731241e8b912cacc2079beb643d30
+Archive SHA-256: 1c77aac14bdfe4315340148242bab7908aade79b02676cff8a3d073bd229b937
+Unmodified source archive; PostgreSQL server headers and matching PGXS required.

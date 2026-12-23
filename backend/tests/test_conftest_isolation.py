@@ -36,8 +36,8 @@ def test_unmocked_embedding_call_fails_fast() -> None:
 def test_routing_and_provider_settings_are_pinned_for_tests() -> None:
     settings = get_settings()
 
-    assert settings.ollama_base_url == "http://ollama.test"
-    assert settings.ollama_embedding_base_url == "http://ollama.test"
+    assert settings.ollama_base_url == "https://ollama.test"
+    assert settings.ollama_embedding_base_url == "https://ollama.test"
     assert settings.agent_router == "llm"
     assert settings.agent_router_base_url == ""
     assert settings.agent_router_api_key == ""

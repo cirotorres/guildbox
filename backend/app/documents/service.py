@@ -406,7 +406,10 @@ def mark_index_dispatch_failed(
         db, company.id, document_id, for_update=True
     )
     if document is not None and document.index_status == DocumentIndexStatus.QUEUED:
-        document.index_status = DocumentIndexStatus.FAILED
+        document.index_status = (
+            DocumentIndexStatus.READY if document.indexed_at is not None
+            else DocumentIndexStatus.FAILED
+        )
         document.index_error_message = "Não foi possível enfileirar a indexação."
         db.add(document)
         db.commit()

@@ -1,8 +1,8 @@
 # GuildBox — Estado atual
 
-**Atualização:** 2026-10-27
-**Backend:** suíte completa verde e independente do `.env` (618 aprovados após a spec 0009); Ruff aprovado; Alembic `e1f2a3b4c5d6`.
-**Frontend:** 79 testes; ESLint e build de produção aprovados.
+**Atualização:** 2026-12-09
+**Backend:** referência histórica da spec 0009: 618 aprovados. Após porte B e R1 da 0010: 348 testes marcados no_db aprovados; integração focal 52/53 (falha histórica de pgvector nativo 0.6.0 vs 0.8.4 exigida pelo teste); Ruff e Alembic check aprovados. Lotes sobrepostos, sem nova suíte completa após R1.
+**Frontend:** 79 testes, ESLint e build aprovados na candidata B; frontend não alterado na R1.
 
 Este documento responde apenas “o que existe agora?”. Regras ficam em
 [PRODUCT.md](PRODUCT.md); sequência futura em [ROADMAP.md](ROADMAP.md).
@@ -13,6 +13,13 @@ O núcleo técnico, o fluxo Instagram inbound/outbound, o frontend de operação
 manual e o primeiro corte de agendamento conversacional estão funcionais. O
 produto ainda não é um SaaS de produção autônomo.
 
+**0010 em revisão:** portabilidade de IA e bootstrap nativo offline foram
+integrados à branch de desenvolvimento; correções R1 validadas em testes
+focais. Execução offline em CPU, RAG e Playground foram demonstrados na
+candidata B. A segurança operacional do bootstrap, a qualidade dos modelos
+locais, agenda conversacional persistida e homologação pós-R1 permanecem
+pendentes na R2. Não houve aceite final. Veja [OFFLINE.md](OFFLINE.md).
+
 ## Pronto
 
 ### Plataforma
@@ -21,7 +28,8 @@ produto ainda não é um SaaS de produção autônomo.
 - signup, login, convite e recuperação de senha;
 - configuração da empresa e equipe;
 - CORS configurável e inventário de ambiente;
-- ambiente Docker local e Compose de produção preparado.
+- ambiente Docker local e Compose de produção preparado;
+- bootstrap nativo offline com dependências pré-provisionadas (em revisão R2).
 
 ### Canais e atendimento
 
@@ -45,7 +53,9 @@ produto ainda não é um SaaS de produção autônomo.
 - propostas de alteração de Operator;
 - Playground efêmero;
 - Agent Runtime interno para orquestrar capabilities antes do LLM;
-- Ollama Cloud para chat;
+- provedores Ollama local/remoto e OpenAI-compatible configuráveis por função
+  (chat, planner, agenda V2, embeddings); adaptador externo validado por contrato,
+  sem homologação com fornecedor externo real;
 - prompt em mensagens reais (spec 0005): `system` com plataforma,
   Funcionário e Ficha da Empresa, histórico como turnos e evidência como
   dados do turno; o modelo sempre escreve a resposta (FAQ literal só com o

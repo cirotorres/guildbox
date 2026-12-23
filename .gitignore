@@ -33,3 +33,6 @@ local-documents/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Optional, locally prepared offline upload artifacts; never commit binaries/models.
+/runtime/

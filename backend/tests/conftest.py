@@ -30,8 +30,8 @@ from app.core.config import Settings
 PINNED_TEST_ENVIRONMENT = {
     "OLLAMA_API_KEY": "test-key",
     "OLLAMA_CHAT_MODEL": "test-chat",
-    "OLLAMA_BASE_URL": "http://ollama.test",
-    "OLLAMA_EMBEDDING_BASE_URL": "http://ollama.test",
+    "OLLAMA_BASE_URL": "https://ollama.test",
+    "OLLAMA_EMBEDDING_BASE_URL": "https://ollama.test",
     "OLLAMA_EMBEDDING_API_KEY": "",
     # Todo `AGENT_ROUTER_*` no default da classe: o `.env` de dev (ex.:
     # AGENT_ROUTER_MODEL=gpt-oss:120b) não muda a suíte, e `Settings(_env_file=None)`

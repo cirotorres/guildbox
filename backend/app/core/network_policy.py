@@ -7,7 +7,7 @@ apenas o texto configurado, de modo previsível e testável.
 
 import ipaddress
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 # Hosts que sabidamente exigem credencial; sem chave a configuração está errada.
 KNOWN_AUTHENTICATED_HOSTS = ("ollama.com", "api.openai.com")
@@ -53,7 +53,14 @@ def normalize_base_url(url: str) -> str:
 
 
 def same_endpoint(first: str, second: str) -> bool:
-    return normalize_base_url(first).lower() == normalize_base_url(second).lower()
+    return canonical_endpoint(first) == canonical_endpoint(second)
+
+
+def canonical_endpoint(url: str) -> str:
+    """Normalize scheme/authority, never a case-sensitive API path."""
+    parts = urlsplit(normalize_base_url(url))
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path,
+                       parts.query, parts.fragment))
 
 
 def resolve_endpoint(
@@ -102,6 +109,8 @@ def resolve_endpoint(
             f"{key_setting_name} definida para um endpoint local ({setting_name}); "
             "o Ollama/servidor local não recebe credencial"
         )
+    if key is not None and parts.scheme != "https":
+        raise ValueError(f"{setting_name} deve usar https quando há credencial")
     if key is None and _is_known_authenticated(host):
         raise ValueError(f"{key_setting_name} não configurada para {setting_name}")
     return Endpoint(

@@ -1,6 +1,26 @@
 # GuildBox — Desenvolvimento
 
-## Ambiente local
+## Escolha do ambiente
+
+Para Linux nativo sem Docker, GPU ou internet durante a execução, siga
+[OFFLINE.md](OFFLINE.md) e suas ressalvas de segurança/isolamento. O stack
+offline exige artefatos e modelos previamente provisionados. Os comandos
+`make local-*` abaixo são do ambiente tradicional **com Docker**; não são
+uma alternativa offline ao bootstrap nativo.
+
+## Ambiente Docker de avaliação (recomendado para clone novo)
+
+Use `make doctor`, `make init`, `make install`, `make up` e `make health` na
+raiz. O novo projeto Compose `guildbox-eval` possui PostgreSQL e banco de
+ testes próprios, Redis e Ollama local, sem exigir o container histórico.
+Use `make test-fast`, `make test`, `make test-frontend`, `make smoke`,
+`make eval`, `make seed EMAIL=...`, `make index EMAIL=...` e `make down`.
+Portas e preparação de artefatos: [README](../README.md). A primeira instalação
+requer acesso às imagens, dependências e modelos; não equivale ao modo sem Docker.
+A configuração Compose foi validada; build e partida integral desse novo stack
+ainda não foram executados. Os alvos `local-*` abaixo são históricos.
+
+## Ambiente local com Compose (histórico)
 
 | Serviço | Host | Uso |
 |---|---|---|
@@ -11,8 +31,11 @@
 | Redis | `localhost:56379` | Dramatiq |
 | Ollama | `http://localhost:11435` | embeddings locais |
 
-Chat usa as variáveis Ollama Cloud do `backend/.env`. Zernio continua externa
-para testes reais do Instagram.
+Chat, planner, agenda V2 e embeddings usam os seletores e endpoints próprios
+do `backend/.env`. Ollama Cloud é opcional; configure `ollama` local ou
+`openai_compatible` conforme [OFFLINE.md](OFFLINE.md#1-configuração-por-função-d01d02).
+No Compose, use endpoints alcançáveis a partir dos containers. Zernio continua
+externa para testes reais do Instagram.
 
 ## Inicialização
 
@@ -85,8 +108,9 @@ Para depurar por que uma mensagem caiu em determinada camada:
 make local-debug-agent-message MESSAGE="Vocês têm estacionamento?"
 ```
 
-Esse comando não envia mensagem nem cria resposta. Ele mostra intenção,
-ranking, captura de agenda, resposta instantânea e fontes estruturadas.
+Esse comando é de diagnóstico, não de envio ao canal. A interpretação atual
+é baseada no planner por inferência e nas fontes consultadas; o roteamento
+determinístico e as respostas instantâneas foram removidos na spec 0009.
 
 Exemplo para uma frase real da conversa:
 
@@ -94,49 +118,25 @@ Exemplo para uma frase real da conversa:
 make local-debug-agent-message MESSAGE="Legal, pode me falar qual o valor do corte?"
 ```
 
-Use esse comando quando a pergunta veio do Instagram/Conversa e você quer saber
-como o backend a interpretou: intenção determinística, decisão final, candidatos
-com score, se agenda foi detectada e quais fontes estruturadas foram achadas.
+Use esse diagnóstico para examinar a decisão do planner, as fontes recuperadas
+e as mensagens construídas, sem enviar atendimento. Pode chamar o planner
+e o provedor de embeddings; não chama o modelo principal.
 
-Para rodar a avaliação versionada de 50 frases de intenção:
-
-```bash
-make local-eval-intents
-```
-
-O comando não chama LLM. Ele informa intenção esperada, intenção obtida, score,
-margem, fonte da decisão e quantas frases seriam encaminhadas ao LLM caso o
-classificador estivesse habilitado. Para ver todos os detalhes:
+A avaliação vigente é a do roteador (specs 0008–0009), não a antiga avaliação
+determinística de intenções:
 
 ```bash
-make local-eval-intents INTENT_EVAL_ARGS=""
+make local-eval-router
+make local-eval-router ARGS="--json --check"
 ```
 
-Para rodar apenas uma frase do arquivo de avaliação, informe o `id` do caso:
-
-```bash
-make local-eval-intents ARGS="--id general_002 --show-candidates" INTENT_EVAL_ARGS=""
-```
-
-Também é possível rodar um grupo inteiro:
-
-```bash
-make local-eval-intents ARGS="--group appointment_create --show-candidates" INTENT_EVAL_ARGS=""
-```
-
-Para testar também embeddings de intenção, sabendo que isso pode chamar o modelo
-de embedding configurado:
-
-```bash
-make local-eval-intents ARGS="--use-embeddings"
-```
-
-Os casos ficam em `backend/evaluations/intent_cases_50.json`. Para adicionar uma
-frase nova, inclua `id`, `group`, `message` e `expected_intent`. Toda nova
-implementação de intenção deve manter esse arquivo passando.
-
-Quando uma frase aceitar mais de uma classificação segura, use
-`expected_intents` com uma lista de intenções aceitas.
+Os casos estão em `backend/evaluations/router_cases.json`. O script aceita
+`--id`, `--group`, `--mode llm|tools` e `--provider ollama|fake`.
+O modo fake verifica o harness, não a qualidade de um modelo real.
+A execução com provedor real pode demorar em CPU; não reduzir as metas
+originais para obter aprovação. No LAB nativo isolado, use
+`scripts/offline/guildbox-offline.sh run python scripts/evaluate_router.py --json --check`
+conforme o guia offline.
 
 ## Zernio local
 
@@ -160,13 +160,17 @@ https://SEU-TUNEL/api/v1/webhooks/zernio
 
 Se o túnel mudar, revise também `ZERNIO_CONNECT_CALLBACK_URL`.
 
-## Execução sem Compose
+## Frontend avulso (com API já provisionada)
+
+Este procedimento não inicializa banco, Redis, worker ou IA. `npm install`
+pode acessar a internet; para execução offline completa use [OFFLINE.md](OFFLINE.md).
+Não sobrescreva um `.env` existente.
 
 Frontend:
 
 ```bash
 cd frontend
-cp .env.example .env
+test -f .env || cp .env.example .env
 npm install
 npm run dev
 ```

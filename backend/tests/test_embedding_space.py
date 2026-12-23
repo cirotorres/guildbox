@@ -47,8 +47,9 @@ def test_embedding_space_identity_is_backward_compatible_for_ollama() -> None:
         jwt_secret_key="x",
         embedding_provider="ollama",
         ollama_embedding_model="embeddinggemma",
+        embedding_legacy_space=True,
     )
-    # Linhas existentes gravaram só o nome do modelo Ollama.
+    # Opt-in explícito, após confirmar a identidade histórica dos pesos.
     assert settings.embedding_space == "embeddinggemma"
 
 
@@ -76,7 +77,7 @@ def test_structured_vectors_from_another_model_are_not_searched_until_reindexed(
         db_session, user.company, uuid.UUID(base["id"])
     )
     rows = db_session.scalars(select(StructuredKnowledgeEmbedding)).all()
-    assert {row.embedding_model for row in rows} == {MODEL_A}
+    assert {row.embedding_model for row in rows} == {get_settings().embedding_space}
     found = retrieval.search_structured_knowledge(
         db_session, user.company, uuid.UUID(agent["id"]), query, limit=5
     )
@@ -93,7 +94,7 @@ def test_structured_vectors_from_another_model_are_not_searched_until_reindexed(
     )
     db_session.expire_all()
     rows = db_session.scalars(select(StructuredKnowledgeEmbedding)).all()
-    assert {row.embedding_model for row in rows} == {MODEL_B}
+    assert {row.embedding_model for row in rows} == {get_settings().embedding_space}
     recovered = retrieval.search_structured_knowledge(
         db_session, user.company, uuid.UUID(agent["id"]), query, limit=5
     )
@@ -129,7 +130,8 @@ def test_document_chunks_from_another_model_are_not_searched_until_reindexed(
 
     _index_document(client, token, document["id"])
     db_session.expire_all()
-    assert db_session.get(Document, uuid.UUID(document["id"])).embedding_model == MODEL_B
+    indexed = db_session.get(Document, uuid.UUID(document["id"]))
+    assert indexed.embedding_model == get_settings().embedding_space
     assert search()
 
 

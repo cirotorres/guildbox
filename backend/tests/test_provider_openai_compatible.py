@@ -390,10 +390,10 @@ def test_openai_compatible_embeddings_inherit_only_the_same_provider_endpoint() 
 
 
 def test_embedding_space_is_prefixed_for_openai_compatible() -> None:
-    assert make(embedding_provider="openai_compatible").embedding_space == (
-        "openai_compatible:embed-model"
+    assert make(embedding_provider="openai_compatible").embedding_space.startswith(
+        "openai_compatible:"
     )
-    assert make().embedding_space == "embeddinggemma"
+    assert make().embedding_space.startswith("ollama:")
 
 
 def test_offline_profile_rejects_remote_openai_compatible_endpoints() -> None:
